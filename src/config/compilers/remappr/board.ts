@@ -14,7 +14,7 @@
 import type { ExportedFile } from '../../../types'
 import { HID_USAGE_BY_CANONICAL } from '../../../catalog/entries'
 import { type KeymapCompiler, registerCompiler, runCompile } from '../../compiler'
-import type { DiagnosticBag, DiagnosticPath } from '../../diagnostics'
+import { DiagnosticBag, type DiagnosticPath } from '../../diagnostics'
 import { matrixDims, resolveKeyMatrix } from '../../matrix'
 import { type PinRole, ROLE_FLAGS } from '../../pinmaps'
 import type {
@@ -49,6 +49,7 @@ import { layoutOrigin, type Origin, placementTokens } from './boardPlacement'
 import { emitBattery, emitPowerOff, emitStatusLeds } from './boardPower'
 import { emitSideParts, sameImageView, sideSuffix, sideViews } from './boardSides'
 import { dtComment } from './dtText'
+import { emitIdentity, emitUpdate, hardwareHash } from './boardUpdate'
 import { emitBattery as emitPartBattery, emitScreen } from '../zephyrParts'
 
 /** HID Usage Page 0x07 (Keyboard/Keypad) — the only page a `&key` action emits. */
@@ -464,10 +465,10 @@ const SPLIT_DEFCONFIG = [
 function emitShield(
     config: ConfigKeymap,
     slug: string,
-    place: { origin: Origin; split: boolean; sameImage?: number },
+    place: { origin: Origin; split: boolean; sameImage?: number; hash: string },
     diag: DiagnosticBag,
 ): ExportedFile[] {
-    const { origin, split, sameImage } = place
+    const { origin, split, sameImage, hash } = place
     const SHIELD = slug.toUpperCase()
     const target = boardTarget(config, diag)
     const book = new PinBook(target, diag)
@@ -517,6 +518,8 @@ function emitShield(
         // The design tool's screen part and battery sense pin, where the board
         // JSON does not describe its own (board.displays / board.battery win).
         ...designParts(config, diag),
+        emitUpdate(config, target.board, diag),
+        emitIdentity(hash),
         // Last: it marks nodes the emitters above wrote.
         emitSideParts(config, sameImage !== undefined, diag),
     ]
@@ -610,17 +613,56 @@ function screenKconfig(config: ConfigKeymap, written: boolean): string[] {
 }
 
 /** One shield, or one per side of a split board (§3.6): `<slug>_left`,
- *  `<slug>_right`, `<slug>_side2`… */
+ *  `<slug>_right`, `<slug>_side2`…, and the build recipe for them. */
 function emitBoard(config: ConfigKeymap, diag: DiagnosticBag): ExportedFile[] {
     const slug = shieldSlug(config)
     const origin = layoutOrigin(config.keyboard.keys)
+    // One identity for the whole product, whichever side a shield is.
+    const hash = hardwareHash(config)
     const same = sameImageView(config, diag)
-    if (same) return emitShield(same.config, slug, { origin, split: true, sameImage: same.sides }, diag)
+    if (same)
+        return withRecipe(
+            [[same.config, slug, 'main']],
+            emitShield(same.config, slug, { origin, split: true, sameImage: same.sides, hash }, diag),
+            diag,
+        )
     const views = sideViews(config, diag)
-    if (views.length === 0) return emitShield(config, slug, { origin, split: false }, diag)
-    return views.flatMap((v) =>
-        emitShield(v.config, `${slug}_${sideSuffix(v.side)}`, { origin, split: true }, diag),
+    if (views.length === 0)
+        return withRecipe([[config, slug, 'main']], emitShield(config, slug, { origin, split: false, hash }, diag), diag)
+    const shields = views.map((v) => [v.config, `${slug}_${sideSuffix(v.side)}`, sideSuffix(v.side)] as const)
+    return withRecipe(
+        shields,
+        shields.flatMap(([c, s]) => emitShield(c, s, { origin, split: true, hash }, diag)),
+        diag,
     )
+}
+
+/** build.json (track J1): per image, what `west build` needs. The firmware's
+ *  tools/recipe/build_from_json.py turns it into the command. */
+function withRecipe(
+    shields: readonly (readonly [ConfigKeymap, string, string])[],
+    files: ExportedFile[],
+    diag: DiagnosticBag,
+): ExportedFile[] {
+    const images = shields.map(([c, shield, name]) => {
+        // The shield already reported what is wrong with the controller.
+        const board = boardTarget(c, new DiagnosticBag()).board
+        return {
+            name,
+            app: 'app/remappr',
+            board: board ?? '',
+            preset: c.node?.personality ?? 'keyboard',
+            shield,
+            snippets: c.board?.radioLink ? ['remappr-radio-spi'] : [],
+            extraConf: [],
+            sysbuild: {},
+        }
+    })
+    if (images.some((i) => !i.board)) {
+        diag.warn('no controller board: build.json leaves the board target empty', ['board', 'controller'])
+    }
+    const recipe = JSON.stringify({ format: 1, images }, null, 2) + '\n'
+    return [...files, { filename: 'build.json', mime: 'application/json', content: recipe }]
 }
 
 export const remapprBoardCompiler: KeymapCompiler = {

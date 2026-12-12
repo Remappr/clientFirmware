@@ -107,6 +107,15 @@
 	};
 };
 
+/ {
+	build-identity {
+		compatible = "remappr,build-identity";
+		hw-hash = [9a 60 d6 2c 7e 1f ce 7e 66 f3 4c 7d d1 6a 04 94
+			   9f ce d0 eb 87 ec 0e e5 84 6e 3a 06 71 31 22 71];
+		source = "local";
+	};
+};
+
 &adc {
 	status = "okay";
 	#address-cells = <1>;

@@ -60,3 +60,12 @@
 		};
 	};
 };
+
+/ {
+	build-identity {
+		compatible = "remappr,build-identity";
+		hw-hash = [fc 05 0e ca b8 e4 dd 15 58 15 72 d6 5e ef 7d a6
+			   0f 74 74 71 e4 57 39 0b 0e b8 c3 49 54 69 b9 f9];
+		source = "local";
+	};
+};

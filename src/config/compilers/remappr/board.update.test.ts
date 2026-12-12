@@ -1,0 +1,128 @@
+// pattern-check: skip — tests for the update routes, the hardware hash and the
+// compatibles board-gen writes (firmware update plan, phase 1c).
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+
+import { getCompiler, parseKeymap } from '../../index'
+import type { ConfigKeymap } from '../../types'
+import { FW_UPDATE_CATALOG, hardwareHash } from './boardUpdate'
+import { EMITTED_COMPATIBLES } from './compatibles'
+import { dtcToolchain } from './dtcHarness'
+
+const DIR = join(dirname(fileURLToPath(import.meta.url)), '__golden__')
+const golden = (name: string): ConfigKeymap =>
+    parseKeymap(readFileSync(join(DIR, `${name}.json`), 'utf8'))
+const GOLDENS = readdirSync(DIR).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, ''))
+const overlay = (c: ConfigKeymap): string =>
+    String(getCompiler('remappr-board').compile(c).files.find((f) => f.filename.endsWith('.overlay'))?.content)
+const errors = (c: ConfigKeymap): string[] =>
+    getCompiler('remappr-board').compile(c).diagnostics.filter((d) => d.level === 'error').map((d) => d.message)
+const clone = (c: ConfigKeymap): ConfigKeymap => structuredClone(c)
+
+describe('board.update', () => {
+    it('defaults from the board: the U5 Nucleo takes ST ROM DFU', () => {
+        expect(overlay(golden('remappr_bench14'))).toContain('routes = <&st_rom_stm32u5>;')
+    })
+
+    it('names a catalog entry, or turns the route off with "none"', () => {
+        const c = clone(golden('remappr_bench14'))
+        c.board = { ...c.board, update: { bootloader: 'nordic-open-dfu' } }
+        expect(overlay(c)).toContain('#include <remappr/fw-update/nordic-open-dfu.dtsi>')
+        c.board.update = { bootloader: 'none' }
+        expect(overlay(c)).not.toContain('fw-update')
+    })
+
+    it('refuses a name the catalog does not have', () => {
+        const c = clone(golden('remappr_bench14'))
+        c.board = { ...c.board, update: { bootloader: 'stm32-dfu' } }
+        expect(errors(c).join()).toContain('not in the firmware\'s catalog')
+    })
+})
+
+describe('hardware hash', () => {
+    const base = golden('remappr_bench14')
+
+    it('ignores the keymap and the names', () => {
+        const c = clone(base)
+        c.layers[0].bindings[0] = c.layers[0].bindings[1]
+        c.meta.name = 'renamed'
+        expect(hardwareHash(c)).toBe(hardwareHash(base))
+    })
+
+    it('follows a pin, a layer count and the update route', () => {
+        const pin = clone(base)
+        pin.board = { ...pin.board, matrix: { ...pin.board?.matrix, rows: ['PA0'] } }
+        const layers = clone(base)
+        layers.layers.push({ ...layers.layers[0], name: 'extra' })
+        const route = clone(base)
+        route.board = { ...route.board, update: { bootloader: 'none' } }
+        const h = hardwareHash(base)
+        expect(new Set([h, hardwareHash(pin), hardwareHash(layers), hardwareHash(route)]).size).toBe(4)
+    })
+
+    // The hash must cover everything board-gen reads: strip every field the
+    // view leaves out (the keymap bindings and the names stay, as board-gen
+    // writes them) and the shield must not change.
+    it.each(GOLDENS)('%s: board-gen reads nothing the hash leaves out', (name) => {
+        const c = golden(name)
+        const k = c.keyboard
+        const keyFields = ['x', 'y', 'w', 'h', 'r', 'rx', 'ry', 'matrix', 'option', 'element', 'side']
+        const pick = (o: object | undefined, keys: string[]) =>
+            o && Object.fromEntries(Object.entries(o).filter(([f]) => keys.includes(f)))
+        const stripped = {
+            schemaVersion: c.schemaVersion,
+            kind: c.kind,
+            meta: { name: c.meta.name },
+            keyboard: {
+                id: k.id,
+                keys: k.keys.map((key) =>
+                    Object.fromEntries(Object.entries(key).filter(([f]) => keyFields.includes(f))),
+                ),
+                matrix: pick(k.matrix, ['diodeDirection', 'mode']),
+                pins: pick(k.pins, ['rows', 'cols']),
+                hardware: pick(k.hardware, ['transform', 'kscan', 'ws2812', 'battery', 'board']),
+                controller: k.controller && { board: k.controller.board },
+                parts: k.parts?.filter((p) => p.display).map((p) => pick(p, ['id', 'display', 'pins'])),
+            },
+            layers: c.layers,
+            node: pick(c.node, ['personality', 'role', 'sensor', 'clusterSides']),
+            firmware: c.firmware?.remappr ? { remappr: { storage: (c.firmware.remappr as { storage?: unknown }).storage } } : undefined,
+            board: c.board,
+        } as unknown as ConfigKeymap
+        const files = (x: ConfigKeymap) => getCompiler('remappr-board').compile(x).files.map((f) => String(f.content))
+        expect(files(stripped)).toEqual(files(c))
+    })
+})
+
+describe('compatibles', () => {
+    it.each(GOLDENS)('%s emits only listed compatibles', (name) => {
+        const all = getCompiler('remappr-board').compile(golden(name)).files.map((f) => String(f.content)).join('\n')
+        for (const m of all.matchAll(/compatible = ((?:"[^"]+"\s*,?\s*)+);/g)) {
+            for (const [, c] of m[1].matchAll(/"([^"]+)"/g)) {
+                expect(EMITTED_COMPATIBLES as readonly string[]).toContain(c)
+            }
+        }
+    })
+
+    // Against the firmware tree, where it is present (dtcHarness finds it).
+    const fw = dtcToolchain()?.firmware
+    const coverage = fw && join(fw, 'dts', 'coverage.yaml')
+
+    it.skipIf(!coverage || !existsSync(coverage))('every one is in the firmware coverage list as board-gen', () => {
+        const listed = new Map<string, string>()
+        for (const line of readFileSync(coverage as string, 'utf8').split('\n')) {
+            const m = /^([a-z0-9,.-]+):\s*\{kind:\s*[\w-]+,\s*emitter:\s*([^}]+)\}/.exec(line)
+            if (m) listed.set(m[1], m[2].trim())
+        }
+        for (const c of EMITTED_COMPATIBLES) expect([c, listed.get(c)]).toEqual([c, 'board-gen'])
+    })
+
+    it.skipIf(!fw)('the bootloader catalog matches the firmware\'s', () => {
+        const names = readdirSync(join(fw as string, 'dts', 'remappr', 'fw-update'))
+            .map((f) => f.replace(/\.dtsi$/, ''))
+            .sort()
+        expect([...FW_UPDATE_CATALOG].sort()).toEqual(names)
+    })
+})

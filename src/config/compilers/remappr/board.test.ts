@@ -117,12 +117,13 @@ const overlayOf = (config: typeof NRF, slug: string): string =>
     )
 
 describe('remappr-board shield compiler', () => {
-    it('emits the shield file set (overlay + Kconfig.shield + Kconfig.defconfig)', () => {
+    it('emits the shield file set (overlay + Kconfig.shield + Kconfig.defconfig) and build.json', () => {
         const { files } = getCompiler('remappr-board').compile(NRF)
         expect(files.map((f) => f.filename)).toEqual([
             'boards/shields/nrf52840_test/nrf52840_test.overlay',
             'boards/shields/nrf52840_test/Kconfig.shield',
             'boards/shields/nrf52840_test/Kconfig.defconfig',
+            'build.json',
         ])
     })
 

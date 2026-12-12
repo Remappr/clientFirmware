@@ -17,6 +17,7 @@
 #include <remappr/behavior-tokens.dtsi>
 #include <zephyr/dt-bindings/led/led.h>
 #include <zephyr/dt-bindings/dma/stm32_dma.h>
+#include <remappr/fw-update/st-rom-stm32u5.dtsi>
 
 / {
 	kbd_matrix: kbd-matrix {
@@ -99,5 +100,25 @@
 	chosen {
 		/* Runtime RGB service renders the per-key map / effects here. */
 		remappr,led-strip = &led_strip;
+	};
+};
+
+&st_rom_stm32u5 {
+	status = "okay";
+};
+
+/ {
+	fw-update {
+		compatible = "remappr,fw-update";
+		routes = <&st_rom_stm32u5>;
+	};
+};
+
+/ {
+	build-identity {
+		compatible = "remappr,build-identity";
+		hw-hash = [ad 89 2d 30 46 f4 3b 65 b0 74 89 c6 90 b0 1f 7b
+			   9c 9b 7f 83 f1 51 dd 32 f7 70 12 d4 d0 1b 64 8a];
+		source = "local";
 	};
 };

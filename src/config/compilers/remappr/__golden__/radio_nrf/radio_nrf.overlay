@@ -61,3 +61,12 @@
 		channel-seed = /bits/ 8 <2 26 50 74 98 14 38 62 86 10 34 58>;
 	};
 };
+
+/ {
+	build-identity {
+		compatible = "remappr,build-identity";
+		hw-hash = [3f 3a b2 77 2c 6c fe 22 d5 28 69 f8 d8 e9 b8 b1
+			   af a7 8f 59 13 8b 9f 83 86 c4 c7 63 a3 c4 95 63];
+		source = "local";
+	};
+};
