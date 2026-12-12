@@ -84,6 +84,7 @@ describe('a split board (board.sides)', () => {
             'boards/shields/split_right/split_right.overlay',
             'boards/shields/split_right/Kconfig.shield',
             'boards/shields/split_right/Kconfig.defconfig',
+            'build.json',
         ])
         expect(file(r, 'boards/shields/split_right/Kconfig.shield')).toContain('config SHIELD_SPLIT_RIGHT')
     })
@@ -266,6 +267,7 @@ describe('a same-image split (keys with a side, no board.sides)', () => {
             'boards/shields/same/same.overlay',
             'boards/shields/same/Kconfig.shield',
             'boards/shields/same/Kconfig.defconfig',
+            'build.json',
         ])
         expect(o).toMatch(/KEY\(&x 0 &y 0\)\s+KEY\(&x 1 &y 0\)/)
         expect(o).not.toContain('&x 4')

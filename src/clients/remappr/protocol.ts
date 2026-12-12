@@ -227,6 +227,10 @@ export const CommonVerb = {
     /** §8 (N6) link-profile knob min/max ranges, no arg. Reply: [u8 count] then
      *  count × { u32 min, u32 max } LE in knob-id order (see parseLinkLimits). */
     GET_LINK_LIMITS: 0x09,
+    /** Firmware update plan: what the image is and how it takes firmware.
+     *  Arg u16 LE offset. Reply {u16 total LE, records from offset} where a
+     *  record is {u8 type, u8 len, len bytes} (fwInfo.ts). Open read. */
+    FW_GET_INFO: 0x0a,
     QUERY_STAGE_OFFSET: 0x16,
     GET_CONFIG_METADATA: 0x17,
     /** §20 error counters, no arg (relayable via target_node). Reply 10 B:

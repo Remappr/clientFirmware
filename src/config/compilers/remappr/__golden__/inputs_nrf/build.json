@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "images": [
+    {
+      "name": "main",
+      "app": "app/remappr",
+      "board": "nrf52840dk/nrf52840",
+      "preset": "keyboard",
+      "shield": "inputs_nrf",
+      "snippets": [],
+      "extraConf": [],
+      "sysbuild": {}
+    }
+  ]
+}

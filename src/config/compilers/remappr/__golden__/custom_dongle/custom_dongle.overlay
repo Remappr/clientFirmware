@@ -15,6 +15,7 @@
 #include <dt-bindings/remappr/layout.h>
 #include <remappr/keymap-tokens.dtsi>
 #include <remappr/behavior-tokens.dtsi>
+#include <remappr/fw-update/nordic-open-dfu.dtsi>
 
 / {
 	kbd_matrix: kbd-matrix {
@@ -64,5 +65,25 @@
 		compatible = "remappr,status-led";
 		led = <&led0_green>;
 		function = "link";
+	};
+};
+
+&nordic_open_dfu {
+	status = "okay";
+};
+
+/ {
+	fw-update {
+		compatible = "remappr,fw-update";
+		routes = <&nordic_open_dfu>;
+	};
+};
+
+/ {
+	build-identity {
+		compatible = "remappr,build-identity";
+		hw-hash = [be c4 7f b6 6b bb ed 01 33 d7 78 e0 25 c5 d1 9a
+			   99 d4 cb e9 17 e7 10 a5 c3 b4 15 f1 f6 b4 3b a2];
+		source = "local";
 	};
 };

@@ -1197,6 +1197,21 @@ export const BoardSchema = z
                     'coprocessor SPI): the generator refuses a key, encoder or ' +
                     'sensor on one.',
             ),
+        update: z
+            .looseObject({
+                bootloader: z
+                    .string()
+                    .min(1)
+                    .optional()
+                    .describe(
+                        'The bootloader this board updates through, by firmware ' +
+                            'catalog name (st-rom-stm32u5, nordic-open-dfu, ' +
+                            'adafruit-nrf52), or "none". Omitted: the controller\'s ' +
+                            'default, if it has one.',
+                    ),
+            })
+            .optional()
+            .describe('Firmware update routes (firmware update plan, "Configuration").'),
     })
     .describe(
         'Board definition used to generate the firmware build files (never sent to the device).',

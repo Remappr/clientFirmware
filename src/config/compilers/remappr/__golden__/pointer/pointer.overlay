@@ -45,3 +45,12 @@
 		cpi-step = <50>;
 	};
 };
+
+/ {
+	build-identity {
+		compatible = "remappr,build-identity";
+		hw-hash = [74 ff 7e 41 ed e3 a4 f6 e8 71 97 6e 4a 61 1a b7
+			   3c 6f 50 85 cb f3 dc 44 38 eb ed 40 3a a7 53 f3];
+		source = "local";
+	};
+};

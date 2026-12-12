@@ -1064,6 +1064,9 @@ export interface ConfigBoard {
     /** Pins the board already uses for a bus it owns (console or node-bus
      *  UART, a coprocessor SPI); the generator refuses any other use of one. */
     reservedPins?: { pin: string; use: string }[]
+    /** Firmware update: the bootloader by catalog name, or "none" (default:
+     *  the controller's, see compilers/remappr/boardUpdate.ts). */
+    update?: { bootloader?: string }
     [k: string]: unknown
 }
 

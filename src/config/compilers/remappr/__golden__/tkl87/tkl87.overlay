@@ -130,3 +130,12 @@
 		remappr,led-strip = &led_strip;
 	};
 };
+
+/ {
+	build-identity {
+		compatible = "remappr,build-identity";
+		hw-hash = [fc 07 c2 e6 f7 30 07 5d 5f 24 c8 62 64 67 bb 3b
+			   56 e7 32 ff a5 d8 43 d6 07 9f b5 39 51 7b b2 a4];
+		source = "local";
+	};
+};

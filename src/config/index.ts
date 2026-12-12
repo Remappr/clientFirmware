@@ -345,6 +345,8 @@ export {
 import './compilers/zmk'
 import './compilers/qmk'
 import './compilers/remappr'
+export { EMITTED_COMPATIBLES } from './compilers/remappr/compatibles'
+export { FW_UPDATE_CATALOG, hardwareHash, hardwareView } from './compilers/remappr/boardUpdate'
 export {
     DESIGN_FEATURES,
     SUGGESTED_FEATURES,
