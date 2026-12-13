@@ -1185,6 +1185,45 @@ describe('decodeRemapprBlob node power (TBL_POWER, sleep-wake design)', () => {
     })
 })
 
+describe('decodeRemapprBlob node update (TBL_UPDATE, firmware update plan)', () => {
+    // pattern-check: skip — decode/round-trip fixtures, no production logic
+    const nodeJson = (node: string): string => `{
+        "schemaVersion": 1, "kind": "remappr.keymap",
+        "meta": { "name": "N", "target": "zmk" }, ${kb(2)},
+        "layers": [{ "name": "base", "bindings": ["A", "B"] }],
+        "node": ${node}
+    }`
+
+    it('lowers node.update to TBL_UPDATE and decodes it back', () => {
+        const update = { confirmWindowS: 10, confirmChecks: ['app'], bootloaderRoute: 0 }
+        const cfg = parseKeymap(nodeJson(JSON.stringify({ update })))
+        const { blob, diagnostics } = buildRemapprBlob(cfg, { configVersion: 1 })
+        expect(diagnostics.filter((d) => d.level === 'error')).toHaveLength(0)
+        const { code, config } = decodeRemapprBlob(blob)
+        expect(code).toBe(DecodeCode.OK)
+        expect(config?.node?.update).toEqual(update)
+    })
+
+    it('keeps an empty check list (confirm at boot) apart from no list', () => {
+        const cfg = parseKeymap(nodeJson('{ "update": { "confirmChecks": [] } }'))
+        const { blob } = buildRemapprBlob(cfg, { configVersion: 1 })
+        expect(decodeRemapprBlob(blob).config?.node?.update).toEqual({ confirmChecks: [] })
+    })
+
+    it('emits no TBL_UPDATE for an empty section', () => {
+        const { blob } = buildRemapprBlob(parseKeymap(nodeJson('{ "update": {} }')), {
+            configVersion: 1,
+        })
+        expect(decodeRemapprBlob(blob).config?.node?.update).toBeUndefined()
+    })
+
+    it('refuses a window out of range', () => {
+        expect(() =>
+            parseKeymap(nodeJson('{ "update": { "confirmWindowS": 4 } }')),
+        ).toThrow()
+    })
+})
+
 describe('decodeRemapprBlob node linkProfile (§8 N6 TBL_LINK_PROFILE)', () => {
     // pattern-check: skip — decode/round-trip fixtures, no production logic
     const nodeJson = (node: string): string => `{

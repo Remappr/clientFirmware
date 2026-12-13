@@ -1437,6 +1437,21 @@ export interface ConfigPowerSettings {
     offMs?: number
 }
 
+// pattern-check: skip plain wire-DTO mirroring the TBL_UPDATE layout
+/** How a new firmware image confirms itself, and where the keymap's
+ *  bootloader key goes (TBL_UPDATE, firmware remappr/config_blob.h). A field
+ *  left out keeps the firmware default: the board's confirm checks, the
+ *  build's window (60 s), the first route software can enter. */
+export interface ConfigUpdateSettings {
+    /** Seconds a new image has to pass its checks before it reverts, 5..600. */
+    confirmWindowS?: number
+    /** What a new image waits for: `usb` (a host configured it), `app` (the
+     *  app confirmed it). Empty: it confirms as soon as it boots. */
+    confirmChecks?: ('usb' | 'app')[]
+    /** Index of the update route (FW_GET_INFO) the bootloader key enters. */
+    bootloaderRoute?: number
+}
+
 /** One {typo → correction} pair of the on-device dictionary (§5.2-E). */
 export interface CanonAutocorrectEntry {
     typo: string
@@ -1532,6 +1547,8 @@ export interface ConfigNode {
     radio?: ConfigRadioSettings
     /** Idle / sleep / off timeouts on battery (TBL_POWER). */
     power?: ConfigPowerSettings
+    /** Firmware update settings (TBL_UPDATE). */
+    update?: ConfigUpdateSettings
     /** The sensor's product defaults (TBL_SENSOR, the board's
      *  remappr,setting-defaults). */
     sensor?: ConfigNodeSensor

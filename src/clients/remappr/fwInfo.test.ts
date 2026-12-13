@@ -21,9 +21,23 @@ describe('FW_GET_INFO', () => {
             imageClass: 'keyboard',
             board: 'u5a5',
             versions: [{ image: 0, version: '0.1.0' }],
-            routes: [{ index: 0, kind: 'usb-dfuse', software: true, manual: 'boot-pin-at-reset', usbId: { vid: 0x0483, pid: 0xdf11 } }],
+            routes: [{ index: 0, kind: 'usb-dfuse', software: true, manual: 'boot-pin-at-reset', usbId: { vid: 0x0483, pid: 0xdf11 }, checked: false, reverts: false }],
             hwHash: Array.from({ length: 32 }, (_, i) => i.toString(16).padStart(2, '0')).join(''),
             source: 'local',
+        })
+    })
+
+    it('parses the phase 2 records: the slot route, the slots and the update settings', () => {
+        const recs = Uint8Array.from([
+            5, 8, 1, 7, 0x18, 0, 0, 0, 0, 0,
+            8, 14, 0, 1, 2, 3, 0, 1, 2, 4, 0, 0x0a, 0x00, 0x40, 0x1d, 0x00,
+            9, 5, 30, 0, 0x02, 0xff, 0x06,
+        ])
+        expect(parseFwInfo(recs)).toEqual({
+            versions: [],
+            routes: [{ index: 1, kind: 'remappr-slot', software: false, checked: true, reverts: true }],
+            slots: { running: '1.2.3', slot1: '1.2.4', confirmed: false, test: true, pending: false, maxImage: 0x1d4000 },
+            update: { confirmWindowS: 30, confirmChecks: ['app'], defaults: ['confirmChecks', 'bootloaderRoute'] },
         })
     })
 
