@@ -41,6 +41,7 @@ import type {
     ConfigLinkProfile,
     ConfigLinkProfileOverride,
     ConfigPowerSettings,
+    ConfigUpdateSettings,
     ConfigDisplay,
     ConfigRadioSettings,
     ConfigMouse,
@@ -92,11 +93,13 @@ import {
     LINK_PROFILE_OVR_WIRE,
     LinkProfileId,
     POWER_TBL_LEN,
+    UPDATE_TBL_LEN,
     RADIO_TBL_LEN_V1,
     bytesToHex,
     type BehaviorRecord,
 } from './blobWriter'
 import { readPower } from './power'
+import { readUpdate } from './update'
 import { needsWire, recordToWire } from './wire'
 import { readRadio } from './radio'
 import { readMouseTable } from './mouse'
@@ -1065,6 +1068,9 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
     // ── POWER (optional, id 30, sleep-wake design) → node.power ──
     const powerT = table(TableId.Power)
     const power = powerT ? readPowerTable(bytes, powerT, diag) : undefined
+    // ── UPDATE (optional, id 27, firmware update plan) → node.update ──
+    const updateT = table(TableId.Update)
+    const update = updateT ? readUpdateTable(bytes, updateT, diag) : undefined
 
     // ── ACTION_BINDING (optional, id 17, §F) → top-level actionBindings[] ──
     const actionT = table(TableId.ActionBinding)
@@ -1093,6 +1099,7 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
         linkProfile ||
         radio ||
         power ||
+        update ||
         displays
             ? {
                   ...(pers.personality ? { personality: pers.personality } : {}),
@@ -1106,6 +1113,7 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
                   ...(linkProfile ? { linkProfile } : {}),
                   ...(radio ? { radio } : {}),
                   ...(power ? { power } : {}),
+                  ...(update ? { update } : {}),
                   ...(displays ? { displays } : {}),
               }
             : undefined
@@ -1493,6 +1501,25 @@ function readPowerTable(
         return undefined
     }
     return readPower(bytes, t.start)
+}
+
+// pattern-check: skip frame checks around the shared update reader
+// TBL_UPDATE (id 27): the 5-byte settings (compilers/remappr/update.ts); a
+// longer frame is a later version's.
+function readUpdateTable(
+    bytes: Uint8Array,
+    t: TableFrame,
+    diag: DiagnosticBag,
+): ConfigUpdateSettings | undefined {
+    if (t.version !== 1) {
+        diag.error(`update table version ${t.version} not supported`)
+        return undefined
+    }
+    if (t.end - t.start < UPDATE_TBL_LEN) {
+        diag.error('update table truncated')
+        return undefined
+    }
+    return readUpdate(bytes, t.start)
 }
 
 interface DecodedNames {

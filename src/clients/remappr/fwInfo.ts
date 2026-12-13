@@ -1,14 +1,33 @@
-// COMMON.FW_GET_INFO (firmware update plan, phases 1a + 1c): the image class,
-// unit id, board, versions, update routes and build identity, as a list of
+// COMMON.FW_GET_INFO (firmware update plan, phases 1a, 1c, 2): the image class,
+// unit id, board, versions, update routes, build identity, slot state and
+// update settings, as a list of
 // {u8 type, u8 len, bytes} records read in pages. Mirrors control_cli fw-info.
 import { CommonVerb, Namespace, Status, statusName } from './protocol'
 import type { RemapprRpc } from './rpc'
 
-const REC = { CLASS: 1, UNIT_ID: 2, BOARD: 3, VERSION: 4, ROUTE: 5, HW_HASH: 6, SOURCE: 7 } as const
+const REC = {
+    CLASS: 1,
+    UNIT_ID: 2,
+    BOARD: 3,
+    VERSION: 4,
+    ROUTE: 5,
+    HW_HASH: 6,
+    SOURCE: 7,
+    SLOT: 8,
+    UPDATE: 9,
+} as const
 
 export const FW_CLASSES = ['sim', 'keyboard', 'mouse', 'joystick', 'dongle', 'coproc'] as const
 /** The fw-route `kind` enum, wire value = index + 1. */
-export const FW_ROUTE_KINDS = ['usb-dfu', 'usb-dfuse', 'uf2', 'nordic-dfu', 'mcuboot-serial', 'wb32-dfu'] as const
+export const FW_ROUTE_KINDS = [
+    'usb-dfu',
+    'usb-dfuse',
+    'uf2',
+    'nordic-dfu',
+    'mcuboot-serial',
+    'wb32-dfu',
+    'remappr-slot',
+] as const
 /** fw-route `manual-entry`, wire value = index + 1 (0 = none). */
 export const FW_MANUAL_ENTRY = ['button', 'reset-button', 'double-tap-reset', 'boot-pin-at-reset', 'key-at-plug'] as const
 
@@ -18,6 +37,33 @@ export interface FwRoute {
     software: boolean
     manual?: string
     usbId?: { vid: number; pid: number }
+    /** The device checks the image's signature (remappr-slot). */
+    checked: boolean
+    /** An image that is not confirmed reverts by itself (remappr-slot). */
+    reverts: boolean
+}
+
+/** MCUboot's slots (remappr-slot route only). */
+export interface FwSlots {
+    running: string
+    /** Slot 1's image version, absent when slot 1 holds none. */
+    slot1?: string
+    confirmed: boolean
+    /** Running a test image: it reverts unless confirmed. */
+    test: boolean
+    /** Slot 1 swaps in on the next reset. */
+    pending: boolean
+    /** Largest image FW_BEGIN takes, bytes. */
+    maxImage: number
+}
+
+/** The TBL_UPDATE values in force; `defaults` names the fields not set by the config. */
+export interface FwUpdateSettings {
+    confirmWindowS: number
+    confirmChecks: ('usb' | 'app')[]
+    /** undefined: the first route software can enter. */
+    bootloaderRoute?: number
+    defaults: ('confirmWindowS' | 'confirmChecks' | 'bootloaderRoute')[]
 }
 
 export interface FwInfo {
@@ -30,10 +76,13 @@ export interface FwInfo {
     /** Hardware hash, hex; absent on a build from a hand-written overlay. */
     hwHash?: string
     source?: string
+    slots?: FwSlots
+    update?: FwUpdateSettings
 }
 
 const hex = (b: Uint8Array): string => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 const ascii = (b: Uint8Array): string => new TextDecoder().decode(b)
+const ver = (b: Uint8Array, o: number): string => `${b[o]}.${b[o + 1]}.${b[o + 2] | (b[o + 3] << 8)}`
 
 /** The record list; unknown types are skipped, as the format allows. */
 export function parseFwInfo(recs: Uint8Array): FwInfo {
@@ -61,6 +110,8 @@ export function parseFwInfo(recs: Uint8Array): FwInfo {
                     software: (flags & 1) !== 0,
                     ...(flags & 2 ? { manual: FW_MANUAL_ENTRY[v[3] - 1] ?? String(v[3]) } : {}),
                     ...(flags & 4 ? { usbId: { vid: v[4] | (v[5] << 8), pid: v[6] | (v[7] << 8) } } : {}),
+                    checked: (flags & 8) !== 0,
+                    reverts: (flags & 16) !== 0,
                 })
                 break
             }
@@ -70,6 +121,28 @@ export function parseFwInfo(recs: Uint8Array): FwInfo {
             case REC.SOURCE:
                 out.source = ascii(v)
                 break
+            case REC.SLOT: {
+                const f = v[9]
+                out.slots = {
+                    running: ver(v, 1),
+                    ...(f & 8 ? { slot1: ver(v, 5) } : {}),
+                    confirmed: (f & 1) !== 0,
+                    test: (f & 2) !== 0,
+                    pending: (f & 4) !== 0,
+                    maxImage: (v[10] | (v[11] << 8) | (v[12] << 16) | (v[13] << 24)) >>> 0,
+                }
+                break
+            }
+            case REC.UPDATE: {
+                const fields = ['confirmWindowS', 'confirmChecks', 'bootloaderRoute'] as const
+                out.update = {
+                    confirmWindowS: v[0] | (v[1] << 8),
+                    confirmChecks: (['usb', 'app'] as const).filter((_, i) => v[2] & (1 << i)),
+                    ...(v[3] !== 0xff ? { bootloaderRoute: v[3] } : {}),
+                    defaults: fields.filter((_, i) => v[4] & (1 << i)),
+                }
+                break
+            }
         }
     }
     return out

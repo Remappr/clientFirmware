@@ -83,6 +83,7 @@ import { AUTOCORRECT_MAX_TYPO, encodeAutocorrectDictionary } from './autocorrect
 import { carryUnmodeledTables } from './carry'
 import { mergeWire } from './wire'
 import { powerRecord } from './power'
+import { updateRecord } from './update'
 import { displaySettingEntries, encodeDisplays } from './display'
 import { radioRecord } from './radio'
 import { mouseRecord } from './mouse'
@@ -1923,6 +1924,10 @@ function encodeBlob(
     // TBL_POWER (sleep-wake design): idle / sleep / off timeouts on battery.
     const power = nodeCfg?.power ? powerRecord(nodeCfg.power) : undefined
     if (power) builder.powerTable(power)
+    // TBL_UPDATE (firmware update plan, phase 2): confirm window and checks of a
+    // new image, the bootloader key's route.
+    const update = nodeCfg?.update ? updateRecord(nodeCfg.update) : undefined
+    if (update) builder.updateTable(update)
     // TBL_DISPLAY (display part design §3): what the device's displays show.
     if (nodeCfg?.displays?.length) {
         const shown = encodeDisplays(nodeCfg.displays)

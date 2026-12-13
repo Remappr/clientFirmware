@@ -46,7 +46,7 @@ export const TableId = {
     Autocorrect: 24, // on-device autocorrect dictionary (§5.2-E)
     Dongle: 25, // 2.4 GHz dongle settings (device-config plan)
     Radio: 26, // a node's own 2.4 GHz link settings (device-config plan)
-    // 27 is promised to TBL_UPDATE.
+    Update: 27, // firmware update settings (firmware update plan, phase 2)
     Joystick: 28, // joystick axes + hat (input-layout plan §4)
     Sensor: 29, // sensor settings (sensor-settings plan §4)
     Power: 30, // idle / sleep / off timeouts (sleep-wake design)
@@ -127,6 +127,21 @@ export const PowerSet = {
     off: 1 << 2,
 } as const
 export const POWER_TBL_LEN = 16
+
+/** TBL_UPDATE `set` bits (config_blob.h REMAPPR_UPDATE_SET_*) and its check
+ *  bits (REMAPPR_UPDATE_CHECK_*). */
+export const UpdateSet = { confirmS: 1 << 0, checks: 1 << 1, route: 1 << 2 } as const
+export const UpdateCheck = { usb: 1 << 0, app: 1 << 1 } as const
+export const UPDATE_TBL_LEN = 5
+export const UPDATE_ROUTE_DEFAULT = 0xff
+
+/** One TBL_UPDATE payload; a field counts only when its UpdateSet bit is set. */
+export interface UpdateTableRecord {
+    set: number
+    confirmS: number
+    checks: number
+    route: number
+}
 
 /** One TBL_POWER payload. A timeout is only meaningful when its PowerSet bit
  *  is in `set`; 0 = never. */
@@ -1283,6 +1298,19 @@ export class BlobBuilder {
     displayTable(payload: Uint8Array): this {
         this.tableBegin(TableId.Display, 1)
         for (const b of payload) this.w.u8(b)
+        this.tableEnd()
+        return this
+    }
+
+    // pattern-check: skip one more table-emit method on the existing Builder
+    /** TBL_UPDATE (id 27), 5 bytes: u8 set, u16 confirm_s, u8 checks, u8 route
+     *  (config_blob.h). */
+    updateTable(r: UpdateTableRecord): this {
+        this.tableBegin(TableId.Update, 1)
+        this.w.u8(r.set)
+        this.w.u16(r.confirmS)
+        this.w.u8(r.checks)
+        this.w.u8(r.route)
         this.tableEnd()
         return this
     }
