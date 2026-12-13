@@ -41,6 +41,14 @@ describe('FW_GET_INFO', () => {
         })
     })
 
+    it('ties a bootloader serial (record 0x0a) to its route', () => {
+        const recs = Uint8Array.from([
+            5, 8, 0, 2, 0x05, 4, 0x83, 0x04, 0x11, 0xdf,
+            10, 13, 0, ...new TextEncoder().encode('203731583936'),
+        ])
+        expect(parseFwInfo(recs).routes[0].bootSerial).toBe('203731583936')
+    })
+
     it('reads the pages', async () => {
         const rpc = {
             callUniversalPlain: async (_ns: number, _verb: number, arg: Uint8Array) => {
