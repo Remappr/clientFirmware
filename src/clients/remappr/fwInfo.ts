@@ -1,6 +1,6 @@
-// COMMON.FW_GET_INFO (firmware update plan, phases 1a, 1c, 2): the image class,
-// unit id, board, versions, update routes, build identity, slot state and
-// update settings, as a list of
+// COMMON.FW_GET_INFO (firmware update plan, phases 1a, 1c, 2, 3): the image
+// class, unit id, board, versions, update routes and their bootloaders' USB
+// serials, build identity, slot state and update settings, as a list of
 // {u8 type, u8 len, bytes} records read in pages. Mirrors control_cli fw-info.
 import { CommonVerb, Namespace, Status, statusName } from './protocol'
 import type { RemapprRpc } from './rpc'
@@ -15,6 +15,7 @@ const REC = {
     SOURCE: 7,
     SLOT: 8,
     UPDATE: 9,
+    BOOT_SERIAL: 10,
 } as const
 
 export const FW_CLASSES = ['sim', 'keyboard', 'mouse', 'joystick', 'dongle', 'coproc'] as const
@@ -41,6 +42,9 @@ export interface FwRoute {
     checked: boolean
     /** An image that is not confirmed reverts by itself (remappr-slot). */
     reverts: boolean
+    /** The USB serial this route's bootloader shows (BOOT_SERIAL), which ties a
+     *  bootloader on USB to this unit. */
+    bootSerial?: string
 }
 
 /** MCUboot's slots (remappr-slot route only). */
@@ -87,6 +91,7 @@ const ver = (b: Uint8Array, o: number): string => `${b[o]}.${b[o + 1]}.${b[o + 2
 /** The record list; unknown types are skipped, as the format allows. */
 export function parseFwInfo(recs: Uint8Array): FwInfo {
     const out: FwInfo = { versions: [], routes: [] }
+    const serials = new Map<number, string>()
     for (let o = 0; o + 2 <= recs.length; o += 2 + recs[o + 1]) {
         const v = recs.subarray(o + 2, o + 2 + recs[o + 1])
         switch (recs[o]) {
@@ -133,6 +138,9 @@ export function parseFwInfo(recs: Uint8Array): FwInfo {
                 }
                 break
             }
+            case REC.BOOT_SERIAL:
+                serials.set(v[0], ascii(v.subarray(1)))
+                break
             case REC.UPDATE: {
                 const fields = ['confirmWindowS', 'confirmChecks', 'bootloaderRoute'] as const
                 out.update = {
@@ -144,6 +152,10 @@ export function parseFwInfo(recs: Uint8Array): FwInfo {
                 break
             }
         }
+    }
+    for (const r of out.routes) {
+        const sn = serials.get(r.index)
+        if (sn !== undefined) r.bootSerial = sn
     }
     return out
 }
