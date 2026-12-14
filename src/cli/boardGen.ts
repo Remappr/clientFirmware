@@ -8,7 +8,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-import { formatPath, getCompiler, parseKeymap } from '../config/index'
+import { formatPath, getCompiler, loadCatalog, parseKeymap } from '../config/index'
+import { createFolderBoardSource } from './folderSource'
 
 const USAGE = 'usage: remappr-board-gen <device.json> --out <dir> [--source <dir>]...'
 
@@ -22,8 +23,8 @@ const STD_IO: BoardGenIo = {
     error: (l) => console.error(l),
 }
 
-/** Runs the CLI; returns the exit code (0 ok, 1 board errors, 2 usage). */
-export function boardGen(argv: readonly string[], io: BoardGenIo = STD_IO): number {
+/** Runs the CLI; resolves to the exit code (0 ok, 1 board or source errors, 2 usage). */
+export async function boardGen(argv: readonly string[], io: BoardGenIo = STD_IO): Promise<number> {
     let input: string | undefined
     let out: string | undefined
     const sources: string[] = []
@@ -49,9 +50,14 @@ export function boardGen(argv: readonly string[], io: BoardGenIo = STD_IO): numb
         io.error(USAGE)
         return 2
     }
-    // shortcut: --source is accepted but not read; board sources (catalog
-    // controllers, private repos) come with plan step 12.
-    if (sources.length) io.error(`note: --source is not used yet (${sources.join(', ')})`)
+    // Board sources in priority order (plan §4.7). shortcut: they are read and
+    // checked, but the compiler does not take the catalog until plan step 5.
+    if (sources.length) {
+        const { warnings, errors } = await loadCatalog(sources.map((d) => createFolderBoardSource(d)))
+        for (const w of warnings) io.error(`warning: ${w.message}`)
+        for (const e of errors) io.error(`error: source ${e.sourceId}: ${e.message}`)
+        if (errors.length) return 1
+    }
 
     let res
     try {

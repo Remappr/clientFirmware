@@ -4,4 +4,4 @@ import { boardGen } from './boardGen'
 
 // Typed locally: the package's d.ts build has no Node globals.
 const proc = (globalThis as unknown as { process: { argv: string[]; exitCode?: number } }).process
-proc.exitCode = boardGen(proc.argv.slice(2))
+void boardGen(proc.argv.slice(2)).then((code) => (proc.exitCode = code))

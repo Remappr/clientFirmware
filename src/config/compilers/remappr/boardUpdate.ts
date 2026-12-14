@@ -6,6 +6,7 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { migrateBoardFields } from '../../controller'
 import { DiagnosticBag } from '../../diagnostics'
 import type { ConfigKeymap } from '../../types'
+import type { SourceClass } from '../../boards/types'
 import type { PeripheralFragment } from './boardHardware'
 import { boardOnly } from './boardPins'
 
@@ -157,8 +158,12 @@ export function hardwareHash(config: ConfigKeymap): string {
     return bytesToHex(sha256(utf8ToBytes(canonicalJson(hardwareView(config)))))
 }
 
-/** remappr,build-identity: the device reports it in FW_GET_INFO. */
-export function emitIdentity(hash: string): PeripheralFragment {
+/**
+ * remappr,build-identity: the device reports it in FW_GET_INFO. `source` is
+ * only the class of where the board came from (boards plan §4.7, D11): never
+ * a repo name, URL or ref, since any host can read FW_GET_INFO.
+ */
+export function emitIdentity(hash: string, sourceClass: SourceClass = 'local'): PeripheralFragment {
     const bytes = hash.match(/../g) ?? []
     return {
         includes: [],
@@ -168,9 +173,7 @@ export function emitIdentity(hash: string): PeripheralFragment {
             `\t\tcompatible = "remappr,build-identity";`,
             `\t\thw-hash = [${bytes.slice(0, 16).join(' ')}`,
             `\t\t\t   ${bytes.slice(16).join(' ')}];`,
-            // shortcut: always "local"; official:/community: come with the release
-            // workflow and the build service (phase 6/9), which will pass it in.
-            `\t\tsource = "local";`,
+            `\t\tsource = "${sourceClass}";`,
             `\t};`,
             `};`,
         ],

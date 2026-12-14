@@ -384,3 +384,5 @@ export {
     type DisplayModule,
     type DisplayPin,
 } from './displays'
+
+export * from './boards'

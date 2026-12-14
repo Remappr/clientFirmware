@@ -1,5 +1,5 @@
 // pattern-check: skip — test wiring: the CLI writes the golden shields byte for byte.
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,17 +15,17 @@ const BOARDS = readdirSync(GOLDEN)
 const TMP = mkdtempSync(join(tmpdir(), 'remappr-board-gen-'))
 afterAll(() => rmSync(TMP, { recursive: true, force: true }))
 
-const run = (argv: string[]) => {
+const run = async (argv: string[]) => {
     const log: string[] = []
     const error: string[] = []
-    const code = boardGen(argv, { log: (l) => log.push(l), error: (l) => error.push(l) })
+    const code = await boardGen(argv, { log: (l) => log.push(l), error: (l) => error.push(l) })
     return { code, log, error }
 }
 
 describe.each(BOARDS)('remappr-board-gen %s', (name) => {
-    it('writes the golden files, byte for byte', () => {
+    it('writes the golden files, byte for byte', async () => {
         const out = join(TMP, name)
-        const r = run([join(GOLDEN, `${name}.json`), '--out', out])
+        const r = await run([join(GOLDEN, `${name}.json`), '--out', out])
         expect(r.code).toBe(0)
         expect(r.error.filter((l) => l.startsWith('error'))).toEqual([])
         expect(r.log.map((p) => basename(p)).sort()).toEqual(readdirSync(join(GOLDEN, name)).sort())
@@ -34,24 +34,47 @@ describe.each(BOARDS)('remappr-board-gen %s', (name) => {
 })
 
 describe('remappr-board-gen arguments', () => {
-    it('prints usage without an input or --out', () => {
-        expect(run([]).code).toBe(2)
-        expect(run([join(GOLDEN, 'tkl87.json')]).code).toBe(2)
-        expect(run(['--out']).code).toBe(2)
+    it('prints usage without an input or --out', async () => {
+        expect((await run([])).code).toBe(2)
+        expect((await run([join(GOLDEN, 'tkl87.json')])).code).toBe(2)
+        expect((await run(['--out'])).code).toBe(2)
     })
 
-    it('takes --source more than once (read from plan step 12)', () => {
-        const r = run([join(GOLDEN, 'tkl87.json'), '--out', join(TMP, 's'), '--source', 'a', '--source', 'b'])
+    const source = (name: string, index: object) => {
+        const dir = join(TMP, 'sources', name)
+        mkdirSync(dir, { recursive: true })
+        writeFileSync(join(dir, 'index.json'), JSON.stringify({ schema: 1, ...index }))
+        return dir
+    }
+    const dk = { id: 'nrf52840dk', name: 'nRF52840 DK', soc: 'nrf52840', path: 'controllers/nordic/nrf52840dk/controller.json' }
+
+    it('reads every --source in order and prints clash warnings naming both', async () => {
+        const a = source('acme', { controllers: [dk] })
+        const b = source('remappr', { controllers: [dk] })
+        const r = await run([join(GOLDEN, 'tkl87.json'), '--out', join(TMP, 's'), '--source', a, '--source', b])
         expect(r.code).toBe(0)
-        expect(r.error[0]).toBe('note: --source is not used yet (a, b)')
+        expect(r.error.filter((l) => l.startsWith('warning:'))).toEqual([
+            'warning: controller "nrf52840dk" is in sources "acme" and "remappr"; using "acme" (name "remappr:nrf52840dk" for the other)',
+        ])
     })
 
-    it('fails on board errors and writes nothing', () => {
+    it('fails on a source it cannot read', async () => {
+        const bad = source('future', { schema: 2 })
+        const r = await run([join(GOLDEN, 'tkl87.json'), '--out', join(TMP, 'f'), '--source', bad, '--source', join(TMP, 'nope')])
+        expect(r.code).toBe(1)
+        expect(r.log).toEqual([])
+        expect(r.error[0]).toBe(
+            'error: source future: future:index.json: schema 2 is not supported (this client reads schema 1)',
+        )
+        expect(r.error[1]).toMatch(/^error: source nope: ENOENT/)
+    })
+
+    it('fails on board errors and writes nothing', async () => {
         const bad = join(TMP, 'bad.json')
         const c = JSON.parse(readFileSync(join(GOLDEN, 'remappr_bench14.json'), 'utf8'))
         c.board.update = { bootloader: 'no-such-loader' }
         writeFileSync(bad, JSON.stringify(c))
-        const r = run([bad, '--out', join(TMP, 'bad')])
+        const r = await run([bad, '--out', join(TMP, 'bad')])
         expect(r.code).toBe(1)
         expect(r.log).toEqual([])
         expect(r.error.join()).toContain('board.update.bootloader')
