@@ -49,7 +49,7 @@ import { layoutOrigin, type Origin, placementTokens } from './boardPlacement'
 import { emitBattery, emitPowerOff, emitStatusLeds } from './boardPower'
 import { emitSideParts, sameImageView, sideSuffix, sideViews } from './boardSides'
 import { dtComment } from './dtText'
-import { emitIdentity, emitUpdate, hardwareHash } from './boardUpdate'
+import { emitIdentity, emitUpdate, hardwareHash, updateRecipe } from './boardUpdate'
 import { emitBattery as emitPartBattery, emitScreen } from '../zephyrParts'
 
 /** HID Usage Page 0x07 (Keyboard/Keypad) — the only page a `&key` action emits. */
@@ -655,7 +655,7 @@ function withRecipe(
             shield,
             snippets: c.board?.radioLink ? ['remappr-radio-spi'] : [],
             extraConf: [],
-            sysbuild: {},
+            ...updateRecipe(c, board, diag),
         }
     })
     if (images.some((i) => !i.board)) {

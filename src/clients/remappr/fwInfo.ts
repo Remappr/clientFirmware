@@ -38,9 +38,9 @@ export interface FwRoute {
     software: boolean
     manual?: string
     usbId?: { vid: number; pid: number }
-    /** The device checks the image's signature (remappr-slot). */
+    /** The device checks the image's signature (remappr-slot, MCUboot's usb-dfu). */
     checked: boolean
-    /** An image that is not confirmed reverts by itself (remappr-slot). */
+    /** An image that is not confirmed reverts by itself (remappr-slot only). */
     reverts: boolean
     /** The USB serial this route's bootloader shows (BOOT_SERIAL), which ties a
      *  bootloader on USB to this unit. */
