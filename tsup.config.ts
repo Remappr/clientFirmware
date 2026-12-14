@@ -46,7 +46,11 @@ export default defineConfig({
         'clients/remappr/auth': 'src/clients/remappr/auth.ts',
         'clients/remappr/actions': 'src/clients/remappr/actions.ts',
         'clients/via/lightingMenu': 'src/clients/via/lightingMenu.ts',
+        // The remappr-board-gen bin (Node only).
+        'cli/boardGen': 'src/cli/boardGenMain.ts',
     },
+    // Node builtins stay imports; only the CLI entry uses them.
+    external: [/^node:/],
     format: ['esm'],
     target: 'es2022',
     platform: 'neutral',

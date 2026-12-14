@@ -9,7 +9,8 @@
       "shield": "tkl87",
       "snippets": [],
       "extraConf": [],
-      "sysbuild": {}
+      "sysbuild": {},
+      "flashmap": "flashmap/nrf52840dk.overlay"
     }
   ]
 }

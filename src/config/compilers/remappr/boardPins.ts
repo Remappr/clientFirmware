@@ -7,9 +7,12 @@
 // form, and nRF `P0.13` labels resolved only for the WS2812 pin.
 //
 // The board comes from `board.controller` (a Zephyr board id, or a custom board
-// with its SoC), else `keyboard.controller.board`. Its SoC family decides which
+// with its SoC), else `keyboard.controller.board` (see boardOnly). Its SoC family decides which
 // port-pin label form is valid, so `PA3` on an nRF board is an error rather
 // than a pin on a port that does not exist.
+import { getBuiltinCatalog } from '../../boards/builtin'
+import { resolveCatalogController, socFacts, type ResolvedController } from '../../boards/resolve'
+import type { Catalog, SocEntry, SocFamily } from '../../boards/types'
 import { resolveController } from '../../controller'
 import {
     type DiagnosticBag,
@@ -32,15 +35,27 @@ export type Soc = 'nrf' | 'stm32' | 'rp2040' | 'unknown'
 
 /** The board a shield is generated for. */
 export interface BoardTarget {
-    /** Zephyr board id (a custom board's name), when known. */
+    /** Zephyr board target to build for (a custom board's target or name), when known. */
     board?: string
+    /** The id the config names the board by, as written (the ZMK pin tables' key). */
+    ref?: string
     soc: Soc
     /** board.pinMap, keys upper-cased: the board's own pin labels. */
     pinMap?: Record<string, string>
+    /** The catalog's controller, when the config names one (boards plan J3). */
+    controller?: ResolvedController
+    /** The SoC and its family from the catalog (a controller's, or a custom board's soc). */
+    socEntry?: SocEntry
+    family?: SocFamily
+    /** The catalog the target was resolved in. */
+    catalog?: Catalog
 }
 
-/** SoC families by the names their boards and parts carry. Order matters:
- *  `sparkfun_pro_micro_rp2040` is an RP2040 board, not an nRF one. */
+/** The emitters' SoC kind per catalog vendor. */
+const VENDOR_SOC: Record<string, Soc> = { nordic: 'nrf', st: 'stm32', raspberrypi: 'rp2040' }
+
+/** SoC families by name, for a custom board whose SoC the catalog does not
+ *  know. Order matters: `sparkfun_pro_micro_rp2040` is an RP2040 board. */
 const SOC_NAMES: [Soc, RegExp][] = [
     ['rp2040', /rp2040|rp2350|pico/],
     ['nrf', /nrf|nice_nano|xiao_ble|bluemicro|puchi_ble/],
@@ -52,14 +67,31 @@ export function socOf(name: string | undefined): Soc {
     return SOC_NAMES.find(([, re]) => re.test(n))?.[0] ?? 'unknown'
 }
 
+const socOfFamily = (f: SocFamily | undefined): Soc | undefined => VENDOR_SOC[f?.vendor ?? '']
+
 /** The board and SoC from `board.controller`, else `keyboard.controller`. */
 export function boardTarget(
     config: ConfigKeymap,
     diag: DiagnosticBag,
+    catalog: Catalog = getBuiltinCatalog(),
 ): BoardTarget {
-    const base = boardOnly(config, diag)
+    const base = { ...boardOnly(config, diag, catalog), catalog }
     const pinMap = pinMapOf(config, diag)
     return pinMap ? { ...base, pinMap } : base
+}
+
+/** A catalog controller, or undefined (a bad catalog file is an error). */
+function catalogController(
+    catalog: Catalog,
+    ref: string,
+    diag: DiagnosticBag | undefined,
+): ResolvedController | undefined {
+    try {
+        return resolveCatalogController(catalog, ref)
+    } catch (e) {
+        diag?.error(`controller "${ref}": ${(e as Error).message}`, ['board', 'controller'])
+        return undefined
+    }
 }
 
 /** A pin map value: a phandle and one pin cell (`&gpio0 4`,
@@ -89,19 +121,55 @@ function pinMapOf(
     return out
 }
 
-function boardOnly(config: ConfigKeymap, diag: DiagnosticBag): BoardTarget {
+/** The remappr board target (boards plan J1): `board.controller` (a catalog
+ *  id, or a custom board's `target`, else its `name`), else
+ *  `keyboard.controller.board`. That one is for the ZMK and QMK compilers, so
+ *  a remappr config that sets both to different boards is an error. */
+export function boardOnly(
+    config: ConfigKeymap,
+    diag?: DiagnosticBag,
+    catalog: Catalog = getBuiltinCatalog(),
+): BoardTarget {
     const fromKeyboard = resolveController(config).board
     const c = config.board?.controller
-    if (c === undefined || c === '')
-        return { board: fromKeyboard, soc: socOf(fromKeyboard) }
-    if (typeof c !== 'string') return { board: c.name, soc: socOf(c.soc) }
-    if (fromKeyboard && fromKeyboard !== c)
-        diag.warn(
-            `board.controller "${c}" and keyboard.controller "${fromKeyboard}" ` +
-                `differ; the shield is generated for "${c}"`,
+    if (typeof c === 'object') {
+        const board = c.target ?? c.name
+        mismatch(fromKeyboard, board, diag)
+        let facts: ReturnType<typeof socFacts>
+        try {
+            facts = socFacts(catalog, c.soc)
+        } catch (e) {
+            diag?.error(`soc "${c.soc}": ${(e as Error).message}`, ['board', 'controller', 'soc'])
+        }
+        // shortcut: a SoC the catalog does not know is guessed from its name.
+        const soc = socOfFamily(facts?.family) ?? socOf(c.soc)
+        return { board, ref: board, soc, socEntry: facts?.soc, family: facts?.family }
+    }
+    const ref = c === undefined || c === '' ? fromKeyboard : c
+    if (ref === undefined) return { soc: 'unknown' }
+    if (ref !== fromKeyboard) mismatch(fromKeyboard, ref, diag)
+    const controller = catalogController(catalog, ref, diag)
+    if (!controller) return { board: ref, ref, soc: socOf(ref) }
+    return {
+        board: controller.target,
+        ref,
+        soc: socOfFamily(controller.family) ?? socOf(controller.data.soc),
+        controller,
+        socEntry: controller.soc,
+        family: controller.family,
+    }
+}
+
+/** board.controller and keyboard.controller.board name different boards. */
+function mismatch(fromKeyboard: string | undefined, board: string, diag?: DiagnosticBag): void {
+    if (fromKeyboard && fromKeyboard !== board)
+        diag?.error(
+            `board.controller "${board}" and keyboard.controller.board ` +
+                `"${fromKeyboard}" differ: remappr builds for board.controller, ` +
+                `keyboard.controller.board is for ZMK and QMK; make them the same ` +
+                `board or remove one`,
             ['board', 'controller'],
         )
-    return { board: c, soc: socOf(c) }
 }
 
 /** Port-pin label forms per SoC. An unknown SoC accepts the ST and nRF forms,
@@ -126,11 +194,35 @@ export function resolvePinCore(
     label: string,
     target: BoardTarget,
 ): string | null {
+    const up = label.trim().toUpperCase()
     return (
-        target.pinMap?.[label.trim().toUpperCase()] ??
-        resolveZmkPin(target.board, label) ??
+        target.pinMap?.[up] ??
+        controllerLabel(target, up) ??
+        resolveZmkPin(target.ref ?? target.board, label) ??
+        headerPin(target, up) ??
         LABEL_FORMS[target.soc](label)
     )
+}
+
+/** The catalog controller's own label map (`"D2": "&arduino_header 2"`). */
+function controllerLabel(target: BoardTarget, up: string): string | null {
+    const labels = target.controller?.data.pins?.labels ?? {}
+    const hit = Object.entries(labels).find(([k]) => k.trim().toUpperCase() === up)
+    return hit ? hit[1].trim() : null
+}
+
+/** A header label ("D4", "P4", "4" as the controller's aliases allow) → its
+ *  SoC pin from the catalog controller's `pins.header`, then the SoC's form. */
+function headerPin(target: BoardTarget, up: string): string | null {
+    const pins = target.controller?.data.pins
+    if (!pins?.header) return null
+    for (const alias of pins.aliases ?? ['']) {
+        const a = alias.toUpperCase()
+        const n = up.startsWith(a) ? up.slice(a.length) : ''
+        const soc = /^\d+$/.test(n) ? pins.header[String(Number(n))] : undefined
+        if (soc) return LABEL_FORMS[target.soc](soc)
+    }
+    return null
 }
 
 /** The phandle + pin of a raw spec or resolved core, flags dropped, as one

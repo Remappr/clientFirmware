@@ -56,6 +56,14 @@
 	};
 };
 
+/ {
+	link_status_0 {
+		compatible = "remappr,status-led";
+		led = <&led0>;
+		function = "link";
+	};
+};
+
 &adafruit_nrf52 {
 	status = "okay";
 };

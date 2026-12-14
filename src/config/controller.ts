@@ -28,6 +28,50 @@ export function resolveController(config: ConfigKeymap): CanonController {
     }
 }
 
+/** The deprecated board-target and storage fields a doc (surface or canonical)
+ *  still carries: `keyboard.hardware.board/shield`, `firmware.remappr.storage`. */
+export function hasLegacyBoardFields(doc: {
+    keyboard?: { hardware?: { board?: string; shield?: string } }
+    firmware?: Record<string, Record<string, unknown>>
+}): boolean {
+    const hw = doc.keyboard?.hardware
+    return (
+        hw?.board !== undefined ||
+        hw?.shield !== undefined ||
+        doc.firmware?.remappr?.storage !== undefined
+    )
+}
+
+/** One home per field (boards plan J1, J2), run on load and on save so saved
+ *  JSON never carries the old spellings: `keyboard.hardware.board/shield` move
+ *  to `keyboard.controller` and `firmware.remappr.storage` to `board.storage`.
+ *  The new field wins when both are set. A storage value other than zms/nvs
+ *  never chose a backend, so it is dropped rather than moved. */
+export function migrateBoardFields(config: ConfigKeymap): ConfigKeymap {
+    if (!hasLegacyBoardFields(config)) return config
+    const { hardware, ...keyboard } = config.keyboard
+    const { board: _b, shield: _s, ...hwRest } = hardware ?? {}
+    const controller = resolveController(config)
+    const out: ConfigKeymap = {
+        ...config,
+        keyboard: {
+            ...keyboard,
+            ...(Object.keys(controller).length ? { controller } : {}),
+            ...(Object.keys(hwRest).length ? { hardware: hwRest } : {}),
+        },
+    }
+    const fwRemappr = config.firmware?.remappr
+    if (fwRemappr?.storage === undefined) return out
+    const { storage, ...remappr } = fwRemappr
+    const { remappr: _r, ...firmware } = config.firmware ?? {}
+    if (Object.keys(remappr).length) firmware.remappr = remappr
+    if (Object.keys(firmware).length) out.firmware = firmware
+    else delete out.firmware
+    const moved = config.board?.storage ?? storage
+    if (moved === 'zms' || moved === 'nvs') out.board = { ...config.board, storage: moved }
+    return out
+}
+
 const slug = (s: string): string =>
     s
         .trim()

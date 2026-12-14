@@ -216,7 +216,9 @@ describe('migrate: node/firmware/board sections', () => {
     it('preserves sections through parse + serialize', () => {
         const cfg = parseKeymap(SRC)
         expect(cfg.node).toEqual({ personality: 'mouse', mouse: { cpi: 1600 } })
-        expect(cfg.firmware).toEqual({ remappr: { storage: 'zms' } })
+        // firmware.remappr.storage moves to board.storage (boards plan J2).
+        expect(cfg.firmware).toBeUndefined()
+        expect(cfg.board?.storage).toBe('zms')
         expect(cfg.board?.controller).toEqual({
             custom: true,
             soc: 'stm32u5a5zj',

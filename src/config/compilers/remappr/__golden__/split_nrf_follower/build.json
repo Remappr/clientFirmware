@@ -9,7 +9,8 @@
       "shield": "split_nrf_follower",
       "snippets": [],
       "extraConf": [],
-      "sysbuild": {}
+      "sysbuild": {},
+      "flashmap": "flashmap/nrf52840dk.overlay"
     }
   ]
 }

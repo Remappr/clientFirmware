@@ -56,6 +56,14 @@
 };
 
 / {
+	link_status_0 {
+		compatible = "remappr,status-led";
+		led = <&led0>;
+		function = "link";
+	};
+};
+
+/ {
 	remappr_radio: remappr-radio {
 		compatible = "remappr,radio-config";
 		channel-seed = /bits/ 8 <2 26 50 74 98 14 38 62 86 10 34 58>;

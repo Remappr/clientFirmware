@@ -20,6 +20,8 @@ import {
     sensorSettingId,
     sensorWireValue,
 } from '../../../clients/remappr/sensorRegistry'
+import { getBuiltinCatalog } from '../../boards/builtin'
+import { catalogFamilies } from '../../boards/resolve'
 import type { DiagnosticBag } from '../../diagnostics'
 import { ROLE_FLAGS } from '../../pinmaps'
 import type { CanonWs2812, ConfigKeymap, ConfigSensorValue } from '../../types'
@@ -58,23 +60,20 @@ function colorMapping(order: string): string {
  *  before the clock runs; a symbol that starts high stretched the first pulse
  *  into a '1', so LED 1 always showed green (bench14, HW-verified).
  *
- *  The pairs known to work on hardware at each SoC's default clock are used
- *  as they are; any other clock gets frames computed from its bit time, aiming
- *  at 0.4 us for a '0' and 0.8 us for a '1' within the WS2812 tolerances. */
-const PROVEN_FRAMES: Record<string, { one: number; zero: number }> = {
-    'nrf@4000000': { one: 0x70, zero: 0x40 },
-    'stm32@5000000': { one: 0x78, zero: 0x60 },
-}
+ *  The pair a SoC family proves on hardware at its clock (the catalog's
+ *  `ws2812`, boards plan J3) is used as it is; any other clock gets frames
+ *  computed from its bit time, aiming at 0.4 us for a '0' and 0.8 us for a
+ *  '1' within the WS2812 tolerances. */
+type Proven = { spiHz: number; oneFrame: string; zeroFrame: string }
 
 /** `n` high bits after the low lead-in bit, as a byte. */
 const pulse = (n: number): number => ((1 << n) - 1) << (7 - n)
 
 function ws2812Frames(
-    soc: Soc,
+    proven: Proven | undefined,
     hz: number,
 ): { one: number; zero: number } | null {
-    const proven = PROVEN_FRAMES[`${soc}@${hz}`]
-    if (proven) return proven
+    if (proven && proven.spiHz === hz) return { one: Number(proven.oneFrame), zero: Number(proven.zeroFrame) }
     const bitNs = 1e9 / hz
     const n0 = Math.round(400 / bitNs)
     const n1 = Math.round(800 / bitNs)
@@ -83,6 +82,14 @@ function ws2812Frames(
     const fits =
         n0 >= 1 && n1 <= 7 && n1 > n0 && t0 >= 250 && t0 <= 550 && t1 >= 650 && t1 <= 950
     return fits ? { one: pulse(n1), zero: pulse(n0) } : null
+}
+
+/** The proven WS2812 frames for an emitter SoC kind: the target's family,
+ *  else the first family of that vendor in the catalog that has them. */
+function provenFrames(target: PinBook['target'], kind: Soc): Proven | undefined {
+    if (target.soc === kind && target.family?.ws2812) return target.family.ws2812
+    const vendor = { nrf: 'nordic', stm32: 'st', rp2040: 'raspberrypi', unknown: '' }[kind]
+    return catalogFamilies(target.catalog ?? getBuiltinCatalog()).find((f) => f.vendor === vendor && f.ws2812)?.ws2812
 }
 
 const hex = (n: number): string => `0x${n.toString(16).toUpperCase()}`
@@ -323,8 +330,9 @@ export function emitRgb(
         )
         return EMPTY
     }
-    const hz = ws.spiMaxFrequency ?? (kind === 'nrf' ? 4000000 : 5000000)
-    const frames = ws2812Frames(kind, hz)
+    const proven = provenFrames(book.target, kind)
+    const hz = ws.spiMaxFrequency ?? proven?.spiHz ?? (kind === 'nrf' ? 4000000 : 5000000)
+    const frames = ws2812Frames(proven, hz)
     if (!frames) {
         diag.error(
             `no WS2812 bit timing fits a ${hz} Hz SPI clock (one byte per bit ` +

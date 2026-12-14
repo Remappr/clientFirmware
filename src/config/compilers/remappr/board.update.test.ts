@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-import { getCompiler, parseKeymap } from '../../index'
+import { getBuiltinCatalog, getCompiler, parseKeymap } from '../../index'
 import type { ConfigKeymap } from '../../types'
 import { FW_UPDATE_BUILD_ROUTES, FW_UPDATE_CATALOG, hardwareHash } from './boardUpdate'
 import { EMITTED_COMPATIBLES } from './compatibles'
@@ -47,10 +47,35 @@ describe('board.update in build.json', () => {
             String(getCompiler('remappr-board').compile(c).files.find((f) => f.filename === 'build.json')?.content),
         ).images[0]
 
-    it('keeps the firmware defaults unless told', () => {
+    it('keeps the firmware defaults unless told; the memory map is the controller\'s', () => {
         const r = recipe(golden('remappr_bench14'))
         expect(r.sysbuild).toEqual({})
+        expect(r.flashmap).toBe('flashmap/nucleo_u5a5zj_q.overlay')
+    })
+
+    it('copies the controller\'s memory map into the bundle (J4)', () => {
+        const files = getCompiler('remappr-board').compile(golden('remappr_bench14')).files
+        const map = files.find((f) => f.filename === 'flashmap/nucleo_u5a5zj_q.overlay')
+        const cat = getBuiltinCatalog()
+        expect(String(map?.content)).toBe(cat.text('remappr', 'controllers/st/nucleo_u5a5zj_q/flashmap/default.overlay'))
+        expect(String(map?.content)).toContain('config_a_partition')
+    })
+
+    it('takes a named map of the controller, and refuses one it does not have', () => {
+        const c = clone(golden('radio_nrf'))
+        c.board = { ...c.board, update: { flashmap: 'store' } }
+        expect(recipe(c).flashmap).toBe('flashmap/nrf52840dk_store.overlay')
+        c.board.update = { flashmap: 'nope' }
+        expect(errors(c).join()).toContain('is not one of nrf52840dk\'s maps (default, store)')
+    })
+
+    it('turns MCUboot off for a catalog controller with no memory map', () => {
+        const c = clone(golden('radio_nrf'))
+        c.board = { ...c.board, controller: 'nrf54l15dk' }
+        const r = recipe(c)
+        expect(r.board).toBe('nrf54l15dk/nrf54l15/cpuapp')
         expect(r.flashmap).toBeUndefined()
+        expect(r.sysbuild).toEqual({ REMAPPR_MCUBOOT: 'n' })
     })
 
     it('turns MCUboot off in front of a bootloader that must stay first', () => {
@@ -113,13 +138,12 @@ describe('hardware hash', () => {
                 ),
                 matrix: pick(k.matrix, ['diodeDirection', 'mode']),
                 pins: pick(k.pins, ['rows', 'cols']),
-                hardware: pick(k.hardware, ['transform', 'kscan', 'ws2812', 'battery', 'board']),
+                hardware: pick(k.hardware, ['transform', 'kscan', 'ws2812', 'battery']),
                 controller: k.controller && { board: k.controller.board },
                 parts: k.parts?.filter((p) => p.display).map((p) => pick(p, ['id', 'display', 'pins'])),
             },
             layers: c.layers,
             node: pick(c.node, ['personality', 'role', 'sensor', 'clusterSides']),
-            firmware: c.firmware?.remappr ? { remappr: { storage: (c.firmware.remappr as { storage?: unknown }).storage } } : undefined,
             board: c.board,
         } as unknown as ConfigKeymap
         const files = (x: ConfigKeymap) => getCompiler('remappr-board').compile(x).files.map((f) => String(f.content))
@@ -127,9 +151,70 @@ describe('hardware hash', () => {
     })
 })
 
+describe('one board target and one storage field (boards plan J1, J2)', () => {
+    const base = golden('remappr_bench14')
+    const target = base.board?.controller as string
+
+    it('hashes the resolved target once: moving it between fields is no change', () => {
+        const both = clone(base)
+        both.keyboard.controller = { ...both.keyboard.controller, board: target }
+        const moved = clone(base)
+        delete moved.board!.controller
+        moved.keyboard.controller = { board: target }
+        const legacy = clone(base)
+        delete legacy.board!.controller
+        legacy.keyboard.hardware = { ...legacy.keyboard.hardware, board: target }
+        const h = hardwareHash(base)
+        expect([hardwareHash(both), hardwareHash(moved), hardwareHash(legacy)]).toEqual([h, h, h])
+    })
+
+    it('hashes storage once, whichever field it came from', () => {
+        const inBoard = clone(base)
+        inBoard.board = { ...inBoard.board, storage: 'zms' }
+        const inFirmware = clone(base)
+        inFirmware.firmware = { remappr: { storage: 'zms' } }
+        expect(hardwareHash(inFirmware)).toBe(hardwareHash(inBoard))
+        expect(hardwareHash(inBoard)).not.toBe(hardwareHash(base))
+    })
+
+    it('refuses board.controller and keyboard.controller.board that differ', () => {
+        const c = clone(base)
+        c.keyboard.controller = { board: 'nrf52840dk/nrf52840' }
+        expect(errors(c).join()).toContain('keyboard.controller.board "nrf52840dk/nrf52840" differ')
+        c.keyboard.controller = { board: target }
+        expect(errors(c)).toEqual([])
+    })
+
+    it('builds a custom board for its target, else its name', () => {
+        const board = (c: ConfigKeymap) =>
+            JSON.parse(
+                String(getCompiler('remappr-board').compile(c).files.find((f) => f.filename === 'build.json')?.content),
+            ).images[0].board
+        const c = clone(base)
+        c.board = { ...c.board, controller: { custom: true, soc: 'stm32u5a5zj', name: 'My pad' } }
+        expect(board(c)).toBe('My pad')
+        c.board.controller = { custom: true, soc: 'stm32u5a5zj', name: 'My pad', target: 'my_pad/stm32u5a5xx' }
+        expect(board(c)).toBe('my_pad/stm32u5a5xx')
+    })
+
+    it('reads firmware.remappr.storage when the compiler gets an unmigrated config', () => {
+        const c = clone(base)
+        c.firmware = { remappr: { storage: 'nvs' } }
+        const defconfig = getCompiler('remappr-board')
+            .compile(c)
+            .files.find((f) => f.filename.endsWith('Kconfig.defconfig'))
+        expect(String(defconfig?.content)).toContain('default REMAPPR_SETTINGS_BACKEND_NVS')
+    })
+})
+
 describe('compatibles', () => {
     it.each(GOLDENS)('%s emits only listed compatibles', (name) => {
-        const all = getCompiler('remappr-board').compile(golden(name)).files.map((f) => String(f.content)).join('\n')
+        // The memory maps are copied from the boards catalog, not written here.
+        const all = getCompiler('remappr-board')
+            .compile(golden(name))
+            .files.filter((f) => !f.filename.startsWith('flashmap/'))
+            .map((f) => String(f.content))
+            .join('\n')
         for (const m of all.matchAll(/compatible = ((?:"[^"]+"\s*,?\s*)+);/g)) {
             for (const [, c] of m[1].matchAll(/"([^"]+)"/g)) {
                 expect(EMITTED_COMPATIBLES as readonly string[]).toContain(c)

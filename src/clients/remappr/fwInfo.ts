@@ -16,6 +16,7 @@ const REC = {
     SLOT: 8,
     UPDATE: 9,
     BOOT_SERIAL: 10,
+    HW_ID: 11,
 } as const
 
 export const FW_CLASSES = ['sim', 'keyboard', 'mouse', 'joystick', 'dongle', 'coproc'] as const
@@ -74,6 +75,9 @@ export interface FwInfo {
     imageClass?: string
     unitId?: string
     board?: string
+    /** The image's hardware id (`<maker>/<device>/<node>[@rev]`); absent on
+     *  firmware from before HW_ID, which only has `board`. */
+    hwId?: string
     /** Per image: 0 main, 1 coprocessor. */
     versions: { image: number; version: string }[]
     routes: FwRoute[]
@@ -103,6 +107,9 @@ export function parseFwInfo(recs: Uint8Array): FwInfo {
                 break
             case REC.BOARD:
                 out.board = ascii(v)
+                break
+            case REC.HW_ID:
+                out.hwId = ascii(v)
                 break
             case REC.VERSION:
                 out.versions.push({ image: v[0], version: `${v[1]}.${v[2]}.${v[3]}` })
@@ -174,4 +181,33 @@ export async function getFwInfo(rpc: RemapprRpc): Promise<FwInfo> {
         all.push(...d.subarray(2))
     }
     return parseFwInfo(Uint8Array.from(all.slice(0, total)))
+}
+
+export interface FwImageIdentity {
+    ok: boolean
+    error?: string
+    warning?: string
+}
+
+/**
+ * Pre-flight before FW_BEGIN: may this image go on this device? The hardware
+ * id (the board target on firmware that has no HW_ID yet) must match; a
+ * differing hardware hash (the image's TLV 0xA2, its first 8 bytes as 16 hex
+ * characters) only warns, since a pinout change is a deliberate update.
+ */
+export function checkFwImageIdentity(
+    deviceInfo: FwInfo,
+    candidate: { hwId?: string; board?: string; hwHashPrefix?: string },
+): FwImageIdentity {
+    const have = deviceInfo.hwId ?? deviceInfo.board
+    const want = candidate.hwId ?? candidate.board
+    if (have !== undefined && want !== undefined && have !== want) {
+        return { ok: false, error: `This image is for "${want}", but the device is "${have}"` }
+    }
+    const a = deviceInfo.hwHash?.slice(0, 16).toLowerCase()
+    const b = candidate.hwHashPrefix?.slice(0, 16).toLowerCase()
+    if (a && b && a !== b) {
+        return { ok: true, warning: 'Image hardware pinout/config differs from running firmware' }
+    }
+    return { ok: true }
 }

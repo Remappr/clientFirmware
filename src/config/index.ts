@@ -203,7 +203,7 @@ export {
     matrixSplit,
     resolveKeyMatrix,
 } from './matrix'
-export { resolveController } from './controller'
+export { migrateBoardFields, resolveController } from './controller'
 export {
     type DocumentDescription,
     describeDocument,
@@ -347,6 +347,8 @@ import './compilers/qmk'
 import './compilers/remappr'
 export { EMITTED_COMPATIBLES } from './compilers/remappr/compatibles'
 export { FW_UPDATE_CATALOG, hardwareHash, hardwareView } from './compilers/remappr/boardUpdate'
+export { canonicalizeDeviceJson, stringifyCanonicalDeviceJson } from './canonicalize'
+export type { CompileOptions } from './compiler'
 export {
     DESIGN_FEATURES,
     SUGGESTED_FEATURES,
@@ -384,3 +386,5 @@ export {
     type DisplayModule,
     type DisplayPin,
 } from './displays'
+
+export * from './boards'

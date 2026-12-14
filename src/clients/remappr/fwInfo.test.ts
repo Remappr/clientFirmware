@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { getFwInfo, parseFwInfo } from './fwInfo'
+import { checkFwImageIdentity, getFwInfo, parseFwInfo } from './fwInfo'
 import { Status } from './protocol'
 import type { RemapprRpc } from './rpc'
 
@@ -57,5 +57,42 @@ describe('FW_GET_INFO', () => {
             },
         } as unknown as RemapprRpc
         expect((await getFwInfo(rpc)).source).toBe('local')
+    })
+})
+
+describe('HW_ID and the image pre-flight check', () => {
+    it('parses HW_ID (0x0B)', () => {
+        const id = new TextEncoder().encode('acme/k1/main@2')
+        expect(parseFwInfo(Uint8Array.from([0x0b, id.length, ...id])).hwId).toBe('acme/k1/main@2')
+    })
+
+    const hash = 'ab'.repeat(32)
+    const dev = { versions: [], routes: [], hwId: 'acme/k1/main', board: 'nucleo', hwHash: hash }
+
+    it('accepts the same hardware id and hash', () => {
+        expect(checkFwImageIdentity(dev, { hwId: 'acme/k1/main', hwHashPrefix: hash.slice(0, 16) })).toEqual({ ok: true })
+    })
+
+    it('refuses another product or side by hardware id', () => {
+        const r = checkFwImageIdentity(dev, { hwId: 'acme/k1/right' })
+        expect(r.ok).toBe(false)
+        expect(r.error).toContain('acme/k1/right')
+    })
+
+    it('falls back to board on firmware without HW_ID', () => {
+        const old = { versions: [], routes: [], board: 'nucleo' }
+        expect(checkFwImageIdentity(old, { board: 'nucleo' }).ok).toBe(true)
+        expect(checkFwImageIdentity(old, { board: 'promicro' }).ok).toBe(false)
+        expect(checkFwImageIdentity(old, { hwId: 'acme/k1/main' }).ok).toBe(false)
+    })
+
+    it('warns, but allows, when the hardware hash differs', () => {
+        const r = checkFwImageIdentity(dev, { hwId: 'acme/k1/main', hwHashPrefix: '00'.repeat(8) })
+        expect(r).toEqual({ ok: true, warning: 'Image hardware pinout/config differs from running firmware' })
+    })
+
+    it('stays quiet when either side lacks a hash', () => {
+        expect(checkFwImageIdentity({ ...dev, hwHash: undefined }, { hwId: 'acme/k1/main', hwHashPrefix: '00'.repeat(8) })).toEqual({ ok: true })
+        expect(checkFwImageIdentity(dev, { hwId: 'acme/k1/main' })).toEqual({ ok: true })
     })
 })

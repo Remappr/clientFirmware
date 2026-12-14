@@ -5,6 +5,7 @@
 // tap_hold, leaving the compiler one shape per behavior. Original spellings are
 // stashed on `_keySrc`/`_preset` so serialize can round-trip the user's style.
 
+import { migrateBoardFields } from './controller'
 import { parseKeyToken, resolveKeycode } from './keycodes'
 import { syncKnobs, type LegacyKnobBindings } from './knobs'
 import { syncSliders, type LegacySliderBindings } from './sliders'
@@ -484,7 +485,9 @@ export function normalizeKeymap(km: SurfaceKeymap): ConfigKeymap {
               )
             : undefined,
     )
-    return syncSliders(syncKnobs(canonKeymap(km), legacy), legacySliders)
+    return migrateBoardFields(
+        syncSliders(syncKnobs(canonKeymap(km), legacy), legacySliders),
+    )
 }
 
 function canonKeymap(km: SurfaceKeymap): ConfigKeymap {

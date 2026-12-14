@@ -47,6 +47,7 @@ import type {
 } from '../../types'
 import type { DeviceKind, SensorInfo } from '../../devices/types'
 import { ProtocolError } from '../../errors'
+import { type FwInfo, getFwInfo } from './fwInfo'
 import {
     type CanonAutocorrectEntry,
     type CanonConditionalLayer,
@@ -1338,6 +1339,11 @@ export class RemapprKeyboardService
 
     async getConfigSource(): Promise<string | null> {
         return serializeKeymap(this.config)
+    }
+
+    /** Firmware identity, update routes and slot state (COMMON.FW_GET_INFO). */
+    async fwInfo(): Promise<FwInfo> {
+        return getFwInfo(this.rpc)
     }
 
     onClosed(cb: ClosedHandler): () => void {

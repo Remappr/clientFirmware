@@ -6,6 +6,7 @@
 // canonical id (or any alias) it is preserved via `_keySrc`. Top-level + object
 // key order is fixed so re-saves are stable diffs.
 
+import { hasLegacyBoardFields, migrateBoardFields } from './controller'
 import { friendlyName, resolveKeycode, type Modifier } from './keycodes'
 import {
     cloneParts,
@@ -18,6 +19,7 @@ import {
 } from './normalize'
 import { type TargetDefaults, resolveDefaults } from './defaults'
 import { migrateToV2 } from './migrate'
+import { parseSurface } from './schema'
 import type {
     CanonAction,
     CanonEncoderBinding,
@@ -289,6 +291,8 @@ function trimTrailingTransparent(bindings: CanonAction[]): CanonAction[] {
 // pattern-check: skip — geometry default-strip is inline comparison vs defaults table
 /** Build the plain (surface-shaped) object that gets JSON-stringified. */
 export function toSurfaceObject(km: ConfigKeymap): Record<string, unknown> {
+    // Old board-target/storage spellings are never saved (boards plan J1, J2).
+    km = migrateBoardFields(km)
     // Resolve target defaults once for this pass; withTimings reads them.
     activeDefaults = resolveDefaults(km.meta.target)
     const g = activeDefaults.geometry
@@ -591,7 +595,11 @@ export function preferredSourceJson(
 ): string {
     if (source) {
         try {
-            if (serializeKeymap(parseKeymap(source)) === serializeKeymap(km))
+            // A source with the old board/storage fields is re-saved without them.
+            if (
+                !hasLegacyBoardFields(parseSurface(source)) &&
+                serializeKeymap(parseKeymap(source)) === serializeKeymap(km)
+            )
                 return source
         } catch {
             // stale/invalid source — fall back to canonical

@@ -69,6 +69,14 @@
 };
 
 / {
+	link_status_0 {
+		compatible = "remappr,status-led";
+		led = <&led0>;
+		function = "link";
+	};
+};
+
+/ {
 	remappr_buttons {
 		compatible = "gpio-keys";
 		button_0 {
