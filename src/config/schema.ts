@@ -1197,6 +1197,21 @@ export const BoardSchema = z
                     'coprocessor SPI): the generator refuses a key, encoder or ' +
                     'sensor on one.',
             ),
+        update: z
+            .looseObject({
+                bootloader: z
+                    .string()
+                    .min(1)
+                    .optional()
+                    .describe(
+                        'The bootloader this board updates through, by firmware ' +
+                            'catalog name (st-rom-stm32u5, nordic-open-dfu, ' +
+                            'adafruit-nrf52), or "none". Omitted: the controller\'s ' +
+                            'default, if it has one.',
+                    ),
+            })
+            .optional()
+            .describe('Firmware update routes (firmware update plan, "Configuration").'),
     })
     .describe(
         'Board definition used to generate the firmware build files (never sent to the device).',
@@ -2131,6 +2146,34 @@ export const PowerSettingsSchema = z
             'nothing sleeps.',
     )
 
+// pattern-check: skip plain zod wire-DTO schema mirroring TBL_UPDATE
+// Ranges mirror the firmware (config_blob.h REMAPPR_UPDATE_*).
+export const UpdateSettingsSchema = z
+    .object({
+        confirmWindowS: z
+            .number()
+            .int()
+            .min(5)
+            .max(600)
+            .optional()
+            .describe('Seconds a new image has to pass its checks before it reverts (5..600; default 60).'),
+        confirmChecks: z
+            .array(z.enum(['usb', 'app']))
+            .optional()
+            .describe(
+                'What a new image waits for before it keeps itself: usb (a host ' +
+                    'configured it), app (the app confirmed it). Default: the board\'s.',
+            ),
+        bootloaderRoute: z
+            .number()
+            .int()
+            .min(0)
+            .max(254)
+            .optional()
+            .describe('The update route the bootloader key enters (default: the first software can enter).'),
+    })
+    .describe('How a firmware update confirms itself. A field left out keeps the firmware default.')
+
 // pattern-check: skip adding well-known optional fields to an existing zod schema
 const px = (min: number) => z.number().int().min(min).max(255)
 
@@ -2210,6 +2253,7 @@ export const NodeSchema = z
         linkProfile: LinkProfileSchema.optional(),
         radio: RadioSettingsSchema.optional(),
         power: PowerSettingsSchema.optional(),
+        update: UpdateSettingsSchema.optional(),
         sensor: NodeSensorSchema.optional(),
         displays: DisplaysSchema.optional(),
     })

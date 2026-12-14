@@ -305,9 +305,11 @@ export function firmwareNodeLabels(tc: DtcToolchain): Map<string, string> {
             for (const m of readFileSync(f, 'utf8').matchAll(/DT_NODELABEL\(\s*(\w+)\s*\)/g))
                 read.add(m[1])
     const out = new Map<string, string>()
-    for (const f of filesUnder(join(tc.firmware, 'app'), /\.(overlay|dtsi)$/))
-        for (const [label, compat] of labeledNodes(readFileSync(f, 'utf8')))
-            if (read.has(label)) out.set(compat, label)
+    // Board overlays, and the shared nodes the firmware keeps in dts/remappr/.
+    for (const d of ['app', 'dts'])
+        for (const f of filesUnder(join(tc.firmware, d), /\.(overlay|dtsi)$/))
+            for (const [label, compat] of labeledNodes(readFileSync(f, 'utf8')))
+                if (read.has(label)) out.set(compat, label)
     labelCache = out
     return out
 }

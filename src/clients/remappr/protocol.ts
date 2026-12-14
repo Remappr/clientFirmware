@@ -227,8 +227,23 @@ export const CommonVerb = {
     /** §8 (N6) link-profile knob min/max ranges, no arg. Reply: [u8 count] then
      *  count × { u32 min, u32 max } LE in knob-id order (see parseLinkLimits). */
     GET_LINK_LIMITS: 0x09,
+    /** Firmware update plan: what the image is and how it takes firmware.
+     *  Arg u16 LE offset. Reply {u16 total LE, records from offset} where a
+     *  record is {u8 type, u8 len, len bytes} (fwInfo.ts). Open read. */
+    FW_GET_INFO: 0x0a,
     QUERY_STAGE_OFFSET: 0x16,
     GET_CONFIG_METADATA: 0x17,
+    /** Firmware update plan, phase 2: the remappr-slot transfer into MCUboot's
+     *  slot 1 (firmware remappr/bootloader.h enum remappr_fw_op). BEGIN, APPLY
+     *  and CONFIRM are sealed; WRITE, STATUS and ABORT open. BEGIN arg {u8
+     *  image 0, u32 size, 8 B id}; WRITE arg {u32 offset, bytes}, reply u32
+     *  received (also with a refused gap); APPLY refusal reply u8 reason. */
+    FW_BEGIN: 0x19,
+    FW_WRITE: 0x1a,
+    FW_STATUS: 0x1b,
+    FW_APPLY: 0x1c,
+    FW_CONFIRM: 0x1d,
+    FW_ABORT: 0x1e,
     /** §20 error counters, no arg (relayable via target_node). Reply 10 B:
      *  {u8 version(=1), u8 flags(bit0 radio counters valid), u32 mic_fail,
      *  u16 tx_chan_fail, u16 link_resync} — free-running since boot. */

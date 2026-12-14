@@ -1064,6 +1064,17 @@ export interface ConfigBoard {
     /** Pins the board already uses for a bus it owns (console or node-bus
      *  UART, a coprocessor SPI); the generator refuses any other use of one. */
     reservedPins?: { pin: string; use: string }[]
+    /** Firmware update (compilers/remappr/boardUpdate.ts): the bootloader by
+     *  catalog name, or "none" (default: the controller's); MCUboot in front
+     *  of the app (default: the firmware's, off in front of a bootloader that
+     *  must stay first); MCUboot's own update mode (default "none"); and the
+     *  memory map, an overlay file in the bundle (default: the board's). */
+    update?: {
+        bootloader?: string
+        mcuboot?: boolean
+        mcubootDfu?: 'none' | 'usb'
+        flashmap?: string
+    }
     [k: string]: unknown
 }
 
@@ -1434,6 +1445,21 @@ export interface ConfigPowerSettings {
     offMs?: number
 }
 
+// pattern-check: skip plain wire-DTO mirroring the TBL_UPDATE layout
+/** How a new firmware image confirms itself, and where the keymap's
+ *  bootloader key goes (TBL_UPDATE, firmware remappr/config_blob.h). A field
+ *  left out keeps the firmware default: the board's confirm checks, the
+ *  build's window (60 s), the first route software can enter. */
+export interface ConfigUpdateSettings {
+    /** Seconds a new image has to pass its checks before it reverts, 5..600. */
+    confirmWindowS?: number
+    /** What a new image waits for: `usb` (a host configured it), `app` (the
+     *  app confirmed it). Empty: it confirms as soon as it boots. */
+    confirmChecks?: ('usb' | 'app')[]
+    /** Index of the update route (FW_GET_INFO) the bootloader key enters. */
+    bootloaderRoute?: number
+}
+
 /** One {typo → correction} pair of the on-device dictionary (§5.2-E). */
 export interface CanonAutocorrectEntry {
     typo: string
@@ -1529,6 +1555,8 @@ export interface ConfigNode {
     radio?: ConfigRadioSettings
     /** Idle / sleep / off timeouts on battery (TBL_POWER). */
     power?: ConfigPowerSettings
+    /** Firmware update settings (TBL_UPDATE). */
+    update?: ConfigUpdateSettings
     /** The sensor's product defaults (TBL_SENSOR, the board's
      *  remappr,setting-defaults). */
     sensor?: ConfigNodeSensor
