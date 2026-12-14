@@ -10,6 +10,9 @@
   },
   "type": "module",
   "comment:sideEffects": "Intentionally side-effectful: importing a firmware barrel or the config module registers its adapter/compiler in the global registries. Do not set sideEffects:false.",
+  "bin": {
+    "remappr-board-gen": "./dist/cli/boardGen.js"
+  },
   "files": [
     "dist"
   ],
