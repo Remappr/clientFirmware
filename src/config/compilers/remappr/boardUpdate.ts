@@ -3,6 +3,7 @@
 // and what it was built from.
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
+import { boardWithDefaults, pruneEmpty } from '../../canonicalize'
 import { migrateBoardFields } from '../../controller'
 import { DiagnosticBag } from '../../diagnostics'
 import type { ConfigKeymap } from '../../types'
@@ -129,15 +130,18 @@ export function hardwareView(config: ConfigKeymap): unknown {
     // The board target once, as resolved (J1): moving it between fields is no
     // change. A custom board stays whole: its soc is part of the target.
     const controller = c.board?.controller || boardOnly(c).board
+    const board = boardWithDefaults(c)
+    // Defaults and empty containers are no change (canonicalizeDeviceJson): the
+    // diode direction is always written out and the optional blocks drop empties; keys, displays and layerCount stay as they were.
     return {
         keys: k.keys.map((key) => pick(key, KEY_FIELDS)),
-        matrix: pick(k.matrix, ['diodeDirection', 'mode']),
-        pins: pick(k.pins, ['rows', 'cols']),
-        hardware: pick(k.hardware, ['transform', 'kscan', 'ws2812', 'battery']),
+        matrix: pruneEmpty(pick(k.matrix, ['diodeDirection', 'mode'])),
+        pins: pruneEmpty(pick(k.pins, ['rows', 'cols'])),
+        hardware: pruneEmpty(pick(k.hardware, ['transform', 'kscan', 'ws2812', 'battery'])),
         displays: (k.parts ?? []).filter((p) => p.display).map((p) => pick(p, ['id', 'display', 'pins'])),
         layerCount: c.layers.length,
-        node: pick(c.node, ['personality', 'role', 'sensor', 'clusterSides']),
-        board: controller ? { ...c.board, controller } : c.board,
+        node: pruneEmpty(pick(c.node, ['personality', 'role', 'sensor', 'clusterSides'])),
+        board: pruneEmpty(controller ? { ...board, controller } : board),
     }
 }
 

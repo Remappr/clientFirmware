@@ -6,6 +6,7 @@
 // feature gating comes from CAPABILITY_MATRIX (capabilities.ts).
 
 import type { ExportedFile } from '../types'
+import type { SourceClass } from './boards/types'
 import { DiagnosticBag, type Diagnostic } from './diagnostics'
 import type { ConfigKeymap, Target } from './types'
 
@@ -14,18 +15,25 @@ export interface CompileResult {
     diagnostics: Diagnostic[]
 }
 
+export interface CompileOptions {
+    /** Where the board came from (boards plan §4.7); the remappr-board build
+     *  identity reports it. Default: `local`. */
+    sourceClass?: SourceClass
+}
+
 export interface KeymapCompiler {
     readonly target: Target
-    compile(config: ConfigKeymap): CompileResult
+    compile(config: ConfigKeymap, opts?: CompileOptions): CompileResult
 }
 
 // Shared helper for concrete compilers: run an emit fn with a fresh bag.
 export function runCompile(
     config: ConfigKeymap,
-    emit: (config: ConfigKeymap, diag: DiagnosticBag) => ExportedFile[],
+    emit: (config: ConfigKeymap, diag: DiagnosticBag, opts?: CompileOptions) => ExportedFile[],
+    opts?: CompileOptions,
 ): CompileResult {
     const diag = new DiagnosticBag()
-    const files = emit(config, diag)
+    const files = emit(config, diag, opts)
     return { files, diagnostics: [...diag.all] }
 }
 

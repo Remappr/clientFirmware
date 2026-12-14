@@ -8,10 +8,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-import { formatPath, getCompiler, loadCatalog, parseKeymap } from '../config/index'
+import { formatPath, getCompiler, loadCatalog, parseKeymap, type SourceClass } from '../config/index'
 import { createFolderBoardSource } from './folderSource'
 
-const USAGE = 'usage: remappr-board-gen <device.json> --out <dir> [--source <dir>]...'
+const USAGE = 'usage: remappr-board-gen <device.json> --out <dir> [--source <dir>]... [--source-class official|private|local]'
 
 export interface BoardGenIo {
     log: (line: string) => void
@@ -28,16 +28,22 @@ export async function boardGen(argv: readonly string[], io: BoardGenIo = STD_IO)
     let input: string | undefined
     let out: string | undefined
     const sources: string[] = []
+    let sourceClass: SourceClass | undefined
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i]
-        if (a === '--out' || a === '--source') {
+        if (a === '--out' || a === '--source' || a === '--source-class') {
             const v = argv[++i]
             if (!v) {
-                io.error(`${a} needs a directory\n${USAGE}`)
+                io.error(`${a} needs a value\n${USAGE}`)
                 return 2
             }
             if (a === '--out') out = v
-            else sources.push(v)
+            else if (a === '--source') sources.push(v)
+            else if (v === 'official' || v === 'private' || v === 'local') sourceClass = v
+            else {
+                io.error(`--source-class must be official, private or local, not "${v}"\n${USAGE}`)
+                return 2
+            }
         } else if (a === '-h' || a === '--help') {
             io.log(USAGE)
             return 0
@@ -61,7 +67,7 @@ export async function boardGen(argv: readonly string[], io: BoardGenIo = STD_IO)
 
     let res
     try {
-        res = getCompiler('remappr-board').compile(parseKeymap(readFileSync(input, 'utf8')))
+        res = getCompiler('remappr-board').compile(parseKeymap(readFileSync(input, 'utf8')), { sourceClass })
     } catch (e) {
         io.error(`${input}: ${(e as Error).message}`)
         return 1

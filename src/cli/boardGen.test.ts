@@ -69,6 +69,20 @@ describe('remappr-board-gen arguments', () => {
         expect(r.error[1]).toMatch(/^error: source nope: ENOENT/)
     })
 
+    it('writes the build identity source class given by --source-class', async () => {
+        const overlay = async (cls: string[]) => {
+            const r = await run([join(GOLDEN, 'tkl87.json'), '--out', join(TMP, `class${cls.join('')}`), ...cls])
+            expect(r.code).toBe(0)
+            return readFileSync(r.log.find((p) => p.endsWith('.overlay'))!, 'utf8')
+        }
+        expect(await overlay([])).toContain('source = "local";')
+        expect(await overlay(['--source-class', 'official'])).toContain('source = "official";')
+        expect(await overlay(['--source-class', 'private'])).toContain('source = "private";')
+        const bad = await run([join(GOLDEN, 'tkl87.json'), '--out', join(TMP, 'x'), '--source-class', 'repo'])
+        expect(bad.code).toBe(2)
+        expect(bad.error[0]).toContain('--source-class must be official, private or local')
+    })
+
     it('fails on board errors and writes nothing', async () => {
         const bad = join(TMP, 'bad.json')
         const c = JSON.parse(readFileSync(join(GOLDEN, 'remappr_bench14.json'), 'utf8'))

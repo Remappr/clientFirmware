@@ -13,7 +13,7 @@
 
 import type { ExportedFile } from '../../../types'
 import { HID_USAGE_BY_CANONICAL } from '../../../catalog/entries'
-import { type KeymapCompiler, registerCompiler, runCompile } from '../../compiler'
+import { type CompileOptions, type KeymapCompiler, registerCompiler, runCompile } from '../../compiler'
 import { DiagnosticBag, type DiagnosticPath } from '../../diagnostics'
 import { matrixDims, resolveKeyMatrix } from '../../matrix'
 import { type PinRole, ROLE_FLAGS } from '../../pinmaps'
@@ -23,6 +23,7 @@ import type {
     CanonLayer,
     ConfigKeymap,
 } from '../../types'
+import type { SourceClass } from '../../boards/types'
 import { migrateBoardFields } from '../../controller'
 import { AdcBook } from './boardAdc'
 import {
@@ -465,10 +466,10 @@ const SPLIT_DEFCONFIG = [
 function emitShield(
     config: ConfigKeymap,
     slug: string,
-    place: { origin: Origin; split: boolean; sameImage?: number; hash: string },
+    place: { origin: Origin; split: boolean; sameImage?: number; hash: string; sourceClass?: SourceClass },
     diag: DiagnosticBag,
 ): ExportedFile[] {
-    const { origin, split, sameImage, hash } = place
+    const { origin, split, sameImage, hash, sourceClass } = place
     const SHIELD = slug.toUpperCase()
     const target = boardTarget(config, diag)
     const book = new PinBook(target, diag)
@@ -519,7 +520,7 @@ function emitShield(
         // JSON does not describe its own (board.displays / board.battery win).
         ...designParts(config, diag),
         emitUpdate(config, target.board, diag),
-        emitIdentity(hash),
+        emitIdentity(hash, sourceClass),
         // Last: it marks nodes the emitters above wrote.
         emitSideParts(config, sameImage !== undefined, diag),
     ]
@@ -614,7 +615,8 @@ function screenKconfig(config: ConfigKeymap, written: boolean): string[] {
 
 /** One shield, or one per side of a split board (§3.6): `<slug>_left`,
  *  `<slug>_right`, `<slug>_side2`…, and the build recipe for them. */
-function emitBoard(config: ConfigKeymap, diag: DiagnosticBag): ExportedFile[] {
+function emitBoard(config: ConfigKeymap, diag: DiagnosticBag, opts?: CompileOptions): ExportedFile[] {
+    const sourceClass = opts?.sourceClass
     const slug = shieldSlug(config)
     const origin = layoutOrigin(config.keyboard.keys)
     // One identity for the whole product, whichever side a shield is.
@@ -623,16 +625,16 @@ function emitBoard(config: ConfigKeymap, diag: DiagnosticBag): ExportedFile[] {
     if (same)
         return withRecipe(
             [[same.config, slug, 'main']],
-            emitShield(same.config, slug, { origin, split: true, sameImage: same.sides, hash }, diag),
+            emitShield(same.config, slug, { origin, split: true, sameImage: same.sides, hash, sourceClass }, diag),
             diag,
         )
     const views = sideViews(config, diag)
     if (views.length === 0)
-        return withRecipe([[config, slug, 'main']], emitShield(config, slug, { origin, split: false, hash }, diag), diag)
+        return withRecipe([[config, slug, 'main']], emitShield(config, slug, { origin, split: false, hash, sourceClass }, diag), diag)
     const shields = views.map((v) => [v.config, `${slug}_${sideSuffix(v.side)}`, sideSuffix(v.side)] as const)
     return withRecipe(
         shields,
-        shields.flatMap(([c, s]) => emitShield(c, s, { origin, split: true, hash }, diag)),
+        shields.flatMap(([c, s]) => emitShield(c, s, { origin, split: true, hash, sourceClass }, diag)),
         diag,
     )
 }
@@ -667,7 +669,7 @@ function withRecipe(
 
 export const remapprBoardCompiler: KeymapCompiler = {
     target: 'remappr-board',
-    compile: (config) => runCompile(migrateBoardFields(config), emitBoard),
+    compile: (config, opts) => runCompile(migrateBoardFields(config), emitBoard, opts),
 }
 
 registerCompiler(remapprBoardCompiler)

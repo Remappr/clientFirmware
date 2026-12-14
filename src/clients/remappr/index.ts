@@ -46,7 +46,7 @@ export {
     type NodeRecord,
 } from './nodes'
 export { hapticPulse, setDisplay, DISPLAY_TEXT_MAX } from './feedback'
-export { getFwInfo, parseFwInfo, type FwInfo, type FwRoute } from './fwInfo'
+export { checkFwImageIdentity, getFwInfo, parseFwInfo, type FwImageIdentity, type FwInfo, type FwRoute } from './fwInfo'
 export {
     servesHost,
     buildHostValuesApi,
