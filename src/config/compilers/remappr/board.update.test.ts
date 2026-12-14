@@ -113,17 +113,72 @@ describe('hardware hash', () => {
                 ),
                 matrix: pick(k.matrix, ['diodeDirection', 'mode']),
                 pins: pick(k.pins, ['rows', 'cols']),
-                hardware: pick(k.hardware, ['transform', 'kscan', 'ws2812', 'battery', 'board']),
+                hardware: pick(k.hardware, ['transform', 'kscan', 'ws2812', 'battery']),
                 controller: k.controller && { board: k.controller.board },
                 parts: k.parts?.filter((p) => p.display).map((p) => pick(p, ['id', 'display', 'pins'])),
             },
             layers: c.layers,
             node: pick(c.node, ['personality', 'role', 'sensor', 'clusterSides']),
-            firmware: c.firmware?.remappr ? { remappr: { storage: (c.firmware.remappr as { storage?: unknown }).storage } } : undefined,
             board: c.board,
         } as unknown as ConfigKeymap
         const files = (x: ConfigKeymap) => getCompiler('remappr-board').compile(x).files.map((f) => String(f.content))
         expect(files(stripped)).toEqual(files(c))
+    })
+})
+
+describe('one board target and one storage field (boards plan J1, J2)', () => {
+    const base = golden('remappr_bench14')
+    const target = base.board?.controller as string
+
+    it('hashes the resolved target once: moving it between fields is no change', () => {
+        const both = clone(base)
+        both.keyboard.controller = { ...both.keyboard.controller, board: target }
+        const moved = clone(base)
+        delete moved.board!.controller
+        moved.keyboard.controller = { board: target }
+        const legacy = clone(base)
+        delete legacy.board!.controller
+        legacy.keyboard.hardware = { ...legacy.keyboard.hardware, board: target }
+        const h = hardwareHash(base)
+        expect([hardwareHash(both), hardwareHash(moved), hardwareHash(legacy)]).toEqual([h, h, h])
+    })
+
+    it('hashes storage once, whichever field it came from', () => {
+        const inBoard = clone(base)
+        inBoard.board = { ...inBoard.board, storage: 'zms' }
+        const inFirmware = clone(base)
+        inFirmware.firmware = { remappr: { storage: 'zms' } }
+        expect(hardwareHash(inFirmware)).toBe(hardwareHash(inBoard))
+        expect(hardwareHash(inBoard)).not.toBe(hardwareHash(base))
+    })
+
+    it('refuses board.controller and keyboard.controller.board that differ', () => {
+        const c = clone(base)
+        c.keyboard.controller = { board: 'nrf52840dk/nrf52840' }
+        expect(errors(c).join()).toContain('keyboard.controller.board "nrf52840dk/nrf52840" differ')
+        c.keyboard.controller = { board: target }
+        expect(errors(c)).toEqual([])
+    })
+
+    it('builds a custom board for its target, else its name', () => {
+        const board = (c: ConfigKeymap) =>
+            JSON.parse(
+                String(getCompiler('remappr-board').compile(c).files.find((f) => f.filename === 'build.json')?.content),
+            ).images[0].board
+        const c = clone(base)
+        c.board = { ...c.board, controller: { custom: true, soc: 'stm32u5a5zj', name: 'My pad' } }
+        expect(board(c)).toBe('My pad')
+        c.board.controller = { custom: true, soc: 'stm32u5a5zj', name: 'My pad', target: 'my_pad/stm32u5a5xx' }
+        expect(board(c)).toBe('my_pad/stm32u5a5xx')
+    })
+
+    it('reads firmware.remappr.storage when the compiler gets an unmigrated config', () => {
+        const c = clone(base)
+        c.firmware = { remappr: { storage: 'nvs' } }
+        const defconfig = getCompiler('remappr-board')
+            .compile(c)
+            .files.find((f) => f.filename.endsWith('Kconfig.defconfig'))
+        expect(String(defconfig?.content)).toContain('default REMAPPR_SETTINGS_BACKEND_NVS')
     })
 })
 

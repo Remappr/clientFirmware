@@ -508,11 +508,11 @@ export interface CanonMatrixTransform {
  *  Everything is optional so a keymap-only config stays valid. */
 // pattern-check: skip pure config DTO additions — data shapes, no behavior/abstraction
 export interface ConfigHardware {
-    /** @deprecated Use `keyboard.controller.board`. Read as a back-compat
-     *  fallback by `resolveController`. Zephyr board target (e.g. "nice_nano_v2"). */
+    /** @deprecated Use `keyboard.controller.board`. Moved there on load and
+     *  never saved (`migrateBoardFields`). Zephyr board target (e.g. "nice_nano_v2"). */
     board?: string
-    /** @deprecated Use `keyboard.controller.shield`. Read as a back-compat
-     *  fallback by `resolveController`. ZMK shield on a controller board. */
+    /** @deprecated Use `keyboard.controller.shield`. Moved there on load and
+     *  never saved (`migrateBoardFields`). ZMK shield on a controller board. */
     shield?: string
     kscan?: CanonKscan
     transform?: CanonMatrixTransform
@@ -913,9 +913,12 @@ export interface CanonActionBinding {
 }
 
 // pattern-check: skip — plain data interfaces for new open config sections, no abstraction
-/** A known Zephyr board id, or a custom board on any Zephyr-supported SoC. */
+/** A known Zephyr board id, or a custom board on any Zephyr-supported SoC.
+ *  The one board target for remappr; `keyboard.controller.board` is for the
+ *  ZMK and QMK compilers. A custom board builds for `target`, else `name`. */
 export type ConfigBoardController =
-    string | { custom: true; soc: string; name: string; [k: string]: unknown }
+    | string
+    | { custom: true; soc: string; name: string; target?: string; [k: string]: unknown }
 
 /** Build-time board definition (v2) — consumed by the DT/Kconfig generator, never
  *  in the blob. Open shape: extra builder fields are preserved verbatim. */
@@ -1018,6 +1021,8 @@ export interface ConfigBoard {
         [k: string]: unknown
     }
     split?: boolean
+    /** The settings backend. The one storage field: `firmware.remappr.storage`
+     *  is moved here on load and never saved (`migrateBoardFields`). */
     storage?: 'zms' | 'nvs'
     /** Layer capacity (`max-layers`): layers the app may fill without a
      *  reflash. Default: the authored layers, at least 4. */

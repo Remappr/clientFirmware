@@ -7,7 +7,7 @@
 // form, and nRF `P0.13` labels resolved only for the WS2812 pin.
 //
 // The board comes from `board.controller` (a Zephyr board id, or a custom board
-// with its SoC), else `keyboard.controller.board`. Its SoC family decides which
+// with its SoC), else `keyboard.controller.board` (see boardOnly). Its SoC family decides which
 // port-pin label form is valid, so `PA3` on an nRF board is an error rather
 // than a pin on a port that does not exist.
 import { resolveController } from '../../controller'
@@ -89,19 +89,25 @@ function pinMapOf(
     return out
 }
 
-function boardOnly(config: ConfigKeymap, diag: DiagnosticBag): BoardTarget {
+/** The remappr board target (boards plan J1): `board.controller` (a catalog
+ *  id, or a custom board's `target`, else its `name`), else
+ *  `keyboard.controller.board`. That one is for the ZMK and QMK compilers, so
+ *  a remappr config that sets both to different boards is an error. */
+export function boardOnly(config: ConfigKeymap, diag?: DiagnosticBag): BoardTarget {
     const fromKeyboard = resolveController(config).board
     const c = config.board?.controller
     if (c === undefined || c === '')
         return { board: fromKeyboard, soc: socOf(fromKeyboard) }
-    if (typeof c !== 'string') return { board: c.name, soc: socOf(c.soc) }
-    if (fromKeyboard && fromKeyboard !== c)
-        diag.warn(
-            `board.controller "${c}" and keyboard.controller "${fromKeyboard}" ` +
-                `differ; the shield is generated for "${c}"`,
+    const board = typeof c === 'string' ? c : (c.target ?? c.name)
+    if (fromKeyboard && fromKeyboard !== board)
+        diag?.error(
+            `board.controller "${board}" and keyboard.controller.board ` +
+                `"${fromKeyboard}" differ: remappr builds for board.controller, ` +
+                `keyboard.controller.board is for ZMK and QMK; make them the same ` +
+                `board or remove one`,
             ['board', 'controller'],
         )
-    return { board: c, soc: socOf(c) }
+    return { board, soc: socOf(typeof c === 'string' ? c : c.soc) }
 }
 
 /** Port-pin label forms per SoC. An unknown SoC accepts the ST and nRF forms,

@@ -3,9 +3,11 @@
 // and what it was built from.
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
+import { migrateBoardFields } from '../../controller'
 import { DiagnosticBag } from '../../diagnostics'
 import type { ConfigKeymap } from '../../types'
 import type { PeripheralFragment } from './boardHardware'
+import { boardOnly } from './boardPins'
 
 /** The firmware's bootloader catalog (dts/remappr/fw-update/<name>.dtsi); the
  *  node label is the name with `-` → `_`. A test checks it against the tree. */
@@ -121,19 +123,20 @@ function pick<T extends object>(o: T | undefined, keys: readonly string[]): Reco
  *  layer count stays) and the names (slug, comment). A keymap edit is a config
  *  push, never a rebuild, so it must not change the hash. */
 export function hardwareView(config: ConfigKeymap): unknown {
-    const k = config.keyboard
-    const hw = k.hardware
+    const c = migrateBoardFields(config)
+    const k = c.keyboard
+    // The board target once, as resolved (J1): moving it between fields is no
+    // change. A custom board stays whole: its soc is part of the target.
+    const controller = c.board?.controller || boardOnly(c).board
     return {
         keys: k.keys.map((key) => pick(key, KEY_FIELDS)),
         matrix: pick(k.matrix, ['diodeDirection', 'mode']),
         pins: pick(k.pins, ['rows', 'cols']),
-        hardware: pick(hw, ['transform', 'kscan', 'ws2812', 'battery', 'board']),
-        controllerBoard: k.controller?.board,
+        hardware: pick(k.hardware, ['transform', 'kscan', 'ws2812', 'battery']),
         displays: (k.parts ?? []).filter((p) => p.display).map((p) => pick(p, ['id', 'display', 'pins'])),
-        layerCount: config.layers.length,
-        node: pick(config.node, ['personality', 'role', 'sensor', 'clusterSides']),
-        storage: (config.firmware?.remappr as { storage?: unknown } | undefined)?.storage,
-        board: config.board,
+        layerCount: c.layers.length,
+        node: pick(c.node, ['personality', 'role', 'sensor', 'clusterSides']),
+        board: controller ? { ...c.board, controller } : c.board,
     }
 }
 

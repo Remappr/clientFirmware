@@ -1057,6 +1057,10 @@ export const BoardControllerSchema = z
             custom: z.literal(true),
             soc: z.string(),
             name: z.string(),
+            target: z
+                .string()
+                .optional()
+                .describe('The Zephyr board target to build for (default: name).'),
         }),
     ])
     .describe(

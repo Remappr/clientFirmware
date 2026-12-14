@@ -203,7 +203,7 @@ export {
     matrixSplit,
     resolveKeyMatrix,
 } from './matrix'
-export { resolveController } from './controller'
+export { migrateBoardFields, resolveController } from './controller'
 export {
     type DocumentDescription,
     describeDocument,

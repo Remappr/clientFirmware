@@ -23,6 +23,7 @@ import type {
     CanonLayer,
     ConfigKeymap,
 } from '../../types'
+import { migrateBoardFields } from '../../controller'
 import { AdcBook } from './boardAdc'
 import {
     emitEncoders,
@@ -175,9 +176,8 @@ function emitLayer(
 }
 
 function storageDefconfig(config: ConfigKeymap): string[] {
-    const board = config.board
-    const fromFirmware = config.firmware?.remappr?.storage
-    const storage = (board?.storage ?? fromFirmware) as string | undefined
+    // firmware.remappr.storage was moved here on load (migrateBoardFields).
+    const storage = config.board?.storage
     if (storage !== 'zms' && storage !== 'nvs') return []
     const sym =
         storage === 'zms'
@@ -667,7 +667,7 @@ function withRecipe(
 
 export const remapprBoardCompiler: KeymapCompiler = {
     target: 'remappr-board',
-    compile: (config) => runCompile(config, emitBoard),
+    compile: (config) => runCompile(migrateBoardFields(config), emitBoard),
 }
 
 registerCompiler(remapprBoardCompiler)
