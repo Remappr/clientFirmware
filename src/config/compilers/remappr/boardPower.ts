@@ -11,7 +11,7 @@
 //                        turned on, since the chip only wakes on those
 // Absent → empty fragment. The firmware turns each service on from the node.
 import type { DiagnosticBag } from '../../diagnostics'
-import type { ConfigKeymap } from '../../types'
+import type { BoardStatusLed, ConfigKeymap } from '../../types'
 import type { AdcBook } from './boardAdc'
 import type { PeripheralFragment } from './boardHardware'
 import type { PinBook } from './boardPins'
@@ -83,7 +83,8 @@ export function emitStatusLeds(
     book: PinBook,
     diag: DiagnosticBag,
 ): PeripheralFragment {
-    const leds = config.board?.statusLeds
+    // The board's own list, else the controller's (boards plan §3.1).
+    const leds = config.board?.statusLeds ?? (book.target.controller?.data.statusLeds as BoardStatusLed[] | undefined)
     if (!leds || leds.length === 0) return EMPTY
     const declared: string[] = []
     const status: string[] = []

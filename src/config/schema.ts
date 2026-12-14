@@ -1053,7 +1053,7 @@ export const LayoutOptionSchema = z
 export const BoardControllerSchema = z
     .union([
         z.string(),
-        z.looseObject({
+        z.strictObject({
             custom: z.literal(true),
             soc: z.string(),
             name: z.string(),
@@ -1080,10 +1080,10 @@ const PartSideSchema = z
     .describe('A same-image split: the half this part is on; the other leaves it off.')
 
 export const BoardSchema = z
-    .looseObject({
+    .strictObject({
         controller: BoardControllerSchema.optional(),
         matrix: z
-            .looseObject({
+            .strictObject({
                 diode: z.enum(['row2col', 'col2row']).optional(),
                 rows: z.array(z.string()).optional(),
                 cols: z.array(z.string()).optional(),
@@ -1202,7 +1202,7 @@ export const BoardSchema = z
                     'sensor on one.',
             ),
         update: z
-            .looseObject({
+            .strictObject({
                 bootloader: z
                     .string()
                     .min(1)
@@ -1213,9 +1213,82 @@ export const BoardSchema = z
                             'adafruit-nrf52), or "none". Omitted: the controller\'s ' +
                             'default, if it has one.',
                     ),
+                mcuboot: z
+                    .boolean()
+                    .optional()
+                    .describe('MCUboot in front of the app (default: the firmware\'s; off in front of a bootloader that must stay first).'),
+                mcubootDfu: z
+                    .enum(['none', 'usb'])
+                    .optional()
+                    .describe('MCUboot\'s own update mode (default "none").'),
+                flashmap: z
+                    .string()
+                    .min(1)
+                    .optional()
+                    .describe(
+                        'The memory map: one of the controller\'s maps by name ("default", ' +
+                            '"store"), or an overlay path in the bundle. Default: the controller\'s "default".',
+                    ),
+                retainedEntry: z
+                    .string()
+                    .min(1)
+                    .optional()
+                    .describe('Retained-RAM node label the app writes the entry marker to (default: the controller\'s).'),
+                entryResetPin: z
+                    .string()
+                    .min(1)
+                    .optional()
+                    .describe('A pin tied to the reset line that enters the bootloader (default: the controller\'s).'),
+                confirmChecks: z
+                    .array(z.enum(['usb', 'app']))
+                    .optional()
+                    .describe('What a new image waits for before it keeps itself (default: the controller\'s).'),
             })
             .optional()
             .describe('Firmware update routes (firmware update plan, "Configuration").'),
+        safeBoot: z
+            .union([z.string().min(1), z.literal(false)])
+            .optional()
+            .describe('Button node label held at power-on for safe mode (safe-boot alias); false for none. Default: the controller\'s.'),
+        watchdog: z
+            .union([z.string().min(1), z.literal(false)])
+            .optional()
+            .describe('Watchdog node label the image turns on; false for none. Default: the controller\'s.'),
+        usb: z
+            .strictObject({
+                maximumSpeed: z
+                    .enum(['full', 'high'])
+                    .optional()
+                    .describe('The speed the USB device enumerates at (default: the controller\'s).'),
+                interfaces: z
+                    .array(
+                        z.union([
+                            z.string().min(1),
+                            z.strictObject({
+                                name: z.string().min(1),
+                                enabled: z.boolean().optional(),
+                                in: z.number().int().min(0).optional(),
+                                out: z.number().int().min(0).optional(),
+                            }),
+                        ]),
+                    )
+                    .optional()
+                    .describe(
+                        'The HID interfaces the image keeps (keyboard, nkro, consumer, system, mouse, ' +
+                            'gamepad, control); the rest of its preset\'s are turned off. Default: all ' +
+                            'that fit the USB endpoints.',
+                    ),
+            })
+            .optional(),
+        allowReservedPins: z
+            .array(z.string().min(1))
+            .optional()
+            .describe('Controller-reserved pins this board uses anyway.'),
+        hwId: z
+            .string()
+            .min(1)
+            .optional()
+            .describe('The product hardware id, <maker>/<device>[@rev]; build.json names each image <maker>/<device>/<image>[@rev].'),
     })
     .describe(
         'Board definition used to generate the firmware build files (never sent to the device).',
@@ -2272,6 +2345,42 @@ export const FirmwareSettingsSchema = z
         'Per-target firmware settings keyed by compiler-target id (remappr/zmk/…).',
     )
 
+// pattern-check: skip declarative zod schema for the device links (boards plan §4.2)
+const LinkTransport = z.enum(['esb', 'usart', 'uart', 'ble', 'i2c', 'spi'])
+
+export const CommunicationSchema = z
+    .strictObject({
+        nodeBus: z
+            .strictObject({
+                role: z.enum(['main', 'follower']),
+                transport: LinkTransport.describe('usart runs on a plain UART where the SoC has no USART.'),
+                bus: z.string().min(1).optional().describe('The peripheral\'s node label ("usart2", "uart0").'),
+            })
+            .optional()
+            .describe('The wired node bus: a main hosts followers, a follower forwards to its main.'),
+        wireless: z
+            .strictObject({
+                role: z.enum(['receiver']).optional(),
+                protocols: z.array(z.enum(['esb', 'ble'])).optional(),
+                coproc: z
+                    .strictObject({
+                        controller: z.string().min(1).describe('Catalog controller id or Zephyr target of the radio MCU.'),
+                        bus: z.string().min(1).describe('SPI node label on this board ("spi1").'),
+                        cs: z.string().min(1),
+                        irq: z.string().min(1).describe('The radio MCU\'s DATA_READY line.'),
+                        reset: z.string().min(1).optional(),
+                    })
+                    .optional()
+                    .describe('A companion radio MCU on SPI: board-gen adds its `coproc` image.'),
+            })
+            .optional(),
+        split: z
+            .strictObject({ link: LinkTransport, main: z.enum(['left', 'right']).optional() })
+            .optional()
+            .describe('How a split board\'s halves link.'),
+    })
+    .describe('How the device talks to other devices (boards plan §4.2).')
+
 const BaseKeymapSchema = z.object({
     schemaVersion: z.literal(1),
     kind: z.literal('remappr.keymap'),
@@ -2387,6 +2496,7 @@ const BaseKeymapSchema = z.object({
     node: NodeSchema.optional(),
     firmware: FirmwareSettingsSchema.optional(),
     board: BoardWithSidesSchema.optional(),
+    communication: CommunicationSchema.optional(),
 })
 
 /* ── cross-reference + structural checks ───────────────────────────────── */

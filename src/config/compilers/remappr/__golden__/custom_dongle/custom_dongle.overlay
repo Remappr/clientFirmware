@@ -69,6 +69,7 @@
 };
 
 &nordic_open_dfu {
+	entry-reset-gpios = <&gpio0 19 GPIO_ACTIVE_LOW>;
 	status = "okay";
 };
 

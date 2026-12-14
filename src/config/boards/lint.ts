@@ -19,7 +19,7 @@
 // says so. Upgrade when the catalog carries per-SoC pin tables.
 import { type Diagnostic, type DiagnosticPath } from '../diagnostics'
 import type { ConfigKeymap } from '../types'
-import type { ControllerEntry, SocEntry } from './types'
+import type { ControllerEntry, SocEntry, SocFamily } from './types'
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -38,6 +38,8 @@ const POINTER = /mouse|pointer|joystick|gamepad/i
 export interface LintOptions {
     controller?: ControllerEntry
     soc?: SocEntry
+    /** The SoC's family (`hasUsart`, `radio`). */
+    family?: SocFamily
 }
 
 interface Claim {
@@ -193,17 +195,15 @@ const commOf = (config: ConfigKeymap): Obj => {
     return isObj(c) ? c : {}
 }
 
-const peripherals = (soc: SocEntry | undefined): unknown => (soc as Obj | undefined)?.peripherals
-
-function checkTransport(t: unknown, at: DiagnosticPath, what: string, soc: SocEntry | undefined, out: Diagnostic[]): void {
+function checkTransport(t: unknown, at: DiagnosticPath, what: string, opts: LintOptions, out: Diagnostic[]): void {
     if (typeof t !== 'string' || !t) {
         out.push({ level: 'error', message: `${what} names no transport. Use one of ${LINK_TRANSPORTS.join(', ')}`, path: at })
     } else if (!(LINK_TRANSPORTS as readonly string[]).includes(t)) {
         out.push({ level: 'error', message: `${what} transport "${t}" is unknown. Use one of ${LINK_TRANSPORTS.join(', ')}`, path: at })
     } else if (RESERVED_TRANSPORTS.includes(t)) {
         out.push({ level: 'warn', message: `${what} transport "${t}" is reserved for later; no firmware drives it yet`, path: at })
-    } else if (t === 'usart' && isObj(peripherals(soc)) && (peripherals(soc) as Obj).usart === false) {
-        out.push({ level: 'warn', message: `${soc!.id} has no USART, so ${what} runs on a plain UART instead`, path: at })
+    } else if (t === 'usart' && opts.family?.hasUsart === false) {
+        out.push({ level: 'warn', message: `${opts.soc?.id ?? opts.family.id} has no USART, so ${what} runs on a plain UART instead`, path: at })
     }
 }
 
@@ -214,7 +214,7 @@ function lintComm(config: ConfigKeymap, opts: LintOptions, out: Diagnostic[]): v
     if (isObj(bus)) {
         if (bus.role !== 'main' && bus.role !== 'follower')
             out.push({ level: 'error', message: 'communication.nodeBus.role must be "main" or "follower"', path: at('nodeBus', 'role') })
-        checkTransport(bus.transport, at('nodeBus', 'transport'), 'the node bus', opts.soc, out)
+        checkTransport(bus.transport, at('nodeBus', 'transport'), 'the node bus', opts, out)
         if (typeof bus.transport === 'string' && BUS_TRANSPORTS.includes(bus.transport) && !str(bus.bus))
             out.push({ level: 'error', message: `the node bus runs over ${bus.transport} but names no bus (e.g. "usart2")`, path: at('nodeBus', 'bus') })
     }
@@ -231,7 +231,7 @@ function lintComm(config: ConfigKeymap, opts: LintOptions, out: Diagnostic[]): v
     }
     const root = config as unknown as Obj
     const split = root.split ?? comm.split
-    if (isObj(split)) checkTransport(split.link, ['split', 'link'], 'the split link', opts.soc, out)
+    if (isObj(split)) checkTransport(split.link, ['split', 'link'], 'the split link', opts, out)
 }
 
 /**

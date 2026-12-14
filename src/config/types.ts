@@ -918,7 +918,7 @@ export interface CanonActionBinding {
  *  ZMK and QMK compilers. A custom board builds for `target`, else `name`. */
 export type ConfigBoardController =
     | string
-    | { custom: true; soc: string; name: string; target?: string; [k: string]: unknown }
+    | { custom: true; soc: string; name: string; target?: string }
 
 /** Build-time board definition (v2) — consumed by the DT/Kconfig generator, never
  *  in the blob. Open shape: extra builder fields are preserved verbatim. */
@@ -1018,7 +1018,6 @@ export interface ConfigBoard {
         debouncePressMode?: 'eager' | 'defer'
         debouncePressMs?: number
         debounceReleaseMs?: number
-        [k: string]: unknown
     }
     split?: boolean
     /** The settings backend. The one storage field: `firmware.remappr.storage`
@@ -1079,8 +1078,64 @@ export interface ConfigBoard {
         mcuboot?: boolean
         mcubootDfu?: 'none' | 'usb'
         flashmap?: string
+        /** Retained-RAM node label the app writes the entry marker to
+         *  (default: the controller's `update.retainedEntry`). */
+        retainedEntry?: string
+        /** A pin tied to the reset line that enters the bootloader
+         *  (default: the controller's `update.entryResetPin`). */
+        entryResetPin?: string
+        /** What a new image waits for before it keeps itself (default: the
+         *  controller's `update.confirmChecks`; a config's TBL_UPDATE wins). */
+        confirmChecks?: ('usb' | 'app')[]
     }
-    [k: string]: unknown
+    /** Node label of the button held at power-on for safe mode (the
+     *  `safe-boot` alias); false for none. Default: the controller's. */
+    safeBoot?: string | false
+    /** Node label of the watchdog the image turns on; false for none.
+     *  Default: the controller's. */
+    watchdog?: string | false
+    /** USB device facts: the speed it enumerates at (default: the
+     *  controller's) and, when written, the HID interfaces the image keeps
+     *  (the rest are turned off). */
+    usb?: {
+        maximumSpeed?: 'full' | 'high'
+        interfaces?: (string | { name: string; enabled?: boolean; in?: number; out?: number })[]
+    }
+    /** Controller-reserved pins this board uses anyway (hardware linter). */
+    allowReservedPins?: string[]
+    /** The product's hardware id, `<maker>/<device>[@rev]` (boards plan step
+     *  11): each image is `<maker>/<device>/<image>[@rev]` in build.json. */
+    hwId?: string
+}
+
+/** How a device talks to other devices (boards plan §4.2, §5 item 8). */
+export interface ConfigCommunication {
+    /** The wired node bus: main hosts followers, a follower forwards to its main. */
+    nodeBus?: {
+        role: 'main' | 'follower'
+        /** `usart` runs on a plain UART where the SoC has no USART. */
+        transport: 'usart' | 'uart' | 'esb' | 'ble' | 'i2c' | 'spi'
+        /** The peripheral's node label ("usart2", "uart0"). */
+        bus?: string
+    }
+    /** 2.4 GHz / Bluetooth, on the SoC or on a coprocessor radio MCU. */
+    wireless?: {
+        role?: 'receiver'
+        protocols?: ('esb' | 'ble')[]
+        /** A companion radio MCU on this board, on SPI: a second image. */
+        coproc?: {
+            /** Catalog controller id or Zephyr target of the radio MCU. */
+            controller: string
+            /** SPI node label on this board ("spi1"). */
+            bus: string
+            cs: string
+            /** The radio MCU's DATA_READY line. */
+            irq: string
+            reset?: string
+        }
+    }
+    /** A split board's halves link. */
+    split?: { link: 'esb' | 'usart' | 'uart' | 'ble' | 'i2c' | 'spi'; main?: 'left' | 'right' }
 }
 
 /** A motion sensor on SPI for the board generator. Pins are friendly labels
@@ -1594,4 +1649,6 @@ export interface ConfigKeymap {
     node?: ConfigNode
     firmware?: Record<string, Record<string, unknown>>
     board?: ConfigBoard
+    /** Links to other devices (node bus, wireless, coprocessor, split). */
+    communication?: ConfigCommunication
 }

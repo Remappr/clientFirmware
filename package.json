@@ -34,6 +34,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "boards:sync": "node scripts/sync-boards-snapshot.mjs",
+    "schemas:export": "pnpm build && node scripts/export-schemas.mjs",
     "prepare": "pnpm build",
     "prepublishOnly": "pnpm build"
   },

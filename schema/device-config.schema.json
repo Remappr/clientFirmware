@@ -1,0 +1,726 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "type": "number",
+      "const": 1
+    },
+    "kind": {
+      "type": "string",
+      "const": "remappr.device"
+    },
+    "meta": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "author": {
+          "type": "string"
+        },
+        "version": {
+          "description": "Config version for an exported blob (integer string).",
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "personality": {
+      "type": "string",
+      "enum": [
+        "dongle",
+        "mouse",
+        "joystick"
+      ],
+      "description": "Which device this config is for; the device refuses any other."
+    },
+    "dongle": {
+      "type": "object",
+      "properties": {
+        "nkro": {
+          "description": "Route keystrokes out the NKRO interface (true) or the boot 6KRO interface (false, BIOS-safe). A live NKRO switch made after this config is saved stands until the next config.",
+          "type": "boolean"
+        },
+        "pairWindowMs": {
+          "description": "How long the pairing window stays open, ms (default 30000).",
+          "type": "integer",
+          "minimum": 5000,
+          "maximum": 600000
+        },
+        "pairDoneReplayMs": {
+          "description": "After a bond, how long a lost PAIR_DONE is replayed to the node, ms (default 2000).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30000
+        },
+        "failsafeMs": {
+          "description": "A node silent this long gets an all-keys-up report, ms (default 100).",
+          "type": "integer",
+          "minimum": 50,
+          "maximum": 2000
+        },
+        "rosterLiveMs": {
+          "description": "A node silent this long is listed offline, ms (default 1500). Not below the failsafe.",
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 60000
+        },
+        "hidSubmitTimeoutMs": {
+          "description": "How long a USB report waits for the host to read the previous one before it is held for later, ms (default 2).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        }
+      },
+      "description": "2.4 GHz dongle settings."
+    },
+    "mouse": {
+      "type": "object",
+      "properties": {
+        "cpi": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "autoLayerTimeoutMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "accel": {
+          "maxItems": 255,
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535
+              },
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535
+              }
+            ]
+          }
+        },
+        "invertX": {
+          "type": "boolean"
+        },
+        "invertY": {
+          "type": "boolean"
+        },
+        "invertWheel": {
+          "type": "boolean"
+        },
+        "invertHwheel": {
+          "type": "boolean"
+        },
+        "swapXY": {
+          "description": "Swap X and Y (before the inverts).",
+          "type": "boolean"
+        },
+        "scrollDivisor": {
+          "description": "Wheel counts per reported step (default 1).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "buttonMap": {
+          "description": "Physical button i reports as buttonMap[i] (0..7), or null to drop it.",
+          "minItems": 8,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 7
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "dpiStages": {
+          "description": "DPI values the DPI buttons step through.",
+          "minItems": 1,
+          "maxItems": 5,
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          }
+        },
+        "dpiStage": {
+          "description": "The stage the mouse starts on (index into dpiStages).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "buttonActions": {
+          "description": "Mouse image only: what physical button i does instead of what buttonMap says; null = the button map.",
+          "minItems": 8,
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "dpiCycle",
+                      "dpiUp",
+                      "dpiDown",
+                      "dpiSet",
+                      "sniper",
+                      "batteryShow",
+                      "unpair",
+                      "peerPair"
+                    ]
+                  },
+                  "dpi": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "description": "A DEVICE action on a mouse button (DPI stages, sniper)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": {},
+      "description": "Mouse settings: sensor CPI, auto mouse-layer timeout, an acceleration curve of [speedIn, multX100] points, axis inverts / swap, scroll divisor and button map, DPI stages, and a mouse image's button actions."
+    },
+    "radio": {
+      "type": "object",
+      "properties": {
+        "autoPair": {
+          "description": "Arm pairing on its own while the node has no dongle bond (default on). Off: pairing waits for an explicit request.",
+          "type": "boolean"
+        },
+        "inputRepeats": {
+          "description": "Sends per input change, keyboard state and media/system keys alike (default 3).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "keepaliveMs": {
+          "description": "Idle re-send period, ms (default 40). Keep it below the dongle failsafe with room for one lost frame, or the dongle releases a key held without change.",
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 1000
+        },
+        "beaconLossMs": {
+          "description": "No dongle beacon for this long means the link is lost, ms (default 600).",
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 10000
+        },
+        "pollMs": {
+          "description": "Poll period while a relayed request is open, ms (default 1; 0 = no polling). Each poll collects a waiting request from the dongle.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 40
+        },
+        "pollLingerMs": {
+          "description": "Keep polling this long after the last reply, ms (default 250).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000
+        }
+      },
+      "description": "The node's 2.4 GHz link settings. A field left out keeps the firmware default. On a split board the main MCU forwards them to the radio chip."
+    },
+    "joystick": {
+      "type": "object",
+      "properties": {
+        "hatWays": {
+          "description": "4 or 8 (default 8); a 4-way hat reports a diagonal as its vertical.",
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 4
+            },
+            {
+              "type": "number",
+              "const": 8
+            }
+          ]
+        },
+        "axes": {
+          "description": "One entry per analog input that differs from its default.",
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 5
+              },
+              "out": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "x",
+                      "y",
+                      "z",
+                      "rx",
+                      "ry",
+                      "rz"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "invert": {
+                "type": "boolean"
+              },
+              "radial": {
+                "description": "With its partner input (input ^ 1, the other axis of the stick): deadzones and curve on the stick's distance from centre.",
+                "type": "boolean"
+              },
+              "curve": {
+                "type": "string",
+                "enum": [
+                  "linear",
+                  "aggressive",
+                  "relaxed",
+                  "precise"
+                ]
+              },
+              "inner": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 99
+              },
+              "outer": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 99
+              }
+            },
+            "required": [
+              "input",
+              "out"
+            ],
+            "description": "What one analog input does: its axis, invert, curve, deadzones."
+          }
+        },
+        "buttonActions": {
+          "description": "By binding position: what the button does instead of its default; null = the default.",
+          "maxItems": 40,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "none"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "button"
+                      },
+                      "button": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 32
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "button"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "hat"
+                      },
+                      "dir": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 7
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "dir"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "batteryShow"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "unpair"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "peerPair"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "axis"
+                      },
+                      "axis": {
+                        "type": "string",
+                        "enum": [
+                          "x",
+                          "y",
+                          "z",
+                          "rx",
+                          "ry",
+                          "rz"
+                        ]
+                      },
+                      "value": {
+                        "type": "integer",
+                        "minimum": -32767,
+                        "maximum": 32767
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "axis",
+                      "value"
+                    ]
+                  }
+                ],
+                "description": "A gamepad action on a joystick button."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "description": "Joystick settings: hat ways, per-input axis mapping, curve and deadzones, and button actions. Calibration stays on the device."
+    },
+    "sensor": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "description": "Which of the device's sensors (default 0, the first).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "settings": {
+          "description": "Values the user set, by registry name (liftCutoff, angleSnap, …): a BOOL as a boolean, an INT as a number, an ENUM as its code or option name. A setting left out stays on the device default; a name the device does not list is kept but not compiled.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "string"
+              }
+            ]
+          }
+        }
+      },
+      "description": "A device's sensor settings."
+    },
+    "power": {
+      "type": "object",
+      "properties": {
+        "idleMs": {
+          "description": "No input this long dims the outputs and rests the sensors, ms (0 = never, else 1 s..1 h; default 5 s).",
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 0
+            },
+            {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 3600000
+            }
+          ]
+        },
+        "sleepMs": {
+          "description": "No input this long puts the device to sleep; the next input wakes it, ms (0 = never, else 10 s..24 h; default 5 min).",
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 0
+            },
+            {
+              "type": "integer",
+              "minimum": 10000,
+              "maximum": 86400000
+            }
+          ]
+        },
+        "offMs": {
+          "description": "No input this long powers the device off; a key or a move restarts it, ms (0 = never, else 1 min..7 days; default never).",
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 0
+            },
+            {
+              "type": "integer",
+              "minimum": 60000,
+              "maximum": 604800000
+            }
+          ]
+        }
+      },
+      "description": "When the device dims, sleeps and powers off on battery. A field left out keeps the firmware default. On external power nothing sleeps."
+    },
+    "displays": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "part": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "pages": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "default": {
+                  "type": "boolean"
+                },
+                "widgets": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "text",
+                          "value",
+                          "bar",
+                          "image",
+                          "clock",
+                          "rect"
+                        ]
+                      },
+                      "x": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      },
+                      "y": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 255
+                      },
+                      "w": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 255
+                      },
+                      "h": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 255
+                      },
+                      "font": {
+                        "type": "string",
+                        "enum": [
+                          "small",
+                          "large"
+                        ]
+                      },
+                      "align": {
+                        "type": "string",
+                        "enum": [
+                          "left",
+                          "centre",
+                          "right"
+                        ]
+                      },
+                      "invert": {
+                        "type": "boolean"
+                      },
+                      "frame": {
+                        "type": "boolean"
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 255
+                      },
+                      "source": {
+                        "type": "string"
+                      },
+                      "max": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 65535
+                      },
+                      "format": {
+                        "type": "string",
+                        "enum": [
+                          "hm",
+                          "hms",
+                          "date"
+                        ]
+                      },
+                      "image": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 255
+                          },
+                          "height": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 255
+                          },
+                          "data": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "width",
+                          "height",
+                          "data"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "x",
+                      "y",
+                      "w",
+                      "h"
+                    ],
+                    "description": "One widget of a screen page, in the panel's logical pixels."
+                  }
+                }
+              },
+              "required": [
+                "widgets"
+              ]
+            }
+          },
+          "settings": {
+            "description": "The display part's own settings by registry name (brightness, invert, rotation, ...); a setting left out stays on the default.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "part",
+          "pages"
+        ]
+      },
+      "description": "What each display shows: its part index and its pages (TBL_DISPLAY)."
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "kind",
+    "meta",
+    "personality"
+  ],
+  "description": "Config for a Remappr device that is not a keyboard."
+}

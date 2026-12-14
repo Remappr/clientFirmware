@@ -10,6 +10,7 @@ import { DiagnosticBag } from '../../diagnostics'
 import type { ConfigKeymap } from '../../types'
 import type { PeripheralFragment } from './boardHardware'
 import type { BoardTarget, PinBook } from './boardPins'
+import { dtLabel } from './dtText'
 
 /** The firmware's bootloader catalog (dts/remappr/fw-update/<name>.dtsi); the
  *  node label is the name with `-` → `_`. A test checks it against the tree. */
@@ -44,23 +45,34 @@ export function bootloaderOf(
     return named
 }
 
-/** The route: the catalog entry turned on and listed. The board's own wiring
- *  for software entry (a retained-RAM marker, a reset line) stays in the
- *  firmware's board files; `/fw-update` is the same node they write. */
+/** The route: the catalog entry turned on with the board's own software
+ *  entry (a retained-RAM marker, a reset line) and listed, with the checks a
+ *  new image waits for. Each comes from board.update, else the controller. */
 export function emitUpdate(config: ConfigKeymap, book: PinBook, diag: DiagnosticBag): PeripheralFragment {
     const name = bootloaderOf(config, book.target, diag)
     if (!name) return { includes: [], nodes: [], kconfig: [] }
     const label = name.replace(/-/g, '_')
+    const u = config.board?.update
+    const ctl = book.target.controller?.data.update
+    const retained = u?.retainedEntry ?? ctl?.retainedEntry
+    const resetPin = u?.entryResetPin ?? ctl?.entryResetPin
+    const checks = u?.confirmChecks ?? ctl?.confirmChecks
+    const path = ['board', 'update']
     return {
         includes: [`#include <remappr/fw-update/${name}.dtsi>`],
         nodes: [
             `&${label} {`,
+            ...(retained ? [`\tentry-retained-mem = <&${dtLabel(retained, diag, [...path, 'retainedEntry'])}>;`] : []),
+            ...(resetPin
+                ? [`\tentry-reset-gpios = <${book.ref(resetPin, 'GPIO_ACTIVE_LOW', [...path, 'entryResetPin'])}>;`]
+                : []),
             `\tstatus = "okay";`,
             `};`,
             ``,
             `/ {`,
             `\tfw-update {`,
             `\t\tcompatible = "remappr,fw-update";`,
+            ...(checks?.length ? [`\t\tconfirm-checks = ${checks.map((c) => `"${c}"`).join(', ')};`] : []),
             `\t\troutes = <&${label}>;`,
             `\t};`,
             `};`,
@@ -117,10 +129,14 @@ function flashmapOf(
     return { flashmap: filename, file: { filename, content } }
 }
 
+/** Hardware identity ids are strict ASCII (firmware SB_CONFIG_REMAPPR_HW_ID). */
+const HW_ID = /^[a-z0-9/_:@-]+$/
+
 /** build.json's sysbuild options and memory map from board.update (firmware
  *  Kconfig.sysbuild: SB_CONFIG_REMAPPR_MCUBOOT, SB_CONFIG_REMAPPR_MCUBOOT_DFU_*;
  *  tools/recipe passes `flashmap` as -DREMAPPR_FLASHMAP). Unset options keep
- *  the firmware's defaults. */
+ *  the firmware's defaults. With board.hwId, the image identity (boards plan
+ *  step 11): `<hwId>/<image>` and the hardware hash's first 8 bytes. */
 export function updateRecipe(
     config: ConfigKeymap,
     target: BoardTarget,
@@ -148,6 +164,17 @@ export function updateRecipe(
             ])
         } else {
             sysbuild.REMAPPR_MCUBOOT_DFU_USB = 'y'
+        }
+    }
+    const hwId = config.board?.hwId
+    if (hwId !== undefined) {
+        if (!HW_ID.test(hwId))
+            diag.error(`board.hwId "${hwId}": use a-z, 0-9 and / _ : @ - only`, ['board', 'hwId'])
+        else {
+            // <maker>/<device>[@rev] → <maker>/<device>/<image>[@rev]
+            const [id, rev] = hwId.split('@')
+            sysbuild.REMAPPR_HW_ID = `${id}/${image.name}${rev !== undefined ? `@${rev}` : ''}`
+            if (image.hash) sysbuild.REMAPPR_HW_HASH = image.hash.slice(0, 16)
         }
     }
     return { sysbuild, ...map }
@@ -184,6 +211,7 @@ export function hardwareView(config: ConfigKeymap): unknown {
         layerCount: c.layers.length,
         node: pruneEmpty(pick(c.node, ['personality', 'role', 'sensor', 'clusterSides'])),
         board: pruneEmpty(controller ? { ...board, controller } : board),
+        communication: pruneEmpty(c.communication),
     }
 }
 

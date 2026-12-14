@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { ConfigKeymap } from '../../types'
 import { lintDeviceHardware } from '../lint'
-import type { ControllerEntry, SocEntry } from '../types'
+import type { ControllerEntry, SocEntry, SocFamily } from '../types'
 
 const dev = (over: Record<string, unknown> = {}): ConfigKeymap =>
     ({
@@ -108,8 +108,8 @@ describe('lintDeviceHardware', () => {
         expect(msgs(comm({ nodeBus: { role: 'boss', transport: 'esb' } }))[0]).toContain('"main" or "follower"')
         const spi = lintDeviceHardware(comm({ nodeBus: { role: 'follower', transport: 'spi', bus: 'spi1' } }))
         expect(spi).toMatchObject([{ level: 'warn' }])
-        const noUsart = { ...u575, peripherals: { usart: false } } as SocEntry
-        expect(lintDeviceHardware(comm({ nodeBus: { role: 'main', transport: 'usart', bus: 'u' } }), { soc: noUsart })[0]).toMatchObject({ level: 'warn' })
+        const nrf52 = { schema: 1, id: 'nrf52', vendor: 'nordic', hasUsart: false } as SocFamily
+        expect(lintDeviceHardware(comm({ nodeBus: { role: 'main', transport: 'usart', bus: 'u' } }), { family: nrf52 })[0]).toMatchObject({ level: 'warn' })
         expect(msgs(dev({ split: { link: 'wifi' } }))[0]).toContain('"wifi" is unknown')
         expect(lintDeviceHardware(dev({ split: { link: 'esb' } }))).toEqual([])
         expect(msgs(comm({ wireless: { protocols: ['esb', 'lora'], coproc: { controller: 'x', bus: 'spi1', cs: 'PA4' } } })).join('|')).toMatch(

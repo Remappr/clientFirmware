@@ -38,6 +38,7 @@ import {
     matrixWiring,
     type SourcedPin,
 } from './boardMatrix'
+import { emitControllerFacts, emitUsbInterfaces, lowerCommunication } from './boardController'
 import { boardTarget, PinBook } from './boardPins'
 import { emitClusterPorts, emitNodeBus, emitRadioConfig, emitRadioLink } from './boardLink'
 import {
@@ -521,6 +522,8 @@ function emitShield(
         // JSON does not describe its own (board.displays / board.battery win).
         ...designParts(config, diag),
         emitUpdate(config, book, diag),
+        emitControllerFacts(config, book, diag),
+        emitUsbInterfaces(config, book, diag),
         emitIdentity(hash, sourceClass),
         // Last: it marks nodes the emitters above wrote.
         emitSideParts(config, sameImage !== undefined, diag),
@@ -616,11 +619,12 @@ function screenKconfig(config: ConfigKeymap, written: boolean): string[] {
 
 /** One shield, or one per side of a split board (§3.6): `<slug>_left`,
  *  `<slug>_right`, `<slug>_side2`…, and the build recipe for them. */
-function emitBoard(config: ConfigKeymap, diag: DiagnosticBag, opts?: CompileOptions): ExportedFile[] {
+function emitBoard(raw: ConfigKeymap, diag: DiagnosticBag, opts?: CompileOptions): ExportedFile[] {
     const sourceClass = opts?.sourceClass
     const catalog = opts?.catalog ?? getBuiltinCatalog()
     // One identity for the whole product, whichever side a shield is.
-    const hash = hardwareHash(config)
+    const hash = hardwareHash(raw)
+    const config = lowerCommunication(raw, boardTarget(raw, new DiagnosticBag(), catalog), diag)
     const slug = shieldSlug(config)
     const origin = layoutOrigin(config.keyboard.keys)
     const place = { origin, hash, sourceClass, catalog }
@@ -654,8 +658,9 @@ function emitBoard(config: ConfigKeymap, diag: DiagnosticBag, opts?: CompileOpti
 }
 
 /** build.json (track J1): per image, what `west build` needs. The firmware's
- *  tools/recipe/build_from_json.py turns it into the command. The memory
- *  maps the images name are copied into the bundle (J4). */
+ *  tools/recipe/build_from_json.py turns it into the command. A coprocessor
+ *  (communication.wireless.coproc) is one more image, with no shield. The
+ *  memory maps the images name are copied into the bundle (J4). */
 function withRecipe(
     shields: readonly (readonly [ConfigKeymap, string, string])[],
     files: ExportedFile[],
@@ -684,6 +689,16 @@ function withRecipe(
             ...r,
         }
     })
+    const coproc = config.communication?.wireless?.coproc
+    if (coproc) {
+        const c: ConfigKeymap = {
+            ...config,
+            board: { controller: coproc.controller, ...(config.board?.hwId ? { hwId: config.board.hwId } : {}) },
+            communication: undefined,
+        }
+        const { board, ...r } = recipeOf(c, 'coproc')
+        images.push({ name: 'coproc', app: 'app/remappr', board, preset: 'coproc', snippets: [], extraConf: [], ...r })
+    }
     if (images.some((i) => !i.board)) {
         diag.warn('no controller board: build.json leaves the board target empty', ['board', 'controller'])
     }

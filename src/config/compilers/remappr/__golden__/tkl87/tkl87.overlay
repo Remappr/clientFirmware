@@ -132,6 +132,14 @@
 };
 
 / {
+	link_status_0 {
+		compatible = "remappr,status-led";
+		led = <&led0>;
+		function = "link";
+	};
+};
+
+/ {
 	build-identity {
 		compatible = "remappr,build-identity";
 		hw-hash = [fc 07 c2 e6 f7 30 07 5d 5f 24 c8 62 64 67 bb 3b
