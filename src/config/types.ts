@@ -1064,9 +1064,17 @@ export interface ConfigBoard {
     /** Pins the board already uses for a bus it owns (console or node-bus
      *  UART, a coprocessor SPI); the generator refuses any other use of one. */
     reservedPins?: { pin: string; use: string }[]
-    /** Firmware update: the bootloader by catalog name, or "none" (default:
-     *  the controller's, see compilers/remappr/boardUpdate.ts). */
-    update?: { bootloader?: string }
+    /** Firmware update (compilers/remappr/boardUpdate.ts): the bootloader by
+     *  catalog name, or "none" (default: the controller's); MCUboot in front
+     *  of the app (default: the firmware's, off in front of a bootloader that
+     *  must stay first); MCUboot's own update mode (default "none"); and the
+     *  memory map, an overlay file in the bundle (default: the board's). */
+    update?: {
+        bootloader?: string
+        mcuboot?: boolean
+        mcubootDfu?: 'none' | 'usb'
+        flashmap?: string
+    }
     [k: string]: unknown
 }
 

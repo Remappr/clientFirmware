@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import { getCompiler, parseKeymap } from '../../index'
 import type { ConfigKeymap } from '../../types'
-import { FW_UPDATE_CATALOG, hardwareHash } from './boardUpdate'
+import { FW_UPDATE_BUILD_ROUTES, FW_UPDATE_CATALOG, hardwareHash } from './boardUpdate'
 import { EMITTED_COMPATIBLES } from './compatibles'
 import { dtcToolchain } from './dtcHarness'
 
@@ -38,6 +38,37 @@ describe('board.update', () => {
         const c = clone(golden('remappr_bench14'))
         c.board = { ...c.board, update: { bootloader: 'stm32-dfu' } }
         expect(errors(c).join()).toContain('not in the firmware\'s catalog')
+    })
+})
+
+describe('board.update in build.json', () => {
+    const recipe = (c: ConfigKeymap) =>
+        JSON.parse(
+            String(getCompiler('remappr-board').compile(c).files.find((f) => f.filename === 'build.json')?.content),
+        ).images[0]
+
+    it('keeps the firmware defaults unless told', () => {
+        const r = recipe(golden('remappr_bench14'))
+        expect(r.sysbuild).toEqual({})
+        expect(r.flashmap).toBeUndefined()
+    })
+
+    it('turns MCUboot off in front of a bootloader that must stay first', () => {
+        expect(recipe(golden('promicro_uf2')).sysbuild).toEqual({ REMAPPR_MCUBOOT: 'n' })
+    })
+
+    it('passes MCUboot, its USB DFU and the memory map through', () => {
+        const c = clone(golden('radio_nrf'))
+        c.board = { ...c.board, update: { mcuboot: true, mcubootDfu: 'usb', flashmap: 'flashmap/dk.overlay' } }
+        const r = recipe(c)
+        expect(r.sysbuild).toEqual({ REMAPPR_MCUBOOT: 'y', REMAPPR_MCUBOOT_DFU_USB: 'y' })
+        expect(r.flashmap).toBe('flashmap/dk.overlay')
+    })
+
+    it('refuses MCUboot USB DFU without MCUboot', () => {
+        const c = clone(golden('promicro_uf2'))
+        c.board = { ...c.board, update: { mcubootDfu: 'usb' } }
+        expect(errors(c).join()).toContain('needs MCUboot')
     })
 })
 
@@ -122,6 +153,7 @@ describe('compatibles', () => {
     it.skipIf(!fw)('the bootloader catalog matches the firmware\'s', () => {
         const names = readdirSync(join(fw as string, 'dts', 'remappr', 'fw-update'))
             .map((f) => f.replace(/\.dtsi$/, ''))
+            .filter((n) => !(FW_UPDATE_BUILD_ROUTES as readonly string[]).includes(n))
             .sort()
         expect([...FW_UPDATE_CATALOG].sort()).toEqual(names)
     })

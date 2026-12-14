@@ -9,7 +9,9 @@
       "shield": "promicro_uf2",
       "snippets": [],
       "extraConf": [],
-      "sysbuild": {}
+      "sysbuild": {
+        "REMAPPR_MCUBOOT": "n"
+      }
     }
   ]
 }

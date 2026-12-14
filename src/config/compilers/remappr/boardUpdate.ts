@@ -3,13 +3,19 @@
 // and what it was built from.
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
-import type { DiagnosticBag } from '../../diagnostics'
+import { DiagnosticBag } from '../../diagnostics'
 import type { ConfigKeymap } from '../../types'
 import type { PeripheralFragment } from './boardHardware'
 
 /** The firmware's bootloader catalog (dts/remappr/fw-update/<name>.dtsi); the
  *  node label is the name with `-` → `_`. A test checks it against the tree. */
 export const FW_UPDATE_CATALOG = ['st-rom-stm32u5', 'nordic-open-dfu', 'adafruit-nrf52'] as const
+/** Catalog entries the build turns on itself, never named by a board:
+ *  MCUboot's own USB DFU (SB_CONFIG_REMAPPR_MCUBOOT_DFU_USB). */
+export const FW_UPDATE_BUILD_ROUTES = ['mcuboot-usb-dfu'] as const
+/** Bootloaders that must stay first in flash (a UF2 bootloader boots the app
+ *  at its own address): MCUboot defaults to off in front of them. */
+const STAYS_FIRST: readonly string[] = ['adafruit-nrf52']
 
 /** Zephyr board (target without qualifiers) → the bootloader it ships with. */
 const BOARD_BOOTLOADER: Record<string, string> = {
@@ -68,6 +74,37 @@ export function emitUpdate(
         ],
         kconfig: [],
     }
+}
+
+/** build.json's sysbuild options and memory map from board.update (firmware
+ *  Kconfig.sysbuild: SB_CONFIG_REMAPPR_MCUBOOT, SB_CONFIG_REMAPPR_MCUBOOT_DFU_*;
+ *  tools/recipe passes `flashmap` as -DREMAPPR_FLASHMAP). Unset options keep
+ *  the firmware's defaults. */
+export function updateRecipe(
+    config: ConfigKeymap,
+    board: string | undefined,
+    diag: DiagnosticBag,
+): { sysbuild: Record<string, string>; flashmap?: string } {
+    const u = config.board?.update
+    const sysbuild: Record<string, string> = {}
+    const loader = bootloaderOf(config, board, new DiagnosticBag())
+    const mcuboot = u?.mcuboot ?? (loader && STAYS_FIRST.includes(loader) ? false : undefined)
+    if (mcuboot !== undefined) sysbuild.REMAPPR_MCUBOOT = mcuboot ? 'y' : 'n'
+    const dfu = u?.mcubootDfu
+    if (dfu !== undefined && dfu !== 'none' && dfu !== 'usb') {
+        diag.error(`board.update.mcubootDfu "${String(dfu)}": "none" or "usb"`, ['board', 'update', 'mcubootDfu'])
+    } else if (dfu === 'usb') {
+        if (mcuboot === false) {
+            diag.error('board.update.mcubootDfu "usb" needs MCUboot (board.update.mcuboot)', [
+                'board',
+                'update',
+                'mcubootDfu',
+            ])
+        } else {
+            sysbuild.REMAPPR_MCUBOOT_DFU_USB = 'y'
+        }
+    }
+    return u?.flashmap ? { sysbuild, flashmap: u.flashmap } : { sysbuild }
 }
 
 // ---- hardware hash --------------------------------------------------------
