@@ -7,11 +7,14 @@ export type {
     BoardWriteResult,
     Catalog,
     CatalogClashWarning,
+    CatalogFileByKind,
+    CatalogFileRow,
     CatalogIndexEntry,
     CatalogKind,
     CatalogLoadResult,
     ControllerEntry,
     DeviceEntry,
+    FileKind,
     PartEntry,
     Provenance,
     SocEntry,
@@ -28,7 +31,16 @@ export {
     socSchema,
 } from './schema'
 export { assertSafeRelativePath } from './safety'
-export { loadCatalog, readCatalogFile, type CatalogFile } from './merger'
+export {
+    loadCatalog,
+    mergeCatalog,
+    preloadControllerFiles,
+    readCatalogFile,
+    type CatalogFile,
+    type ListedSource,
+} from './merger'
+export { BUILTIN_SOURCE_ID, builtinBoardSource, getBuiltinCatalog } from './builtin'
+export { catalogFamilies, resolveCatalogController, socFacts, type ResolvedController } from './resolve'
 export { createGithubBoardSource, githubSourceClass, type GithubBoardSourceOptions } from './githubSource'
 export { createMemoryBoardSource, type MemoryBoardSourceOptions } from './memorySource'
 export { lintDeviceHardware, type LintOptions } from './lint'

@@ -40,22 +40,49 @@ describe('remappr-board-gen arguments', () => {
         expect((await run(['--out'])).code).toBe(2)
     })
 
-    const source = (name: string, index: object) => {
+    const source = (name: string, index: object, files: Record<string, string> = {}) => {
         const dir = join(TMP, 'sources', name)
         mkdirSync(dir, { recursive: true })
         writeFileSync(join(dir, 'index.json'), JSON.stringify({ schema: 1, ...index }))
+        for (const [p, text] of Object.entries(files)) {
+            mkdirSync(dirname(join(dir, p)), { recursive: true })
+            writeFileSync(join(dir, p), text)
+        }
         return dir
     }
-    const dk = { id: 'nrf52840dk', name: 'nRF52840 DK', soc: 'nrf52840', path: 'controllers/nordic/nrf52840dk/controller.json' }
+    const dk = { id: 'nrf52840dk', name: 'nRF52840 DK', soc: 'nrf52840', path: 'controllers/nordic/nrf52840dk' }
+    // The DK as a private source would carry it: its own memory map.
+    const dkFiles = (map: string) => ({
+        'controllers/nordic/nrf52840dk/controller.json': JSON.stringify({
+            schema: 1,
+            id: 'nrf52840dk',
+            name: 'nRF52840 DK',
+            soc: 'nrf52840',
+            target: 'nrf52840dk/nrf52840',
+            update: { flashmaps: { default: 'flashmap/default.overlay' } },
+        }),
+        'controllers/nordic/nrf52840dk/flashmap/default.overlay': map,
+    })
 
     it('reads every --source in order and prints clash warnings naming both', async () => {
-        const a = source('acme', { controllers: [dk] })
-        const b = source('remappr', { controllers: [dk] })
+        const a = source('acme', { controllers: [dk] }, dkFiles('/* acme map */\n'))
+        const b = source('boards', { controllers: [dk] }, dkFiles('/* boards map */\n'))
         const r = await run([join(GOLDEN, 'tkl87.json'), '--out', join(TMP, 's'), '--source', a, '--source', b])
         expect(r.code).toBe(0)
         expect(r.error.filter((l) => l.startsWith('warning:'))).toEqual([
+            'warning: controller "nrf52840dk" is in sources "acme" and "boards"; using "acme" (name "boards:nrf52840dk" for the other)',
             'warning: controller "nrf52840dk" is in sources "acme" and "remappr"; using "acme" (name "remappr:nrf52840dk" for the other)',
         ])
+        // The compiler reads the winning source's controller, with the built-in catalog behind it.
+        expect(readFileSync(join(TMP, 's', 'flashmap/nrf52840dk.overlay'), 'utf8')).toBe('/* acme map */\n')
+        expect(readFileSync(join(TMP, 's', 'build.json'), 'utf8')).toContain('"flashmap": "flashmap/nrf52840dk.overlay"')
+    })
+
+    it('fails when a source\'s controller file is missing', async () => {
+        const a = source('broken', { controllers: [dk] })
+        const r = await run([join(GOLDEN, 'tkl87.json'), '--out', join(TMP, 'b'), '--source', a])
+        expect(r.code).toBe(1)
+        expect(r.error.join()).toContain('controller "nrf52840dk/nrf52840"')
     })
 
     it('fails on a source it cannot read', async () => {

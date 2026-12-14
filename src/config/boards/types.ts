@@ -64,6 +64,9 @@ export interface BoardSource {
     list(): Promise<unknown>
     /** One file's text. Rejects unsafe paths (`assertSafeRelativePath`). */
     read(path: string): Promise<string>
+    /** The same, at once, for a source that holds its files (built-in, a
+     *  local folder); board-gen is synchronous and reads through it. */
+    readSync?(path: string): string
     write?(path: string, text: string, message: string): Promise<BoardWriteResult>
 }
 
@@ -94,6 +97,32 @@ export interface Catalog {
     readonly entries: { readonly [K in CatalogKind]: ReadonlyMap<string, Provenance<CatalogIndexEntry[K]>> }
     /** `<id>` (first source that has it) or `<source>:<id>`. */
     resolve<K extends CatalogKind>(kind: K, ref: string): Provenance<CatalogIndexEntry[K]> | undefined
+    /**
+     * The checked file behind a row, without waiting: from the cache that
+     * `readCatalogFile` fills, else read now from a source with `readSync`.
+     * Undefined when the ref is unknown or its source can only be read
+     * asynchronously and has not been yet; throws when the file is bad.
+     */
+    file<K extends FileKind>(kind: K, ref: string): CatalogFileRow<K> | undefined
+    /** A text file of the row's source, at once (`readSync`, else the cache). */
+    text(sourceId: string, path: string): string | undefined
+}
+
+/** The kinds whose files are checked by the client. */
+export type FileKind = Exclude<CatalogKind, 'devices'>
+
+/** Parsed file per kind. */
+export interface CatalogFileByKind {
+    socs: SocEntry
+    controllers: ControllerEntry
+    parts: PartEntry
+}
+
+/** A row, its parsed file, and where the file lives in its source. */
+export type CatalogFileRow<K extends FileKind> = Provenance<CatalogIndexEntry[K]> & {
+    data: CatalogFileByKind[K]
+    /** The file's path in its source (`controllers/st/x/controller.json`). */
+    filePath: string
 }
 
 export interface CatalogLoadResult {

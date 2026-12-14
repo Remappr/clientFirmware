@@ -9,7 +9,8 @@
       "shield": "u5_knob_pad",
       "snippets": [],
       "extraConf": [],
-      "sysbuild": {}
+      "sysbuild": {},
+      "flashmap": "flashmap/nucleo_u5a5zj_q.overlay"
     }
   ]
 }

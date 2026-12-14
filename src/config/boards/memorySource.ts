@@ -15,12 +15,13 @@ export interface MemoryBoardSourceOptions {
 /** A read-only source over files held in memory (the `builtin` snapshot). */
 export function createMemoryBoardSource(opts: MemoryBoardSourceOptions): BoardSource {
     const kind = opts.kind ?? 'builtin'
-    const read = async (path: string) => {
+    const readSync = (path: string) => {
         assertSafeRelativePath(path)
         const text = Object.hasOwn(opts.files, path) ? opts.files[path] : undefined
         if (text === undefined) throw new Error(`${opts.id}:${path}: not found`)
         return text
     }
+    const read = async (path: string) => readSync(path)
     return {
         id: opts.id,
         kind,
@@ -28,5 +29,6 @@ export function createMemoryBoardSource(opts: MemoryBoardSourceOptions): BoardSo
         commitSha: opts.commitSha,
         list: async () => JSON.parse(await read('index.json')),
         read,
+        readSync,
     }
 }

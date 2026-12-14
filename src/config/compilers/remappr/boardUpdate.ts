@@ -4,12 +4,12 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { boardWithDefaults, pruneEmpty } from '../../canonicalize'
-import { migrateBoardFields } from '../../controller'
+import type { Catalog, SourceClass } from '../../boards/types'
+import { migrateBoardFields, resolveController } from '../../controller'
 import { DiagnosticBag } from '../../diagnostics'
 import type { ConfigKeymap } from '../../types'
-import type { SourceClass } from '../../boards/types'
 import type { PeripheralFragment } from './boardHardware'
-import { boardOnly } from './boardPins'
+import type { BoardTarget, PinBook } from './boardPins'
 
 /** The firmware's bootloader catalog (dts/remappr/fw-update/<name>.dtsi); the
  *  node label is the name with `-` → `_`. A test checks it against the tree. */
@@ -21,25 +21,18 @@ export const FW_UPDATE_BUILD_ROUTES = ['mcuboot-usb-dfu'] as const
  *  at its own address): MCUboot defaults to off in front of them. */
 const STAYS_FIRST: readonly string[] = ['adafruit-nrf52']
 
-/** Zephyr board (target without qualifiers) → the bootloader it ships with. */
-const BOARD_BOOTLOADER: Record<string, string> = {
-    nucleo_u5a5zj_q: 'st-rom-stm32u5',
-    nucleo_u575zi_q: 'st-rom-stm32u5',
-    promicro_nrf52840: 'adafruit-nrf52',
-    nice_nano: 'adafruit-nrf52',
-    nice_nano_v2: 'adafruit-nrf52',
-    nrf52840dongle: 'nordic-open-dfu',
-}
-
-/** board.update.bootloader, else the board's default; undefined = no route. */
+/** board.update.bootloader, else the catalog controller's, else its SoC
+ *  family's ROM bootloader (boards plan J3); undefined = no route. */
 export function bootloaderOf(
     config: ConfigKeymap,
-    board: string | undefined,
+    target: BoardTarget,
     diag: DiagnosticBag,
 ): string | undefined {
-    const named = config.board?.update?.bootloader
-    if (named === 'none') return undefined
-    if (named === undefined) return BOARD_BOOTLOADER[(board ?? '').split('/')[0]]
+    const named =
+        config.board?.update?.bootloader ??
+        target.controller?.data.update?.bootloader ??
+        target.family?.romBootloader
+    if (named === undefined || named === 'none') return undefined
     if (!(FW_UPDATE_CATALOG as readonly string[]).includes(named)) {
         diag.error(
             `board.update.bootloader "${named}" is not in the firmware's catalog ` +
@@ -54,12 +47,8 @@ export function bootloaderOf(
 /** The route: the catalog entry turned on and listed. The board's own wiring
  *  for software entry (a retained-RAM marker, a reset line) stays in the
  *  firmware's board files; `/fw-update` is the same node they write. */
-export function emitUpdate(
-    config: ConfigKeymap,
-    board: string | undefined,
-    diag: DiagnosticBag,
-): PeripheralFragment {
-    const name = bootloaderOf(config, board, diag)
+export function emitUpdate(config: ConfigKeymap, book: PinBook, diag: DiagnosticBag): PeripheralFragment {
+    const name = bootloaderOf(config, book.target, diag)
     if (!name) return { includes: [], nodes: [], kconfig: [] }
     const label = name.replace(/-/g, '_')
     return {
@@ -80,19 +69,72 @@ export function emitUpdate(
     }
 }
 
+/** A memory map copied into the bundle. */
+export interface FlashmapFile {
+    filename: string
+    content: string
+}
+
+/** The memory map (J4): board.update.flashmap names one of the controller's
+ *  maps or is a path in the bundle; unset, the controller's `default`. A
+ *  named map is copied into the bundle as flashmap/<controller>[_<map>].overlay. */
+function flashmapOf(
+    config: ConfigKeymap,
+    target: BoardTarget,
+    catalog: Catalog | undefined,
+    diag: DiagnosticBag,
+): { flashmap?: string; file?: FlashmapFile } {
+    const set = config.board?.update?.flashmap
+    const ctl = target.controller
+    const maps = ctl?.data.update?.flashmaps ?? {}
+    const name = set ?? (maps.default ? 'default' : undefined)
+    if (name === undefined) return {}
+    if (!ctl || !Object.hasOwn(maps, name)) {
+        // A path the author puts in the bundle (a custom board's own map).
+        if (set !== undefined && !set.includes('/') && !set.endsWith('.overlay'))
+            diag.error(
+                `board.update.flashmap "${set}" is not one of ${ctl ? `${ctl.data.id}'s maps (${Object.keys(maps).join(', ') || 'none'})` : 'a catalog controller\'s maps'}, nor a path`,
+                ['board', 'update', 'flashmap'],
+            )
+        return { flashmap: set }
+    }
+    const filename = `flashmap/${ctl.data.id}${name === 'default' ? '' : `_${name}`}.overlay`
+    let content: string | undefined
+    try {
+        content = catalog?.text(ctl.sourceId, `${ctl.dir}/${maps[name]}`)
+    } catch (e) {
+        diag.error(`memory map "${name}" of ${ctl.data.id}: ${(e as Error).message}`, ['board', 'update', 'flashmap'])
+        return {}
+    }
+    if (content === undefined) {
+        diag.error(
+            `memory map "${name}" of ${ctl.data.id} is not loaded from source "${ctl.sourceId}" ` +
+                `(preloadControllerFiles before compiling)`,
+            ['board', 'update', 'flashmap'],
+        )
+        return {}
+    }
+    return { flashmap: filename, file: { filename, content } }
+}
+
 /** build.json's sysbuild options and memory map from board.update (firmware
  *  Kconfig.sysbuild: SB_CONFIG_REMAPPR_MCUBOOT, SB_CONFIG_REMAPPR_MCUBOOT_DFU_*;
  *  tools/recipe passes `flashmap` as -DREMAPPR_FLASHMAP). Unset options keep
  *  the firmware's defaults. */
 export function updateRecipe(
     config: ConfigKeymap,
-    board: string | undefined,
+    target: BoardTarget,
     diag: DiagnosticBag,
-): { sysbuild: Record<string, string>; flashmap?: string } {
+    image: { name: string; hash?: string; catalog?: Catalog } = { name: 'main' },
+): { sysbuild: Record<string, string>; flashmap?: string; file?: FlashmapFile } {
     const u = config.board?.update
     const sysbuild: Record<string, string> = {}
-    const loader = bootloaderOf(config, board, new DiagnosticBag())
-    const mcuboot = u?.mcuboot ?? (loader && STAYS_FIRST.includes(loader) ? false : undefined)
+    const loader = bootloaderOf(config, target, new DiagnosticBag())
+    const map = flashmapOf(config, target, image.catalog, diag)
+    const ctl = target.controller?.data.update
+    // A catalog controller with no memory map has no MCUboot slots.
+    const noMap = target.controller && !map.flashmap ? false : undefined
+    const mcuboot = u?.mcuboot ?? ctl?.mcuboot ?? (loader && STAYS_FIRST.includes(loader) ? false : noMap)
     if (mcuboot !== undefined) sysbuild.REMAPPR_MCUBOOT = mcuboot ? 'y' : 'n'
     const dfu = u?.mcubootDfu
     if (dfu !== undefined && dfu !== 'none' && dfu !== 'usb') {
@@ -108,7 +150,7 @@ export function updateRecipe(
             sysbuild.REMAPPR_MCUBOOT_DFU_USB = 'y'
         }
     }
-    return u?.flashmap ? { sysbuild, flashmap: u.flashmap } : { sysbuild }
+    return { sysbuild, ...map }
 }
 
 // ---- hardware hash --------------------------------------------------------
@@ -129,7 +171,7 @@ export function hardwareView(config: ConfigKeymap): unknown {
     const k = c.keyboard
     // The board target once, as resolved (J1): moving it between fields is no
     // change. A custom board stays whole: its soc is part of the target.
-    const controller = c.board?.controller || boardOnly(c).board
+    const controller = c.board?.controller || resolveController(c).board
     const board = boardWithDefaults(c)
     // Defaults and empty containers are no change (canonicalizeDeviceJson): the
     // diode direction is always written out and the optional blocks drop empties; keys, displays and layerCount stay as they were.

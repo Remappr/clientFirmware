@@ -33,6 +33,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "boards:sync": "node scripts/sync-boards-snapshot.mjs",
     "prepare": "pnpm build",
     "prepublishOnly": "pnpm build"
   },

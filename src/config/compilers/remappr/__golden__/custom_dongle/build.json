@@ -9,7 +9,8 @@
       "shield": "custom_dongle",
       "snippets": [],
       "extraConf": [],
-      "sysbuild": {}
+      "sysbuild": {},
+      "flashmap": "flashmap/nrf52840dongle.overlay"
     }
   ]
 }

@@ -11,7 +11,8 @@
       "extraConf": [],
       "sysbuild": {
         "REMAPPR_MCUBOOT": "n"
-      }
+      },
+      "flashmap": "flashmap/promicro_nrf52840.overlay"
     }
   ]
 }

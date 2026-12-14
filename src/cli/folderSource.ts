@@ -1,4 +1,5 @@
 // pattern-check: skip — the Node `folder` BoardSource; the client's config/ stays fs-free.
+import { readFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, resolve, sep } from 'node:path'
 
@@ -22,6 +23,7 @@ export function createFolderBoardSource(dir: string, id = basename(resolve(dir))
         sourceClass: 'private',
         list: async () => JSON.parse(await read('index.json')),
         read,
+        readSync: (path) => readFileSync(file(path), 'utf8'),
         async write(path, text) {
             const full = file(path)
             await mkdir(dirname(full), { recursive: true })

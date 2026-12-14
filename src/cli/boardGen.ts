@@ -8,7 +8,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-import { formatPath, getCompiler, loadCatalog, parseKeymap, type SourceClass } from '../config/index'
+import {
+    builtinBoardSource,
+    type Catalog,
+    formatPath,
+    getCompiler,
+    loadCatalog,
+    parseKeymap,
+    type SourceClass,
+} from '../config/index'
 import { createFolderBoardSource } from './folderSource'
 
 const USAGE = 'usage: remappr-board-gen <device.json> --out <dir> [--source <dir>]... [--source-class official|private|local]'
@@ -56,18 +64,19 @@ export async function boardGen(argv: readonly string[], io: BoardGenIo = STD_IO)
         io.error(USAGE)
         return 2
     }
-    // Board sources in priority order (plan §4.7). shortcut: they are read and
-    // checked, but the compiler does not take the catalog until plan step 5.
+    // Board sources in priority order (plan §4.7), the built-in catalog last.
+    let catalog: Catalog | undefined
     if (sources.length) {
-        const { warnings, errors } = await loadCatalog(sources.map((d) => createFolderBoardSource(d)))
-        for (const w of warnings) io.error(`warning: ${w.message}`)
-        for (const e of errors) io.error(`error: source ${e.sourceId}: ${e.message}`)
-        if (errors.length) return 1
+        const loaded = await loadCatalog([...sources.map((d) => createFolderBoardSource(d)), builtinBoardSource()])
+        for (const w of loaded.warnings) io.error(`warning: ${w.message}`)
+        for (const e of loaded.errors) io.error(`error: source ${e.sourceId}: ${e.message}`)
+        if (loaded.errors.length) return 1
+        catalog = loaded.catalog
     }
 
     let res
     try {
-        res = getCompiler('remappr-board').compile(parseKeymap(readFileSync(input, 'utf8')), { sourceClass })
+        res = getCompiler('remappr-board').compile(parseKeymap(readFileSync(input, 'utf8')), { catalog, sourceClass })
     } catch (e) {
         io.error(`${input}: ${(e as Error).message}`)
         return 1

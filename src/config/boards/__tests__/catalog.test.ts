@@ -2,7 +2,15 @@
 import { describe, expect, it } from 'vitest'
 
 import { emitIdentity } from '../../compilers/remappr/boardUpdate'
-import { assertSafeRelativePath, createMemoryBoardSource, loadCatalog, readCatalogFile } from '../index'
+import {
+    assertSafeRelativePath,
+    createMemoryBoardSource,
+    getBuiltinCatalog,
+    loadCatalog,
+    preloadControllerFiles,
+    readCatalogFile,
+    socFacts,
+} from '../index'
 import type { SourceClass } from '../types'
 
 const CTRL = 'controllers/nordic/nrf52840dk/controller.json'
@@ -126,6 +134,38 @@ describe('loadCatalog', () => {
         })
         const { catalog } = await loadCatalog([src])
         await expect(readCatalogFile(catalog, 'controllers', 'nrf52840dk')).rejects.toThrow('absolute')
+    })
+})
+
+describe('synchronous reads (what board-gen uses)', () => {
+    it('reads a held source at once; an async-only one only after readCatalogFile', async () => {
+        const { catalog } = await loadCatalog([builtin])
+        expect(catalog.file('controllers', 'nrf52840dk')?.data.target).toBe('nrf52840dk/nrf52840')
+        const remote = { ...acme, id: 'remote', readSync: undefined }
+        const { catalog: c2 } = await loadCatalog([remote])
+        expect(c2.file('controllers', 'nrf52840dk')).toBeUndefined()
+        await readCatalogFile(c2, 'controllers', 'nrf52840dk')
+        expect(c2.file('controllers', 'nrf52840dk')?.filePath).toBe(CTRL)
+        expect(c2.text('remote', 'controllers/nordic/nrf52840dk/flashmap/acme.overlay')).toBeUndefined()
+    })
+
+    it('preloads a controller\'s memory maps for an async-only source', async () => {
+        const files = { 'controllers/nordic/nrf52840dk/flashmap/acme.overlay': '/* acme */' }
+        const src = createMemoryBoardSource({ id: 'remote', files: { ...files, 'index.json': index(), [CTRL]: controller({ update: { flashmaps: { default: 'flashmap/acme.overlay' } } }) } })
+        const { catalog } = await loadCatalog([{ ...src, readSync: undefined }])
+        await preloadControllerFiles(catalog, 'nrf52840dk')
+        expect(catalog.text('remote', 'controllers/nordic/nrf52840dk/flashmap/acme.overlay')).toBe('/* acme */')
+    })
+})
+
+describe('the built-in catalog', () => {
+    it('is the bundled boards repo, read at once', () => {
+        const cat = getBuiltinCatalog()
+        expect(cat.sources.map((s) => [s.id, s.sourceClass])).toEqual([['remappr', 'official']])
+        // index.json names a controller by its folder.
+        expect(cat.file('controllers', 'nucleo_u5a5zj_q')?.filePath).toBe('controllers/st/nucleo_u5a5zj_q/controller.json')
+        expect(socFacts(cat, 'stm32u575')?.family?.hasUsart).toBe(true)
+        expect(getBuiltinCatalog()).toBe(cat)
     })
 })
 

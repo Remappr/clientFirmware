@@ -6,7 +6,7 @@
 // feature gating comes from CAPABILITY_MATRIX (capabilities.ts).
 
 import type { ExportedFile } from '../types'
-import type { SourceClass } from './boards/types'
+import type { Catalog, SourceClass } from './boards/types'
 import { DiagnosticBag, type Diagnostic } from './diagnostics'
 import type { ConfigKeymap, Target } from './types'
 
@@ -19,6 +19,9 @@ export interface CompileOptions {
     /** Where the board came from (boards plan §4.7); the remappr-board build
      *  identity reports it. Default: `local`. */
     sourceClass?: SourceClass
+    /** The board catalog the remappr-board compiler reads controllers, SoCs
+     *  and memory maps from (boards plan §4.4). Default: the built-in one. */
+    catalog?: Catalog
 }
 
 export interface KeymapCompiler {

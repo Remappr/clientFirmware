@@ -11,7 +11,8 @@
         "remappr-radio-spi"
       ],
       "extraConf": [],
-      "sysbuild": {}
+      "sysbuild": {},
+      "flashmap": "flashmap/nucleo_u5a5zj_q.overlay"
     }
   ]
 }
