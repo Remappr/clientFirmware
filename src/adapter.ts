@@ -20,6 +20,8 @@ export interface HidDiscovery {
 export interface ListedIdentity {
     /** Stable per physical device across transports and replugs (hex). */
     uid: string
+    /** The config_version its active config reports, when it tells one. */
+    configVersion?: number
 }
 
 export interface Discovery {
