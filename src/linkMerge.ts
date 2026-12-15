@@ -34,3 +34,23 @@ export function mergeByUid<T>(
         return { primary: sorted[0], others: sorted.slice(1) }
     })
 }
+
+/** The link to fail over to when the device `uid` lost its active link
+ *  (usb-ids plan §12, Q18): its best-ranked other link still listed, or
+ *  undefined when it has none, so the caller closes the device as before.
+ *  `isDropped` names the link that went away (it may still be listed for a
+ *  moment, e.g. a bonded BLE device). Ties keep list order. */
+export function failoverLink<T>(
+    links: readonly T[],
+    uid: string,
+    uidOf: (link: T) => string | undefined,
+    rankOf: (link: T) => number,
+    isDropped: (link: T) => boolean,
+): T | undefined {
+    let best: T | undefined
+    for (const link of links) {
+        if (uidOf(link) !== uid || isDropped(link)) continue
+        if (best === undefined || rankOf(link) < rankOf(best)) best = link
+    }
+    return best
+}
