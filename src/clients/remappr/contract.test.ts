@@ -17,6 +17,7 @@ import {
 } from '../../config/compilers/remappr/decode'
 
 import { remapprAdapter } from './adapter'
+import { crc16Kermit } from './deviceIdentity'
 import { RemapprKeyboardService } from './service'
 import { supportsConfigEditing } from '../../configEditing'
 import { ccmOpen, ccmSeal } from './auth'
@@ -327,6 +328,11 @@ function makeFakeRemappr(
             abortController: new AbortController(),
             readable,
             writable,
+            // The identity Feature report a real device answers (no VID needed).
+            feature: {
+                send: async () => {},
+                receive: async () => identityBlock(),
+            },
         },
         pushInput: (inputId, pressed) =>
             enqueue(eventFrame(EVT_INPUT, inputEventBytes(pressed, inputId))),
@@ -337,6 +343,13 @@ function makeFakeRemappr(
 
 /** A transport that answers every request with an empty error → discovery's
  *  parseDeviceInfo throws → canHandle rejects (fast, no timeout). */
+/** A keyboard's identity block as firmware lib/identity encodes it. */
+function identityBlock(): Uint8Array {
+    const body = [0x52, 0x4d, 0x50, 0x52, 2, 0, 3, 0x01, 1, 1]
+    const crc = crc16Kermit(Uint8Array.from(body))
+    return Uint8Array.from([...body, crc & 0xff, crc >> 8])
+}
+
 function makeMismatch(): Transport {
     let controller!: ReadableStreamDefaultController<Uint8Array>
     const readable = new ReadableStream<Uint8Array>({

@@ -1,0 +1,106 @@
+// pattern-check: skip — pure codec for the firmware's identity Feature report (one parser + field table), no abstraction family.
+// The identity block a Remappr device answers on its control interface's
+// Feature report (no report id): how a host recognises the device by reading
+// alone, with no VID/PID (firmware lib/identity, wire_constants.h
+// REMAPPR_WIRE_ID_*).
+//
+//   magic "RMPR" | u8 proto major | u8 proto minor | u8 fields length |
+//   fields (u8 type | u8 len | value) | u16 CRC-16/Kermit, LE
+//
+// Unknown field types are skipped, so newer firmware never breaks this parser.
+
+export const IDENTITY_MAGIC = [0x52, 0x4d, 0x50, 0x52] as const // "RMPR"
+const HDR_LEN = 7
+const CRC_LEN = 2
+/** Bytes to request: the largest block current firmware sends fits. */
+export const IDENTITY_READ_LEN = 64
+
+export const IdentityFlag = {
+    AUTH_REQUIRED: 0,
+    CONFIG_LOCKED: 1,
+    BOOTLOADER: 2,
+    SAFE_MODE: 3,
+    FACTORY_CONFIG: 4,
+    LINK_BUSY: 5,
+    COORDINATOR: 6,
+    RELAYS: 7,
+    DEV_USB_IDS: 8,
+} as const
+
+export interface DeviceIdentity {
+    protoMajor: number
+    protoMinor: number
+    personality?: number
+    /** Bit n = 1 << IdentityFlag.*; bigint so the set can grow past 32 bits. */
+    flags?: bigint
+    hwCaps?: bigint
+    uid?: Uint8Array
+    clusterId?: bigint
+    fwVersion?: readonly [number, number, number, number]
+    board?: Uint8Array
+    configVersion?: number
+    /** Field types this parser does not know, kept by number. */
+    unknown: Map<number, Uint8Array>
+}
+
+const le = (v: Uint8Array): bigint =>
+    v.reduceRight((acc, b) => (acc << 8n) | BigInt(b), 0n)
+
+type Setter = (id: DeviceIdentity, v: Uint8Array) => void
+
+/** One row per field type (wire_constants.h REMAPPR_WIRE_ID_*). */
+const FIELDS: ReadonlyMap<number, Setter> = new Map<number, Setter>([
+    [0x01, (id, v) => (id.personality = v[0] ?? 0)],
+    [0x02, (id, v) => (id.flags = le(v))],
+    [0x03, (id, v) => (id.hwCaps = le(v))],
+    [0x04, (id, v) => (id.uid = v)],
+    [0x05, (id, v) => (id.clusterId = le(v))],
+    [
+        0x06,
+        (id, v) => (id.fwVersion = [v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, v[3] ?? 0]),
+    ],
+    [0x07, (id, v) => (id.board = v)],
+    [0x08, (id, v) => (id.configVersion = Number(le(v.subarray(0, 4))))],
+])
+
+/** CRC-16/CCITT (Kermit), = firmware remappr_crc16_ccitt. */
+export function crc16Kermit(data: Uint8Array): number {
+    let crc = 0
+    for (const b of data) {
+        crc ^= b
+        for (let i = 0; i < 8; i++) crc = crc & 1 ? (crc >>> 1) ^ 0x8408 : crc >>> 1
+    }
+    return crc
+}
+
+/** The identity in @p block, or null when it is not a valid Remappr identity
+ *  (wrong magic, truncated, bad CRC, a field overrunning its block). Trailing
+ *  zero padding after the CRC is ignored. Treat every field as untrusted. */
+export function parseIdentity(block: Uint8Array): DeviceIdentity | null {
+    if (block.length < HDR_LEN + CRC_LEN) return null
+    if (IDENTITY_MAGIC.some((m, i) => block[i] !== m)) return null
+    const end = HDR_LEN + block[6]
+    if (end + CRC_LEN > block.length) return null
+    const crc = block[end] | (block[end + 1] << 8)
+    if (crc16Kermit(block.subarray(0, end)) !== crc) return null
+
+    const id: DeviceIdentity = {
+        protoMajor: block[4],
+        protoMinor: block[5],
+        unknown: new Map(),
+    }
+    for (let o = HDR_LEN; o + 2 <= end; ) {
+        const type = block[o]
+        const len = block[o + 1]
+        if (o + 2 + len > end) return null
+        const value = block.slice(o + 2, o + 2 + len)
+        const set = FIELDS.get(type)
+        if (set) set(id, value)
+        else id.unknown.set(type, value)
+        o += 2 + len
+    }
+    return id
+}
+
+export const hasFlag = (id: DeviceIdentity, bit: number): boolean =>
+    ((id.flags ?? 0n) >> BigInt(bit)) & 1n ? true : false

@@ -26,6 +26,7 @@ import {
 } from './deviceServices'
 import { discoverCapabilities } from './capabilities'
 import { discover, type DiscoveryResult } from './discovery'
+import { IDENTITY_READ_LEN, parseIdentity } from './deviceIdentity'
 import { warmRemapprIdentity } from './identity'
 import { buildClusterApi } from './clusterView'
 import { buildNodesApi } from './nodeView'
@@ -57,8 +58,11 @@ import { RemapprKeyboardService } from './service'
 const PROBE_TIMEOUT_MS = 1000
 
 const REMAPPR_DISCOVERY: Discovery = {
+    // Any VID: the board maker owns it. The usage pair plus the identity read
+    // in identityGate prove the device before anything is written. The legacy
+    // page is shared by many vendors, so it stays on the dev VID only.
     hid: [
-        { vendorIds: [USB_VID], usagePage: USB_USAGE_PAGE, usage: USB_USAGE },
+        { usagePage: USB_USAGE_PAGE, usage: USB_USAGE },
         { vendorIds: [USB_VID], usagePage: USB_USAGE_PAGE_LEGACY, usage: USB_USAGE_LEGACY },
     ],
     ble: {
@@ -66,7 +70,7 @@ const REMAPPR_DISCOVERY: Discovery = {
         charUuid: BLE_CONTROL_CHAR_UUID,
     },
     // This app's primary firmware: it must win the single-filter Electron HID
-    // path (VID 0x1209 / usage page 0xFF52) regardless of chunk load order.
+    // path (usage page 0xFF52) regardless of chunk load order.
     priority: 100,
 }
 
@@ -181,6 +185,28 @@ function ownSite(rpc: RemapprRpc, probed: ProbedRemappr): DeviceSite {
 
 /** Open an RPC and negotiate the device. Returns null (releasing the stream
  *  locks) when the transport is not a Remappr node. */
+/** Over HID, prove the device is Remappr by READING its identity Feature
+ *  report before the first write (usb-ids plan §7.3): a foreign device on the
+ *  same usage pair is left untouched. A device without one (legacy beta image)
+ *  is only trusted on the dev VID. */
+async function identityGate(
+    transport: Transport,
+    hint?: ProbeHint,
+): Promise<string | null> {
+    if (hint?.transportKind !== 'hid') return null
+    if (transport.feature) {
+        try {
+            const block = await transport.feature.receive(0, IDENTITY_READ_LEN)
+            if (parseIdentity(block)) return null
+        } catch {
+            /* no Feature report: a legacy image, or not Remappr */
+        }
+    }
+    return readTransportIds(transport).vid === USB_VID
+        ? null
+        : 'no Remappr identity on this HID interface'
+}
+
 async function probeRemappr(transport: Transport): Promise<ProbedRemappr | null> {
     const rpc = createRemapprRpc(transport)
     try {
@@ -261,6 +287,8 @@ export const remapprAdapter: FirmwareAdapter = {
         const cached = probedSessions.get(transport)
         if (cached) return { ok: true, deviceInfo: cached.deviceInfo }
 
+        const refused = await identityGate(transport, hint)
+        if (refused) return { ok: false, reason: refused }
         const probed = await probeRemappr(transport)
         if (!probed) return { ok: false, reason: 'not a Remappr device' }
         probedSessions.set(transport, probed)
