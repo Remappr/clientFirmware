@@ -4,6 +4,7 @@
 // written only when the device JSON does not say otherwise:
 //   • the safe-boot alias, the watchdog, the USB speed  (emitControllerFacts)
 //   • the HID interfaces that fit the USB endpoints     (emitUsbInterfaces)
+//   • the USB ids the board maker owns                   (usbIdsConf)
 // and how `communication` lowers onto the board fields the emitters already
 // read (lowerCommunication): the node-bus port, the coprocessor's SPI link.
 import type { DiagnosticBag, DiagnosticPath } from '../../diagnostics'
@@ -31,6 +32,19 @@ export function emitControllerFacts(config: ConfigKeymap, book: PinBook, diag: D
     if (watchdog) nodes.push(`&${dtLabel(watchdog, diag, ['board', 'watchdog'])} {`, `\tstatus = "okay";`, `};`, ``)
     if (nodes[nodes.length - 1] === '') nodes.pop()
     return nodes.length ? { includes: [], nodes, kconfig: [] } : EMPTY
+}
+
+/** The shield's .conf lines setting the USB ids the board JSON names. An
+ *  assignment, not a Kconfig default: the image presets' own PID defaults are
+ *  read before a shield's Kconfig.defconfig and would win. Empty: the firmware
+ *  keeps its development ids (and warns at build time). */
+export function usbIdsConf(config: ConfigKeymap): string[] {
+    const usb = config.board?.usb
+    const lines = [
+        ...(usb?.vendorId ? [`CONFIG_REMAPPR_USBD_VID=${usb.vendorId.toLowerCase()}`] : []),
+        ...(usb?.productId ? [`CONFIG_REMAPPR_USBD_PID=${usb.productId.toLowerCase()}`] : []),
+    ]
+    return lines.length ? ['# USB ids the board maker owns (board.usb).', ...lines, ''] : []
 }
 
 interface HidInterface {

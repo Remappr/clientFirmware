@@ -1270,6 +1270,20 @@ export const BoardSchema = z
             .describe('Watchdog node label the image turns on; false for none. Default: the controller\'s.'),
         usb: z
             .strictObject({
+                vendorId: z
+                    .string()
+                    .regex(/^0x[0-9a-fA-F]{1,4}$/)
+                    .optional()
+                    .describe(
+                        'USB vendor id the board maker owns, hex e.g. "0x1234" (USB-IF, a chip ' +
+                            'vendor\'s PID program, or pid.codes for open hardware). Default: the ' +
+                            'firmware\'s development VID 0x1209, for development only.',
+                    ),
+                productId: z
+                    .string()
+                    .regex(/^0x[0-9a-fA-F]{1,4}$/)
+                    .optional()
+                    .describe('USB product id under that vendor id, hex e.g. "0x0001". Default: the firmware\'s development PID for the image.'),
                 maximumSpeed: z
                     .enum(['full', 'high'])
                     .optional()

@@ -38,7 +38,7 @@ import {
     matrixWiring,
     type SourcedPin,
 } from './boardMatrix'
-import { emitControllerFacts, emitUsbInterfaces, lowerCommunication } from './boardController'
+import { emitControllerFacts, emitUsbInterfaces, lowerCommunication, usbIdsConf } from './boardController'
 import { boardTarget, PinBook } from './boardPins'
 import { emitClusterPorts, emitNodeBus, emitRadioConfig, emitRadioLink } from './boardLink'
 import {
@@ -579,10 +579,13 @@ function emitShield(
     ].join('\n')
 
     const dir = `boards/shields/${slug}`
+    const conf = usbIdsConf(config)
     return [
         { filename: `${dir}/${slug}.overlay`, mime: 'text/plain', content: overlay.join('\n') },
         { filename: `${dir}/Kconfig.shield`, mime: 'text/plain', content: kconfigShield },
         { filename: `${dir}/Kconfig.defconfig`, mime: 'text/plain', content: kconfigDefconfig },
+        // Zephyr merges a shield's <name>.conf into the image's configuration.
+        ...(conf.length ? [{ filename: `${dir}/${slug}.conf`, mime: 'text/plain', content: conf.join('\n') }] : []),
     ]
 }
 

@@ -69,6 +69,27 @@ describe('controller facts', () => {
         expect(o).toContain('entry-retained-mem = <&my_retained>;')
     })
 
+    it('writes the board maker\'s USB ids into the shield .conf, none by default', () => {
+        const confOf = (c: ConfigKeymap) =>
+            compile(c).files.find((f) => f.filename.endsWith('.conf'))?.content
+        const c = clone(golden('remappr_bench14'))
+        expect(confOf(c)).toBeUndefined()
+        c.board = { ...c.board, usb: { vendorId: '0x1D50', productId: '0x61AB' } }
+        const conf = String(confOf(c))
+        expect(conf).toContain('CONFIG_REMAPPR_USBD_VID=0x1d50')
+        expect(conf).toContain('CONFIG_REMAPPR_USBD_PID=0x61ab')
+        expect(diags(c, 'error')).toEqual([])
+        c.board = { ...c.board, usb: { productId: '0x0042' } }
+        expect(String(confOf(c))).not.toContain('USBD_VID')
+    })
+
+    it('refuses a USB id that is not a 16-bit hex string', () => {
+        const c = clone(golden('remappr_bench14'))
+        const json = JSON.parse(JSON.stringify(c))
+        json.board = { ...json.board, usb: { vendorId: '1d50' } }
+        expect(() => parseKeymap(JSON.stringify(json))).toThrow()
+    })
+
     it('turns the pointer off on a U575 keyboard, which has 5 IN endpoints', () => {
         const c = clone(golden('remappr_bench14'))
         c.board = { ...c.board, controller: 'nucleo_u575zi_q' }

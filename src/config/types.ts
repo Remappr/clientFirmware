@@ -1109,6 +1109,10 @@ export interface ConfigBoard {
      *  controller's) and, when written, the HID interfaces the image keeps
      *  (the rest are turned off). */
     usb?: {
+        /** USB vendor / product id the board maker owns, hex ("0x1234").
+         *  Default: the firmware's development ids. */
+        vendorId?: string
+        productId?: string
         maximumSpeed?: 'full' | 'high'
         interfaces?: (string | { name: string; enabled?: boolean; in?: number; out?: number })[]
     }
