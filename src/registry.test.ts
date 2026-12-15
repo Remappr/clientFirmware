@@ -69,6 +69,26 @@ function vidSpecific(id: string, vid: number): FirmwareAdapter {
 }
 
 describe('pickAdapter — HID VID specificity', () => {
+    it('treats an adapter with several VID-scoped filters as specific', async () => {
+        const { registerAdapter, pickAdapter } = await freshRegistry()
+        const twoPairs: FirmwareAdapter = {
+            ...vidSpecific('two-pairs', 0x1209),
+            discovery: {
+                hid: [
+                    { vendorIds: [0x1209], usagePage: 0xff52, usage: 0x52 },
+                    { vendorIds: [0x1209], usagePage: 0xff00, usage: 0x01 },
+                ],
+            },
+        }
+        registerAdapter(destructiveGeneric('via-generic'))
+        registerAdapter(twoPairs)
+        const t = hidTransport(0x1209)
+        const winner = await pickAdapter(t, { transportKind: 'hid' })
+
+        expect(winner?.id).toBe('two-pairs')
+        expect(t.abortController.signal.aborted).toBe(false) // generic never probed
+    })
+
     it('picks the VID-owning adapter ahead of a destructive generic one, even when the generic is registered first', async () => {
         const { registerAdapter, pickAdapter } = await freshRegistry()
         registerAdapter(destructiveGeneric('via-generic'))

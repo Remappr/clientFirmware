@@ -542,8 +542,13 @@ export const FRAG_INTER_TIMEOUT_MS = 2000
 
 export const USB_VID = 0x1209
 export const USB_PID = 0x0001
-export const USB_USAGE_PAGE = 0xff00
-export const USB_USAGE = 0x01
+/** Control interface usage pair (wire_constants.h REMAPPR_WIRE_CTRL_USAGE_*). */
+export const USB_USAGE_PAGE = 0xff52
+export const USB_USAGE = 0x52
+/** Beta images before the usage pair moved; accepted until beta exit
+ *  (usb-ids plan Q5). */
+export const USB_USAGE_PAGE_LEGACY = 0xff00
+export const USB_USAGE_LEGACY = 0x01
 
 export const BLE_SERVICE_UUID = '52454d50-5200-4354-4c00-000000000001'
 export const BLE_CONTROL_CHAR_UUID = '52454d50-5200-4354-4c00-000000000002'
