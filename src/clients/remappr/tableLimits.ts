@@ -82,14 +82,15 @@ export function limitsOfTable(res: TableLimitsResult | undefined, table: number)
         .sort((a, b) => a.resource - b.resource)
 }
 
-/** Whether the device lists a table (it has a primary capacity). 'no' only on a
+/** Whether the device lists a table (some have only per-item constraints). 'no' only on a
  *  complete listing; an unknown listing proves nothing. */
 export function tableListed(
     res: TableLimitsResult | undefined,
     table: number,
 ): 'yes' | 'no' | 'unknown' {
     if (res?.status !== 'known') return 'unknown'
-    return res.records.some((r) => r.table === table && r.resource === LimitResource.PRIMARY)
+    if (res.skipped && !res.records.some((r) => r.table === table)) return 'unknown'
+    return res.records.some((r) => r.table === table)
         ? 'yes'
         : 'no'
 }

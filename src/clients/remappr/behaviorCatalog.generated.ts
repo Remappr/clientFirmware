@@ -826,8 +826,7 @@ export const CATALOG_DATA: CatalogData = {
             ],
             "token": true,
             "editor": "binding",
-            "latches": false,
-            "table": "autocorrect"
+            "latches": false
         },
         {
             "id": 33,
@@ -1932,8 +1931,11 @@ export const CATALOG_DATA: CatalogData = {
             "family": "core",
             "editor": "collection",
             "summary": "On-device autocorrect dictionary",
-            "resources": [],
-            "listed": false
+            "resources": [
+                2,
+                7
+            ],
+            "listed": true
         },
         {
             "key": "altRepeat",

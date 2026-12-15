@@ -116,16 +116,17 @@ describe('discoverCapabilities', () => {
 })
 
 describe('unlisted tables and operations', () => {
-    it('autocorrect has no limits record: its behavior decides, not the listing', async () => {
-        const mk = (entries: [number, number, number][]) =>
+    it('distinguishes a dictionary from its toggle and reports the typo limit', async () => {
+        const mk = (entries: [number, number, number][], records: [number, number, number][]) =>
             discoverCapabilities(
-                rpcOf({ [KeyboardVerb.GET_BEHAVIORS]: inv(entries), [KeyboardVerb.GET_TABLE_LIMITS]: lim([[6, 0, 8]]) }),
+                rpcOf({ [KeyboardVerb.GET_BEHAVIORS]: inv(entries), [KeyboardVerb.GET_TABLE_LIMITS]: lim(records) }),
                 { discovery: disc() },
             )
-        const on = await mk([[catalogByName('autocorrect')!.id, B, 0]])
+        const on = await mk([[KEY, B, 0]], [[24, 2, 24]])
         expect(tableSupport(on, 'autocorrect')).toMatchObject({ state: 'supported', capacity: null })
-        expect(tableSupport(await mk([[KEY, B, 0]]), 'autocorrect').state).toBe('unsupported')
-        expect(tableSupport(await mk([]), 'actions').state).toBe('unknown')
+        const toggle = await mk([[catalogByName('autocorrect')!.id, B, 0]], [[6, 0, 8]])
+        expect(tableSupport(toggle, 'autocorrect').state).toBe('unsupported')
+        expect(tableSupport(toggle, 'actions').state).toBe('unknown')
     })
     it('a peripheral alias needs its driver in the op listing', async () => {
         const periph = catalogByName('peripheral')!.id

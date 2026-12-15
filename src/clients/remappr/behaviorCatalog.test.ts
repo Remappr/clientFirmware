@@ -42,10 +42,10 @@ describe('behavior catalog', () => {
         }
         expect(resolveAlias(catalogByName('key')!).target.name).toBe('key')
     })
-    it('names every rule table once, with a primary limit, and links owners to them', () => {
+    it('names every rule table once, with its resources, and links owners to them', () => {
         expect(new Set(C.tables.map((t) => t.key)).size).toBe(C.tables.length)
         for (const t of catalogTables()) {
-            expect(t.resources.includes(0)).toBe(t.listed) // only a listed table has a primary limit
+            expect(t.resources.length > 0).toBe(t.listed)
             expect(t.resources.every((r) => Object.values(C.resources).includes(r))).toBe(true)
         }
         for (const b of C.behaviors) if (b.table) expect(tableByKey(b.table)).toBeDefined()

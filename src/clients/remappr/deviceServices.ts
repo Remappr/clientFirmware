@@ -75,7 +75,7 @@ export async function nodeEngineOf(site: DeviceSite): Promise<NodeKeymapOpts | u
     return {
         positions: bounds.numPositions,
         maxLayers: bounds.maxLayers,
-        ...(snap.limits.status === 'known' ? { tableLimits: snap.limits.records } : {}),
+        ...(snap.limits.status === 'known' && !snap.limits.skipped ? { tableLimits: snap.limits.records } : {}),
         ...(snap.behaviors.status === 'known'
             ? { builtBehaviorIds: new Set(snap.behaviors.entries.filter((b) => b.built).map((b) => b.id)) }
             : {}),

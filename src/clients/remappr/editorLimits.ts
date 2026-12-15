@@ -36,7 +36,7 @@ const familyOf: Partial<Record<BehaviorCollection, keyof BehaviorFamilies>> = {
 }
 
 /** An inventory can include used-but-absent IDs. Only built IDs belong in this set.
- * Autocorrect dictionaries have no pool record in the v1 listing. */
+ * The autocorrect dictionary is independent of the toggle behavior. */
 export function collectionAvailable(
     c: BehaviorCollection,
     built: ReadonlySet<number> | undefined,
@@ -46,7 +46,7 @@ export function collectionAvailable(
     const ids = owners[c]
     if (built && ids && !ids.some((id) => built.has(id))) return false
     const table = collectionTables[c]
-    if (records && table !== undefined && c !== 'autocorrect')
+    if (records && table !== undefined)
         return records.some((r) => r.table === table)
     if (c === 'altRepeat') return false
     if (built && ids) return true
