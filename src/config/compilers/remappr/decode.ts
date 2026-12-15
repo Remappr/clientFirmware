@@ -1777,6 +1777,7 @@ function readMacros(
                 steps: [],
                 private: true,
                 _redacted: true,
+                _redactedSteps: numSteps,
             })
             continue
         }

@@ -390,6 +390,9 @@ export interface CanonMacro {
      *  its steps came back blanked, so `steps` is empty and the macro cannot be
      *  saved until its steps are entered again. Never authored by hand. */
     _redacted?: boolean
+    /** Step count of a `_redacted` macro on the device: a guarded save writes
+     *  that many blank steps and the device copies the hidden ones back. */
+    _redactedSteps?: number
 }
 
 /** A custom `zmk,behavior-hold-tap`. `bindings` are the two inner behavior

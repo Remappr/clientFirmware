@@ -9,7 +9,7 @@ import { readPartEntries } from '../../config/compilers/remappr/sensor'
 import type { SensorInfo } from '../../devices/types'
 import type { SensorApi } from '../../service'
 
-import { Cmd } from './protocol'
+import { Cmd, Status } from './protocol'
 import type { RemapprRpc } from './rpc'
 import { plainMutations } from './plainRpc.fixture'
 import { RemapprKeyboardService } from './service'
@@ -56,6 +56,8 @@ function make() {
         close: async () => undefined,
         callPlain: async (cmd: number, arg?: Uint8Array) => {
             if (cmd === Cmd.WRITE_CONFIG_CHUNK && arg) chunks.push(arg)
+            // Pre-0.1.1 firmware: no guarded writes (GET_CONFIG_REVISION).
+            if (cmd === 0x49) return { status: Status.ERR_CMD, data: new Uint8Array() }
             return { status: 0, data: new Uint8Array() }
         },
     }) as unknown as RemapprRpc

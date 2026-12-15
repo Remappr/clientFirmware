@@ -221,7 +221,8 @@ function makeFakeRemappr(
             )
             return
         }
-        if (b0 === Cmd.GET_CAPABILITIES) {
+        // Pre-0.1.1 firmware: no capabilities, no guarded writes (0x49).
+        if (b0 === Cmd.GET_CAPABILITIES || b0 === 0x49) {
             enqueue(respFrame(b0, frame[1], Status.ERR_CMD, new Uint8Array()))
             return
         }

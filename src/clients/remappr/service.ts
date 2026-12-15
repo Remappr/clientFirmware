@@ -105,6 +105,24 @@ import { collectionAvailable, collectionTables, compilerLimits } from './editorL
 import type { UsageReport } from '../../config/compilers/remappr/usage'
 import { RemapprBehaviorEditing } from './behaviorEditing'
 import {
+    ConflictError,
+    planPreserve,
+    pushGuarded,
+    readConfigRevision,
+    readPrivateCalls,
+    type ConfigRevision,
+    type PreserveEntry,
+    type RevisionRef,
+} from './preserve'
+import {
+    baseRevision,
+    blobIndices,
+    expectedRevision,
+    hiddenCalls,
+    privateMaps,
+    type PrivateCalls,
+} from './privateSave'
+import {
     BEHAVIOR_FAMILIES,
     type BehaviorFamilies,
     type TableLimitRecord,
@@ -342,6 +360,14 @@ export class RemapprKeyboardService
     private readonly tableLimits?: readonly TableLimitRecord[]
     private readonly builtBehaviorIds?: ReadonlySet<number>
     private measured?: { revision: number; usage?: UsageReport }
+    /** Revision of the config the draft is based on (guarded save base);
+     *  null after a commit the device did not confirm: reconnect first. */
+    private revisionBase: RevisionRef | null
+    /** GET_PRIVATE_CALLS of the redacted macros of `config`; null = not read. */
+    private privateCalls: PrivateCalls = null
+    private privateCallsState: 'idle' | 'loading' | 'failed' = 'idle'
+    /** Whether the device takes guarded writes; unknown until a commit asks. */
+    private guarded?: boolean
     /** Bumps on every edit; deletion previews and undo bind to it. */
     private draftRevision = 0
     /** CRUD over every behavior collection (plan v3 §§4–5). */
@@ -389,8 +415,18 @@ export class RemapprKeyboardService
             supported: (c) => this.collectionSupported(c),
             limits: (c) => this.collectionLimits(c),
             compile: (doc) => this.compileDiagnostics(doc),
+            hiddenMacroCalls: (snap, key) => {
+                this.loadPrivateCalls()
+                return hiddenCalls(
+                    this.privateCalls,
+                    { macros: this.config.macros ?? [], keys: this.committedKeys.macros },
+                    { macros: snap.doc.macros ?? [], keys: snap.keys.macros },
+                    key,
+                )
+            },
         })
         this.deviceBlob = deps.deviceBlob
+        this.revisionBase = baseRevision(deps.deviceBlob)
         this.layouts = deps.layouts
         this.activeLayoutId = deps.activeLayoutId
         this.maxLayers = Math.max(
@@ -617,6 +653,7 @@ export class RemapprKeyboardService
                 const { usage } = buildRemapprBlob(this.currentSnapshot().doc, {
                     configVersion: this.configVersion + 1,
                     ...(this.deviceBlob ? { carryFrom: this.deviceBlob } : {}),
+                    preserveRedacted: this.guarded !== false,
                     tableLimits: compilerLimits(this.tableLimits),
                     limits: { featureBitmask: this.limits?.featureBitmask ?? 0 },
                 })
@@ -646,12 +683,46 @@ export class RemapprKeyboardService
             return buildRemapprBlob(doc, {
                 configVersion: this.configVersion + 1,
                 ...(this.deviceBlob ? { carryFrom: this.deviceBlob } : {}),
+                // shortcut: assumes a guarded device until a commit learns otherwise;
+                // a legacy device then refuses the redacted macro at commit.
+                preserveRedacted: this.guarded !== false,
                 tableLimits: compilerLimits(this.tableLimits),
                 limits: { featureBitmask: this.limits?.featureBitmask ?? 0 },
             }).diagnostics
         } catch (e) {
             return [{ level: 'error' as const, message: (e as Error).message, path: [] }]
         }
+    }
+
+    /** Read GET_PRIVATE_CALLS for every redacted macro of the committed
+     *  config once; listeners re-read when it lands. A failure keeps the
+     *  delete preview refusing until the next commit or reconnect. */
+    private loadPrivateCalls(): void {
+        if (this.readOnly || this.privateCallsState !== 'idle' || this.privateCalls) return
+        const macros = this.config.macros ?? []
+        const idx = blobIndices(macros)
+        const wanted = macros.flatMap((m, i) => (m._redacted && idx[i] != null ? [idx[i]!] : []))
+        if (wanted.length === 0) return
+        this.privateCallsState = 'loading'
+        const config = this.config
+        void (async () => {
+            const calls = new Map<number, number[]>()
+            for (const m of wanted) {
+                calls.set(m, await readPrivateCalls((c, a) => this.writeCall(c, a), m))
+            }
+            return calls
+        })().then(
+            (calls) => {
+                if (this.config !== config) return // committed meanwhile: stale indices
+                this.privateCalls = calls
+                this.privateCallsState = 'idle'
+                this.behaviorEditing.refresh()
+            },
+            () => {
+                if (this.config === config) this.privateCallsState = 'failed'
+                this.behaviorEditing.refresh()
+            },
+        )
     }
 
     /** Reject every edit on a read-only (behind-dongle node) view. */
@@ -1278,12 +1349,19 @@ export class RemapprKeyboardService
         // Fold pending macro / tap-dance / defaults edits into the config the
         // layers raise onto, so a committed blob carries them (and their names).
         const next = raiseNeutralToConfig(this.layers, this.withEdits(this.base))
+        const nextKeys = alignKeys(next, this.draft?.keys ?? this.committedKeys)
         const version = this.nextConfigVersion()
+        // Guarded firmware binds the write to the revision the draft is based on
+        // and carries hidden secrets on-device; null = legacy firmware.
+        const revision = await readConfigRevision((c, a) => this.rpc.callPlain(c, a))
+        this.guarded = revision !== null
+        if (revision) this.assertBase(revision)
         const { blob, diagnostics } = buildRemapprBlob(next, {
             configVersion: version,
             parts: await this.partsFor(next),
             tableLimits: compilerLimits(this.tableLimits),
             ...(this.deviceBlob ? { carryFrom: this.deviceBlob } : {}),
+            preserveRedacted: revision !== null,
             // Pre-limits firmware advertises nothing, so it runs no macro calls.
             limits: { featureBitmask: this.limits?.featureBitmask ?? 0 },
         })
@@ -1306,7 +1384,8 @@ export class RemapprKeyboardService
         }
 
         try {
-            await this.pushBlob(padded)
+            if (revision) await this.pushGuardedBlob(blob, padded, next, nextKeys)
+            else await this.pushBlob(padded)
         } catch (e) {
             // The device may hold another version now (main firmware keeps a
             // config it failed to activate), so every later commit would hit
@@ -1315,14 +1394,72 @@ export class RemapprKeyboardService
             throw e
         }
 
-        this.committedKeys = alignKeys(next, this.draft?.keys ?? this.committedKeys)
+        // Commit confirmation: the device must now report exactly this config.
+        const want = expectedRevision(blob)
+        const after = revision
+            ? await readConfigRevision((c, a) => this.rpc.callPlain(c, a)).catch(() => null)
+            : null
+        const confirmed = !revision || (after?.version === version && after.viewCrc === want.viewCrc)
+
+        this.committedKeys = nextKeys
         this.draft = null
         this.config = next
         this.configVersion = version
         this.deviceBlob = blob
+        this.revisionBase = confirmed ? want : null
+        this.privateCalls = null
+        this.privateCallsState = 'idle'
         this.clearEdits()
         this.behaviorEditing.reset()
         this.markPending(false)
+        if (!confirmed) {
+            throw new ProtocolError(
+                'The device accepted the config but did not confirm it as the active one. ' +
+                    'Reconnect to reload it before saving again.',
+            )
+        }
+    }
+
+    /** Refuse a save over a config other than the one the draft was read from. */
+    private assertBase(revision: ConfigRevision): void {
+        const base = this.revisionBase
+        if (!base) {
+            throw new ProtocolError(
+                'The config was not saved: the last save was not confirmed. Reconnect to reload the device config.',
+            )
+        }
+        const active = revision.hasActive ? revision : { version: 0, viewCrc: 0 }
+        if (active.version !== base.version || active.viewCrc !== base.viewCrc) {
+            throw new ConflictError(
+                'The config was not saved: the device config changed since it was loaded. ' +
+                    'Your changes are kept; reconnect to reload the device config.',
+            )
+        }
+    }
+
+    /** Guarded BEGIN + the secrets the device keeps + the old -> new macro map
+     *  for calls inside them, then the chunks (preserve.ts). Throws before
+     *  sending anything when a hidden secret would be lost. */
+    private async pushGuardedBlob(
+        blob: Uint8Array,
+        padded: Uint8Array,
+        next: ConfigKeymap,
+        nextKeys: EntityKeys,
+    ): Promise<void> {
+        const { sources, macroMap } = privateMaps(
+            { macros: this.config.macros ?? [], keys: this.committedKeys.macros },
+            { macros: next.macros ?? [], keys: nextKeys.macros },
+        )
+        const entries: PreserveEntry[] = this.deviceBlob ? planPreserve(blob, this.deviceBlob, sources) : []
+        if (!this.deviceBlob && sources.size > 0) {
+            throw new ProtocolError('The config was not saved: the device config was not read')
+        }
+        await pushGuarded((c, a) => this.writeCall(c, a), padded, {
+            base: this.revisionBase!,
+            entries,
+            ...(entries.some((e) => e.kind === 'privateMacro') ? { macroMap } : {}),
+            chunk: this.sealedChunk,
+        })
     }
 
     /** The device's described parts when `config` sets matrix timing (its

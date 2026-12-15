@@ -602,6 +602,7 @@ function buildMacros(
     macros: CanonMacro[] | undefined,
     diag: DiagnosticBag,
     limits: RemapprCompileLimits,
+    preserveRedacted = false,
 ): MacroCtx {
     const ctx: MacroCtx = {
         records: [],
@@ -617,6 +618,15 @@ function buildMacros(
     all.forEach((m, mi) => {
         if (isTemplate(m)) {
             ctx.templates.set(m.id, { m, mi })
+            return
+        }
+        // A guarded save writes a redacted macro as blank steps of its device
+        // length; the device copies the hidden steps back (preserve.ts).
+        if (preserveRedacted && m._redacted && m.steps.length === 0 && m._redactedSteps) {
+            ctx.records.push({
+                steps: Array.from({ length: m._redactedSteps }, () => ({ op: 0, arg: 0 })),
+                private: true,
+            })
             return
         }
         // A private macro read off a device came back with its steps blanked;
@@ -1773,6 +1783,9 @@ export interface RemapprBlobOpts {
     /** The device's GET_TABLE_LIMITS listing. A record here wins over the
      *  matching `limits` field and the firmware default. */
     tableLimits?: TableLimits
+    /** Write each `_redacted` private macro as blank steps of its device length
+     *  (a guarded save binds them to the device's copy) instead of refusing it. */
+    preserveRedacted?: boolean
 }
 
 /** The matrix timing that goes to the MATRIX parts, warned about where a part
@@ -1826,7 +1839,7 @@ function encodeBlob(
         )
 
     // Macros first: BH_MACRO cells reference them by index.
-    const macroCtx = buildMacros(config.macros, diag, limits)
+    const macroCtx = buildMacros(config.macros, diag, limits, opts.preserveRedacted)
     const layerIndex = new Map(config.layers.map((l, i) => [l.name, i]))
 
     // Composite (mod-morph / tap-dance) lowering context: definition lookups +

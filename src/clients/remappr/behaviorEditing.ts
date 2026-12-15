@@ -47,6 +47,10 @@ export interface BehaviorEditingHost {
     limits(c: BehaviorCollection): readonly (Omit<BehaviorLimit, 'used'> & { used?: number | null })[] | undefined
     /** Compile `doc` exactly as commit() would; diagnostics only. */
     compile(doc: BehaviorDoc): readonly Diagnostic[]
+    /** Calls to macro `key` hidden inside redacted private macros (device
+     *  GET_PRIVATE_CALLS). `unknown` = not (yet) read: deletion stays refused.
+     *  Absent = no device support: any redacted macro conceals. */
+    hiddenMacroCalls?(snap: Snapshot, key: string): { usages: UsageLocation[]; unknown: boolean }
 }
 
 const LABEL: Record<BehaviorCollection, string> = {
@@ -130,9 +134,7 @@ export class RemapprBehaviorEditing implements BehaviorEditingApi {
             ref: { collection: c, id: snap.keys[c][i]! },
             label: entityLabel(c, v),
             value: structuredClone(v),
-            usageCount: isDefinition(c)
-                ? findUsages(snap, c, (v as { id: string }).id).length
-                : 0,
+            usageCount: isDefinition(c) ? this.usagesIn(snap, c, i).length : 0,
             editable: !this.host.readOnly && !redacted,
             ...(redacted
                 ? {
@@ -208,9 +210,22 @@ export class RemapprBehaviorEditing implements BehaviorEditingApi {
     usages(ref: EntityRef): UsageLocation[] {
         const snap = this.host.current()
         const i = indexOf(snap, ref)
-        if (i < 0 || !isDefinition(ref.collection)) return []
-        const id = (listOf(snap.doc, ref.collection)[i] as { id: string }).id
-        return findUsages(snap, ref.collection, id)
+        return i < 0 ? [] : this.usagesIn(snap, ref.collection, i)
+    }
+
+    /** Visible uses plus, for a macro, the calls hidden in private macros. */
+    private usagesIn(snap: Snapshot, c: BehaviorCollection, i: number): UsageLocation[] {
+        if (!isDefinition(c)) return []
+        const own = findUsages(snap, c, (listOf(snap.doc, c)[i] as { id: string }).id)
+        if (c !== 'macros' || !this.host.hiddenMacroCalls) return own
+        return [...own, ...this.host.hiddenMacroCalls(snap, snap.keys.macros[i]!).usages]
+    }
+
+    /** Whether a redacted private macro might call macro #i unseen. */
+    private concealedCall(snap: Snapshot, i: number): boolean {
+        const macros = snap.doc.macros ?? []
+        if (!this.host.hiddenMacroCalls) return macros.some((m, j) => j !== i && m._redacted)
+        return this.host.hiddenMacroCalls(snap, snap.keys.macros[i]!).unknown
     }
 
     previewDelete(ref: EntityRef): DeletionPreview {
@@ -219,18 +234,18 @@ export class RemapprBehaviorEditing implements BehaviorEditingApi {
         if (i < 0) throw new Error(`No ${LABEL[ref.collection]} ${ref.id}`)
         const v = listOf(snap.doc, ref.collection)[i]!
         const diagnostics: BehaviorDiagnostic[] = []
-        // A redacted private macro's hidden steps may call the target; a
-        // client-side scan cannot see them (plan §5, private data).
-        const concealed =
-            ref.collection === 'macros' &&
-            (snap.doc.macros ?? []).some((m, j) => j !== i && m._redacted)
+        // A redacted private macro's hidden steps may call the target; only
+        // the device can say (GET_PRIVATE_CALLS, plan §5 private data).
+        const concealed = ref.collection === 'macros' && this.concealedCall(snap, i)
         if (concealed) {
             diagnostics.push({
                 level: 'error',
                 entity: ref,
-                message:
-                    'A private macro on the device may call this macro, and its steps are hidden. ' +
-                    'Load the complete config from a trusted file before deleting it.',
+                message: this.host.hiddenMacroCalls
+                    ? 'A private macro on the device may call this macro, and its calls have not been read ' +
+                      'from the device yet. Wait a moment, or reconnect if this persists.'
+                    : 'A private macro on the device may call this macro, and its steps are hidden. ' +
+                      'Load the complete config from a trusted file before deleting it.',
             })
         }
         try {
@@ -324,6 +339,13 @@ export class RemapprBehaviorEditing implements BehaviorEditingApi {
     onChange(cb: (c: BehaviorEditingChange) => void): () => void {
         this.listeners.add(cb)
         return () => this.listeners.delete(cb)
+    }
+
+    /** Data behind the views changed (e.g. hidden private calls were read):
+     *  tell listeners to re-read without touching the undo stacks. */
+    refresh(): void {
+        const change = { revision: this.host.revision(), canUndo: this.canUndo(), canRedo: this.canRedo() }
+        for (const cb of this.listeners) cb(change)
     }
 
     /** The service committed or discarded: earlier steps no longer apply. */
