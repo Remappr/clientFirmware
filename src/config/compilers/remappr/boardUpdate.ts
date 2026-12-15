@@ -164,6 +164,11 @@ export function updateRecipe(
             ])
         } else {
             sysbuild.REMAPPR_MCUBOOT_DFU_USB = 'y'
+            // MCUboot enumerates with the board maker's ids too, and the app
+            // reports them in its route (firmware sysbuild.cmake).
+            const usb = config.board?.usb
+            if (usb?.vendorId) sysbuild.REMAPPR_MCUBOOT_DFU_USB_VID = usb.vendorId.toLowerCase()
+            if (usb?.dfuProductId) sysbuild.REMAPPR_MCUBOOT_DFU_USB_PID = usb.dfuProductId.toLowerCase()
         }
     }
     const hwId = config.board?.hwId
