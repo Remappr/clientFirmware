@@ -105,3 +105,12 @@ describe('identity gate (HID)', () => {
         }
     })
 })
+
+describe('remapprAdapter.identify', () => {
+    it('gives the UID as hex from a Feature report, null for anything else', () => {
+        const report = block([0x01, 1, 1, 0x04, 8, 0xde, 0xad, 0xbe, 0xef, 0, 1, 2, 3])
+        expect(remapprAdapter.identify?.(report)).toEqual({ uid: 'deadbeef00010203' })
+        expect(remapprAdapter.identify?.(block([0x01, 1, 1]))).toBeNull()
+        expect(remapprAdapter.identify?.(Uint8Array.of(1, 2, 3))).toBeNull()
+    })
+})

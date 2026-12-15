@@ -62,7 +62,11 @@ const REMAPPR_DISCOVERY: Discovery = {
     // in identityGate prove the device before anything is written. The legacy
     // page is shared by many vendors, so it stays on the dev VID only.
     hid: [
-        { usagePage: USB_USAGE_PAGE, usage: USB_USAGE },
+        {
+            usagePage: USB_USAGE_PAGE,
+            usage: USB_USAGE,
+            identityReport: { reportId: 0, length: IDENTITY_READ_LEN },
+        },
         { vendorIds: [USB_VID], usagePage: USB_USAGE_PAGE_LEGACY, usage: USB_USAGE_LEGACY },
     ],
     ble: {
@@ -279,6 +283,11 @@ export const remapprAdapter: FirmwareAdapter = {
     // Warm the persisted §19 host identity before the first handshake — a
     // regenerated identity is rejected by an already-bonded node (ERR_AUTH).
     prepare: warmRemapprIdentity,
+
+    identify(report: Uint8Array) {
+        const uid = parseIdentity(report)?.uid
+        return uid ? { uid: Array.from(uid, (b) => b.toString(16).padStart(2, '0')).join('') } : null
+    },
 
     async canHandle(transport: Transport, hint?: ProbeHint): Promise<Probe> {
         if (hint && hint.transportKind === 'serial') {

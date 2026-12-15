@@ -11,6 +11,15 @@ export interface HidDiscovery {
     vendorIds?: number[]
     usagePage?: number
     usage?: number
+    /** A Feature report the host reads (never writes) from a matching
+     *  interface while listing, handed to the adapter's identify(). */
+    identityReport?: { reportId: number; length: number }
+}
+
+/** Who a listed device is, from what identify() read before connecting. */
+export interface ListedIdentity {
+    /** Stable per physical device across transports and replugs (hex). */
+    uid: string
 }
 
 export interface Discovery {
@@ -76,6 +85,10 @@ export interface FirmwareAdapter {
      *  call a named firmware's init. */
     prepare?(): Promise<void>
 
+    /** The device behind a Feature report its HID filter's identityReport
+     *  named (read before any connect), or null when it is not this
+     *  firmware's. Optional: adapters without one list devices as before. */
+    identify?(report: Uint8Array): ListedIdentity | null
     canHandle(transport: Transport, hint?: ProbeHint): Promise<Probe>
 
     connect(transport: Transport, signal: AbortSignal): Promise<KeyboardService>
