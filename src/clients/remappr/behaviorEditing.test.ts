@@ -160,7 +160,7 @@ describe('behaviorEditing (plan v3 §5)', () => {
         expect(macros.capacity).toBe(1)
         expect(macros.limits?.map((l) => [l.resource, l.used, l.max])).toEqual([
             [0, 0, 1],
-            [1, null, 64],
+            [1, 0, 64],
         ])
         // A complete listing without table 5 proves combos are not built.
         expect(ed.collections().find((c) => c.collection === 'combos')!.operations).toEqual(['read', 'delete'])
@@ -170,6 +170,53 @@ describe('behaviorEditing (plan v3 §5)', () => {
         expect([over?.required, over?.available]).toEqual([2, 1])
         // Unknown limits: alt-repeat is never assumed (would drop TBL_ALT_REPEAT).
         expect(setup().ed.collections().find((c) => c.collection === 'altRepeat')!.supported).toBe(false)
+    })
+
+    it('keeps leader support separate from tap dance in a sequences image', () => {
+        const { ed } = setup(CONFIG, {
+            builtBehaviorIds: new Set([21]),
+            tableLimits: [{ table: 15, resource: 0, unit: 0, kind: 0, max: 4 }],
+        })
+        const supports = (name: string) => ed.collections().find((c) => c.collection === name)?.supported
+        expect(supports('leaderSequences')).toBe(true)
+        expect(supports('tapDances')).toBe(false)
+        expect(supports('modMorphs')).toBe(false)
+        expect(supports('holdTaps')).toBe(false)
+    })
+
+    it('uses the device step pool for both preview and save, and refreshes on undo', async () => {
+        const { svc, dev, ed } = setup(CONFIG, {
+            tableLimits: [
+                { table: 6, resource: 0, unit: 0, kind: 0, max: 10 },
+                { table: 6, resource: 1, unit: 0, kind: 0, max: 1 },
+            ],
+        })
+        const usage = () => ed.collections().find((c) => c.collection === 'macros')
+            ?.limits?.find((r) => r.resource === 1)?.used
+        expect(usage()).toBe(0)
+        ed.create('macros', { id: 'm', steps: [tap('A'), tap('B')] })
+        expect(usage()).toBe(2)
+        expect(ed.validate()).toContainEqual(expect.objectContaining({ required: 2, available: 1 }))
+        const before = dev.version
+        await expect(svc.commit()).rejects.toThrow(/macro steps/)
+        expect(dev.version).toBe(before)
+        expect(svc.hasPendingChanges()).toBe(true)
+        ed.undo()
+        expect(usage()).toBe(0)
+    })
+
+    it('reports the records and positions consumed by a multi-layer combo', () => {
+        const config = { ...CONFIG, layers: [...CONFIG.layers, { ...CONFIG.layers[0]!, name: 'fn' }] }
+        const { ed } = setup(config, {
+            tableLimits: [
+                { table: 5, resource: 0, unit: 0, kind: 0, max: 3 },
+                { table: 5, resource: 1, unit: 0, kind: 0, max: 8 },
+            ],
+        })
+        ed.create('combos', { name: 'combo', keys: [1, 2], layers: ['base', 'fn'], action: { type: 'none' } })
+        const combos = ed.collections().find((c) => c.collection === 'combos')!
+        expect(ed.list('combos')).toHaveLength(1)
+        expect(combos.limits?.map((r) => r.used)).toEqual([2, 4])
     })
 
     it('commits the draft and a fresh client keeps the bound macro', async () => {

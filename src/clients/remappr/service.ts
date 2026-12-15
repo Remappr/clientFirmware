@@ -101,11 +101,13 @@ import {
     initKeys,
     type Snapshot,
 } from './behaviorDocument'
+import { collectionAvailable, collectionTables, compilerLimits } from './editorLimits'
+import type { UsageReport } from '../../config/compilers/remappr/usage'
 import { RemapprBehaviorEditing } from './behaviorEditing'
 import {
     BEHAVIOR_FAMILIES,
     type BehaviorFamilies,
-    type BehaviorFamily,
+    type TableLimitRecord,
     BLOB_ALIGN,
     Cmd,
     CommonVerb,
@@ -133,40 +135,8 @@ export function behaviorFlagsFor(families: BehaviorFamilies | null): FirmwareBeh
     return { ...flags, leader: flags.sequences, autoShift: flags.tapHold }
 }
 
-/** One GET_TABLE_LIMITS record (plan v3 §3; protocol.ts parses them): blob
- *  table (0 = global), resource (0 primary … 7 format version), unit, kind. */
-export interface TableLimitRecord {
-    table: number
-    resource: number
-    unit: number
-    kind: number
-    max: number
-}
-
+export type { TableLimitRecord } from './protocol'
 const FORMAT_VERSION_RESOURCE = 7
-
-/** Blob table id of each editable collection (lib/config_blob). Tap-dances,
- *  hold-taps and mod-morphs live in the shared behavior / SUBS pools. */
-const COLLECTION_TABLE: Partial<Record<BehaviorCollection, number>> = {
-    combos: 5,
-    macros: 6,
-    conditionalLayers: 13,
-    keyOverrides: 14,
-    leaderSequences: 15,
-    autocorrect: 24,
-    altRepeat: 33,
-}
-
-/** Family bit that builds each collection's behavior (GET_LIMITS bits 14-20). */
-const COLLECTION_FAMILY: Partial<Record<BehaviorCollection, BehaviorFamily>> = {
-    macros: 'macros',
-    tapDances: 'sequences',
-    leaderSequences: 'sequences',
-    holdTaps: 'tapHold',
-    combos: 'combos',
-    conditionalLayers: 'conditionals',
-    keyOverrides: 'keyOverrides',
-}
 
 const RESOURCE_LABEL = ['entries', 'children', 'per entry', 'depth', 'recording slots', 'recording length', 'layer stack', 'format version']
 const UNIT: BehaviorLimit['unit'][] = ['count', 'bytes', 'depth']
@@ -191,6 +161,7 @@ export interface RemapprServiceDeps {
      *  complete listing; absent = limits unknown (older firmware). Only a
      *  complete listing proves a table absent. */
     tableLimits?: readonly TableLimitRecord[]
+    builtBehaviorIds?: ReadonlySet<number>
     /** Whole-device read-only (behind-dongle node view + the dongle itself): every
      *  edit throws and there is no keyTest. Does NOT decide transport ownership —
      *  see `sharesTransport`. */
@@ -369,6 +340,8 @@ export class RemapprKeyboardService
     private draft: Snapshot | null = null
     private committedKeys: EntityKeys
     private readonly tableLimits?: readonly TableLimitRecord[]
+    private readonly builtBehaviorIds?: ReadonlySet<number>
+    private measured?: { revision: number; usage?: UsageReport }
     /** Bumps on every edit; deletion previews and undo bind to it. */
     private draftRevision = 0
     /** CRUD over every behavior collection (plan v3 §§4–5). */
@@ -407,6 +380,7 @@ export class RemapprKeyboardService
         this.configVersion = deps.configVersion
         this.committedKeys = initKeys(this.config)
         this.tableLimits = deps.tableLimits
+        this.builtBehaviorIds = deps.builtBehaviorIds
         this.behaviorEditing = new RemapprBehaviorEditing({
             readOnly: this.readOnly,
             current: () => this.currentSnapshot(),
@@ -629,31 +603,42 @@ export class RemapprKeyboardService
     }
 
     private collectionSupported(c: BehaviorCollection): boolean | undefined {
-        const table = COLLECTION_TABLE[c]
-        if (this.tableLimits && table !== undefined) {
-            return this.tableLimits.some((r) => r.table === table)
-        }
-        // TBL_ALT_REPEAT is new in 0.1.1: unknown limits means an image that
-        // would drop the table, so it is never assumed.
-        if (c === 'altRepeat') return false
-        const family = COLLECTION_FAMILY[c]
-        return family ? (this.limits?.families?.[family] ?? undefined) : undefined
+        return collectionAvailable(c, this.builtBehaviorIds, this.tableLimits, this.limits?.families)
     }
 
-    private collectionLimits(
-        c: BehaviorCollection,
-    ): Omit<BehaviorLimit, 'used'>[] | undefined {
-        const table = COLLECTION_TABLE[c]
+    private collectionLimits(c: BehaviorCollection): BehaviorLimit[] | undefined {
+        const table = collectionTables[c]
         if (!this.tableLimits || table === undefined) return undefined
-        const recs = this.tableLimits
+        // Every tab reads the same compiled draft. A validation failure should
+        // still allow a user to open and repair it.
+        if (this.measured?.revision !== this.draftRevision) {
+            const revision = this.draftRevision
+            try {
+                const { usage } = buildRemapprBlob(this.currentSnapshot().doc, {
+                    configVersion: this.configVersion + 1,
+                    ...(this.deviceBlob ? { carryFrom: this.deviceBlob } : {}),
+                    tableLimits: compilerLimits(this.tableLimits),
+                    limits: { featureBitmask: this.limits?.featureBitmask ?? 0 },
+                })
+                this.measured = { revision, usage }
+            } catch {
+                this.measured = { revision }
+            }
+        }
+        const measures = this.measured.usage?.resources
+        return this.tableLimits
             .filter((r) => r.table === table && r.resource !== FORMAT_VERSION_RESOURCE)
             .sort((a, b) => a.resource - b.resource)
-        return recs.map((r) => ({
-            resource: r.resource,
-            label: RESOURCE_LABEL[r.resource] ?? `resource ${r.resource}`,
-            unit: UNIT[r.unit] ?? 'count',
-            max: r.max,
-        }))
+            .map((r) => {
+                const m = measures?.find((x) => x.table === table && x.resource === r.resource)
+                return {
+                    resource: r.resource,
+                    label: m?.label ?? RESOURCE_LABEL[r.resource] ?? `resource ${r.resource}`,
+                    unit: UNIT[r.unit] ?? 'count',
+                    max: r.max,
+                    used: m?.used ?? null,
+                }
+            })
     }
 
     private compileDiagnostics(doc: BehaviorDoc) {
@@ -661,6 +646,7 @@ export class RemapprKeyboardService
             return buildRemapprBlob(doc, {
                 configVersion: this.configVersion + 1,
                 ...(this.deviceBlob ? { carryFrom: this.deviceBlob } : {}),
+                tableLimits: compilerLimits(this.tableLimits),
                 limits: { featureBitmask: this.limits?.featureBitmask ?? 0 },
             }).diagnostics
         } catch (e) {
@@ -1296,6 +1282,7 @@ export class RemapprKeyboardService
         const { blob, diagnostics } = buildRemapprBlob(next, {
             configVersion: version,
             parts: await this.partsFor(next),
+            tableLimits: compilerLimits(this.tableLimits),
             ...(this.deviceBlob ? { carryFrom: this.deviceBlob } : {}),
             // Pre-limits firmware advertises nothing, so it runs no macro calls.
             limits: { featureBitmask: this.limits?.featureBitmask ?? 0 },

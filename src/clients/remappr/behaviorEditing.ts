@@ -44,7 +44,7 @@ export interface BehaviorEditingHost {
     /** Whether the installed image has the collection's table / behavior;
      *  undefined = unknown (older firmware) and treated as supported. */
     supported(c: BehaviorCollection): boolean | undefined
-    limits(c: BehaviorCollection): readonly Omit<BehaviorLimit, 'used'>[] | undefined
+    limits(c: BehaviorCollection): readonly (Omit<BehaviorLimit, 'used'> & { used?: number | null })[] | undefined
     /** Compile `doc` exactly as commit() would; diagnostics only. */
     compile(doc: BehaviorDoc): readonly Diagnostic[]
 }
@@ -96,7 +96,7 @@ export class RemapprBehaviorEditing implements BehaviorEditingApi {
             operations,
             capacity,
             ...(limits
-                ? { limits: limits.map((l) => ({ ...l, used: l.resource === 0 ? count : null })) }
+                ? { limits: limits.map((l) => ({ ...l, used: l.used ?? (l.resource === 0 ? count : null) })) }
                 : {}),
             ...(reason ? { reason } : {}),
         }
@@ -312,6 +312,9 @@ export class RemapprBehaviorEditing implements BehaviorEditingApi {
                 level: d.level,
                 message: d.message,
                 path: d.path,
+                ...(d.field !== undefined ? { field: d.field } : {}),
+                ...(d.required !== undefined ? { required: d.required } : {}),
+                ...(d.available !== undefined ? { available: d.available } : {}),
                 ...(entity ? { entity: { collection: c as BehaviorCollection, id: entity } } : {}),
             })
         }
