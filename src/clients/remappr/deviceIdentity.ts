@@ -9,6 +9,9 @@
 //
 // Unknown field types are skipped, so newer firmware never breaks this parser.
 
+import { CommonVerb, Namespace, Status } from './protocol'
+import { RELAY_READ_RETRIES, type RemapprRpc } from './rpc'
+
 export const IDENTITY_MAGIC = [0x52, 0x4d, 0x50, 0x52] as const // "RMPR"
 const HDR_LEN = 7
 const CRC_LEN = 2
@@ -104,3 +107,21 @@ export function parseIdentity(block: Uint8Array): DeviceIdentity | null {
 
 export const hasFlag = (id: DeviceIdentity, bit: number): boolean =>
     ((id.flags ?? 0n) >> BigInt(bit)) & 1n ? true : false
+
+/** The device's identity over the control protocol (GET_IDENTITY): for BLE,
+ *  relayed nodes and anywhere the USB Feature report is not at hand. Null when
+ *  the firmware predates the verb or answers no valid block. */
+export async function readIdentity(
+    rpc: Pick<RemapprRpc, 'callUniversalPlain'>,
+    targetNode = 0,
+): Promise<DeviceIdentity | null> {
+    try {
+        const r = await rpc.callUniversalPlain(Namespace.COMMON, CommonVerb.GET_IDENTITY, undefined, {
+            targetNode,
+            retries: RELAY_READ_RETRIES,
+        })
+        return r.status === Status.OK ? parseIdentity(r.data) : null
+    } catch {
+        return null
+    }
+}
