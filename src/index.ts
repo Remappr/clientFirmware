@@ -59,6 +59,8 @@ export type {
     MotionConfig,
     MouseMotionApi,
     NodesApi,
+    NodeButtonLayer,
+    NodeButtonMapApi,
     NodeView,
     NodeClusterRole,
     RgbApi,
