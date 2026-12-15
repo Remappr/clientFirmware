@@ -6,7 +6,9 @@ import {
     hasFlag,
     IdentityFlag,
     parseIdentity,
+    readIdentity,
 } from './deviceIdentity'
+import { CommonVerb, Namespace, Status } from './protocol'
 
 /** An identity block as firmware lib/identity encodes it. */
 function block(fields: number[], major = 2, minor = 0): Uint8Array {
@@ -103,5 +105,32 @@ describe('identity gate (HID)', () => {
             const probe = await remapprAdapter.canHandle(t, { transportKind: 'hid' })
             expect(probe.ok).toBe(false)
         }
+    })
+})
+
+describe('readIdentity (GET_IDENTITY)', () => {
+    it('asks COMMON GET_IDENTITY on the target and parses the reply', async () => {
+        const calls: unknown[][] = []
+        const rpc = {
+            callUniversalPlain: async (...a: unknown[]) => {
+                calls.push(a)
+                return { status: Status.OK, data: block([0x01, 1, 2]) }
+            },
+        }
+        const id = await readIdentity(rpc as never, 7)
+        expect(id?.personality).toBe(2)
+        expect(calls[0][0]).toBe(Namespace.COMMON)
+        expect(calls[0][1]).toBe(CommonVerb.GET_IDENTITY)
+        expect((calls[0][3] as { targetNode: number }).targetNode).toBe(7)
+    })
+
+    it('is null on older firmware or a bad block', async () => {
+        const answer = (status: number, data: Uint8Array) => ({
+            callUniversalPlain: async () => ({ status, data }),
+        })
+        expect(await readIdentity(answer(Status.ERR_CMD, new Uint8Array()) as never)).toBeNull()
+        expect(await readIdentity(answer(Status.OK, Uint8Array.of(1, 2, 3)) as never)).toBeNull()
+        const throws = { callUniversalPlain: async () => Promise.reject(new Error('timeout')) }
+        expect(await readIdentity(throws as never)).toBeNull()
     })
 })

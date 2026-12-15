@@ -231,6 +231,10 @@ export const CommonVerb = {
      *  Arg u16 LE offset. Reply {u16 total LE, records from offset} where a
      *  record is {u8 type, u8 len, len bytes} (fwInfo.ts). Open read. */
     FW_GET_INFO: 0x0a,
+    /** The identity block (deviceIdentity.ts), the same bytes the USB control
+     *  interface answers as its Feature report. Open read, any transport,
+     *  relayed too. */
+    GET_IDENTITY: 0x0c,
     QUERY_STAGE_OFFSET: 0x16,
     GET_CONFIG_METADATA: 0x17,
     /** Firmware update plan, phase 2: the remappr-slot transfer into MCUboot's
