@@ -52,7 +52,7 @@ const hexId = (shortId: number): string =>
  *  is never a node, and a config tool reads 0. Dongles before the joystick
  *  radio leg wrote the radio device type here, which agrees for keyboard (1)
  *  and mouse (2), the only nodes they could pair. */
-const KIND_BY_NODE_PERSONALITY: Readonly<Partial<Record<number, DeviceKind>>> = {
+export const KIND_BY_NODE_PERSONALITY: Readonly<Partial<Record<number, DeviceKind>>> = {
     [Personality.keyboard]: 'keyboard',
     [Personality.mouse]: 'mouse',
     [Personality.joystick]: 'joystick',

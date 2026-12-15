@@ -6,6 +6,7 @@
 import type {
     Discovery,
     FirmwareAdapter,
+    ListedNode,
     Probe,
     ProbeHint,
 } from '../../adapter'
@@ -26,7 +27,15 @@ import {
 } from './deviceServices'
 import { discoverCapabilities } from './capabilities'
 import { discover, type DiscoveryResult } from './discovery'
-import { IDENTITY_READ_LEN, parseIdentity, readIdentity, uidHex } from './deviceIdentity'
+import {
+    IDENTITY_READ_LEN,
+    NodeState,
+    parseIdentity,
+    readIdentity,
+    uidHex,
+    type IdentityNode,
+} from './deviceIdentity'
+import { KIND_BY_NODE_PERSONALITY } from './nodeView'
 import { warmRemapprIdentity } from './identity'
 import { buildClusterApi } from './clusterView'
 import { buildNodesApi } from './nodeView'
@@ -278,6 +287,17 @@ export async function establishSession(rpc: RemapprRpc): Promise<RemapprSession>
     return session
 }
 
+/** A dongle's node field as the neutral listed node. */
+function listedNode(n: IdentityNode): ListedNode {
+    const kind = KIND_BY_NODE_PERSONALITY[n.personality]
+    return {
+        uid: uidHex(n)!,
+        ...(kind ? { kind } : {}),
+        online: (n.state & (1 << NodeState.ONLINE)) !== 0,
+        secured: (n.state & (1 << NodeState.SECURED)) !== 0,
+    }
+}
+
 export const remapprAdapter: FirmwareAdapter = {
     id: 'remappr',
     displayName: 'Remappr',
@@ -292,7 +312,11 @@ export const remapprAdapter: FirmwareAdapter = {
         const id = parseIdentity(report)
         const uid = uidHex(id)
         if (!id || !uid) return null
-        return id.configVersion === undefined ? { uid } : { uid, configVersion: id.configVersion }
+        return {
+            uid,
+            ...(id.configVersion === undefined ? {} : { configVersion: id.configVersion }),
+            ...(id.nodes ? { nodes: id.nodes.map(listedNode) } : {}),
+        }
     },
 
     async canHandle(transport: Transport, hint?: ProbeHint): Promise<Probe> {

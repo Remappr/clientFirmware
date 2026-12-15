@@ -110,6 +110,7 @@ export type {
     FirmwareAdapter,
     HidDiscovery,
     ListedIdentity,
+    ListedNode,
     Probe,
     ProbeHint,
 } from './adapter'

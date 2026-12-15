@@ -15,8 +15,25 @@ import { RELAY_READ_RETRIES, type RemapprRpc } from './rpc'
 export const IDENTITY_MAGIC = [0x52, 0x4d, 0x50, 0x52] as const // "RMPR"
 const HDR_LEN = 7
 const CRC_LEN = 2
-/** Bytes to request: the largest block current firmware sends fits. */
-export const IDENTITY_READ_LEN = 64
+/** Bytes to request: the largest block fits (a dongle listing its nodes sends
+ *  up to 140 B); a device answers its own report size. */
+export const IDENTITY_READ_LEN = 256
+/** One node field: uid[8] | personality | state. */
+const NODE_LEN = 10
+
+/** State bits of a node field (wire_constants.h REMAPPR_WIRE_IDN_*). */
+export const NodeState = {
+    ONLINE: 0,
+    SECURED: 1,
+} as const
+
+/** A node a relaying device (a dongle) has bonded, from its identity. */
+export interface IdentityNode {
+    uid: Uint8Array
+    personality: number
+    /** Bit n = 1 << NodeState.* */
+    state: number
+}
 
 export const IdentityFlag = {
     AUTH_REQUIRED: 0,
@@ -42,6 +59,8 @@ export interface DeviceIdentity {
     fwVersion?: readonly [number, number, number, number]
     board?: Uint8Array
     configVersion?: number
+    /** The nodes a dongle relays to, in field order (field 0x09, repeated). */
+    nodes?: IdentityNode[]
     /** Field types this parser does not know, kept by number. */
     unknown: Map<number, Uint8Array>
 }
@@ -64,7 +83,14 @@ const FIELDS: ReadonlyMap<number, Setter> = new Map<number, Setter>([
     ],
     [0x07, (id, v) => (id.board = v)],
     [0x08, (id, v) => (id.configVersion = Number(le(v.subarray(0, 4))))],
+    [0x09, (id, v) => (id.nodes ??= []).push(...nodeOf(v))],
 ])
+
+/** A node field as a one-entry list, empty when it is too short. */
+function nodeOf(v: Uint8Array): IdentityNode[] {
+    if (v.length < NODE_LEN) return []
+    return [{ uid: v.slice(0, 8), personality: v[8], state: v[9] }]
+}
 
 /** CRC-16/CCITT (Kermit), = firmware remappr_crc16_ccitt. */
 export function crc16Kermit(data: Uint8Array): number {
@@ -105,11 +131,12 @@ export function parseIdentity(block: Uint8Array): DeviceIdentity | null {
     return id
 }
 
+const hex = (b: Uint8Array): string =>
+    Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
+
 /** The uid as the hex string hosts key a device by; undefined without one. */
-export const uidHex = (id: DeviceIdentity | null): string | undefined =>
-    id?.uid?.length
-        ? Array.from(id.uid, (b) => b.toString(16).padStart(2, '0')).join('')
-        : undefined
+export const uidHex = (id: Pick<DeviceIdentity, 'uid'> | null): string | undefined =>
+    id?.uid?.length ? hex(id.uid) : undefined
 
 export const hasFlag = (id: DeviceIdentity, bit: number): boolean =>
     ((id.flags ?? 0n) >> BigInt(bit)) & 1n ? true : false

@@ -119,6 +119,26 @@ describe('remapprAdapter.identify', () => {
     })
 })
 
+describe('dongle nodes (field 0x09)', () => {
+    it('lists each node, skips a short field, and identify() names them', () => {
+        const report = block([
+            0x01, 1, 4,
+            0x04, 8, 0xd0, 0, 0, 0, 0, 0, 0, 1,
+            0x09, 10, 1, 2, 3, 4, 5, 6, 7, 8, 1, 0b11,
+            0x09, 10, 9, 9, 9, 9, 9, 9, 9, 9, 2, 0,
+            0x09, 3, 1, 2, 3,
+        ])
+        expect(parseIdentity(report)?.nodes?.map((n) => n.personality)).toEqual([1, 2])
+        expect(remapprAdapter.identify?.(report)).toEqual({
+            uid: 'd000000000000001',
+            nodes: [
+                { uid: '0102030405060708', kind: 'keyboard', online: true, secured: true },
+                { uid: '0909090909090909', kind: 'mouse', online: false, secured: false },
+            ],
+        })
+    })
+})
+
 describe('readIdentity (GET_IDENTITY)', () => {
     it('asks COMMON GET_IDENTITY on the target and parses the reply', async () => {
         const calls: unknown[][] = []

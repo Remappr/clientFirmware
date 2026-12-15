@@ -1,6 +1,7 @@
 import type { Transport } from './transport'
 import type { KeyboardService } from './service'
 import type { DeviceInfo, TransportKind } from './types'
+import type { DeviceKind } from './devices/types'
 
 export interface BleDiscovery {
     serviceUuid: string
@@ -22,6 +23,21 @@ export interface ListedIdentity {
     uid: string
     /** The config_version its active config reports, when it tells one. */
     configVersion?: number
+    /** The devices this one relays to (a dongle's bonded nodes), when its
+     *  identity lists them: each a device of its own, opened through this one. */
+    nodes?: ListedNode[]
+}
+
+/** A device reached through another one (a node behind a dongle). */
+export interface ListedNode {
+    /** Its identity uid (hex), the same its own USB or BLE link reports. */
+    uid: string
+    /** What it is, when the firmware's personality names a kind. */
+    kind?: DeviceKind
+    /** Heard by the relaying device now. */
+    online: boolean
+    /** Online with its secure session up: it can be opened now. */
+    secured: boolean
 }
 
 export interface Discovery {
