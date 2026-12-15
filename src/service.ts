@@ -47,6 +47,7 @@ import type {
 } from './types'
 
 import type { SideloadApi } from './sideload'
+import type { BehaviorEditingApi } from './behaviorEditing'
 import type { ConfigKeymap } from './config'
 import type { ConfigDevice } from './config/device'
 import type { ConfigDisplay, ConfigScreenPage, ConfigScreenWidget } from './config/types'
@@ -1130,6 +1131,11 @@ export interface KeyboardService {
     sliders?: SliderApi
     dynamic?: DynamicEntriesApi
     macros?: MacroApi
+    /** CRUD over every behavior collection (macros, composites, rules,
+     *  dictionaries) on one canonical draft with stable references, deletion
+     *  preview and undo. Lands on commit(). Absent = fixed-slot editing only
+     *  through {@link macros} / {@link dynamic}. */
+    readonly behaviorEditing?: BehaviorEditingApi
     /** Live switch-matrix readout for the Key Test view. Present only when the
      *  firmware can report raw matrix state over the wire; absent firmwares fall
      *  back to OS-event press detection. */

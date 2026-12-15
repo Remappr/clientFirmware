@@ -93,9 +93,19 @@ import {
     tapDanceToEntry,
 } from './dynamicBridge'
 import type { RemapprRpc } from './rpc'
+import type { BehaviorCollection, BehaviorLimit } from '../../behaviorEditing'
+import {
+    alignKeys,
+    type BehaviorDoc,
+    type EntityKeys,
+    initKeys,
+    type Snapshot,
+} from './behaviorDocument'
+import { RemapprBehaviorEditing } from './behaviorEditing'
 import {
     BEHAVIOR_FAMILIES,
     type BehaviorFamilies,
+    type BehaviorFamily,
     BLOB_ALIGN,
     Cmd,
     CommonVerb,
@@ -123,6 +133,44 @@ export function behaviorFlagsFor(families: BehaviorFamilies | null): FirmwareBeh
     return { ...flags, leader: flags.sequences, autoShift: flags.tapHold }
 }
 
+/** One GET_TABLE_LIMITS record (plan v3 §3; protocol.ts parses them): blob
+ *  table (0 = global), resource (0 primary … 7 format version), unit, kind. */
+export interface TableLimitRecord {
+    table: number
+    resource: number
+    unit: number
+    kind: number
+    max: number
+}
+
+const FORMAT_VERSION_RESOURCE = 7
+
+/** Blob table id of each editable collection (lib/config_blob). Tap-dances,
+ *  hold-taps and mod-morphs live in the shared behavior / SUBS pools. */
+const COLLECTION_TABLE: Partial<Record<BehaviorCollection, number>> = {
+    combos: 5,
+    macros: 6,
+    conditionalLayers: 13,
+    keyOverrides: 14,
+    leaderSequences: 15,
+    autocorrect: 24,
+    altRepeat: 33,
+}
+
+/** Family bit that builds each collection's behavior (GET_LIMITS bits 14-20). */
+const COLLECTION_FAMILY: Partial<Record<BehaviorCollection, BehaviorFamily>> = {
+    macros: 'macros',
+    tapDances: 'sequences',
+    leaderSequences: 'sequences',
+    holdTaps: 'tapHold',
+    combos: 'combos',
+    conditionalLayers: 'conditionals',
+    keyOverrides: 'keyOverrides',
+}
+
+const RESOURCE_LABEL = ['entries', 'children', 'per entry', 'depth', 'recording slots', 'recording length', 'layer stack', 'format version']
+const UNIT: BehaviorLimit['unit'][] = ['count', 'bytes', 'depth']
+
 type NotificationHandler = (notification: AdapterNotification) => void
 type PendingChangesHandler = (pending: boolean) => void
 type ClosedHandler = (reason?: unknown) => void
@@ -139,6 +187,10 @@ export interface RemapprServiceDeps {
     /** Max layer slots the blob reader accepts (from GET_KEYMAP_BOUNDS / default). */
     maxLayers: number
     limits?: Limits
+    /** GET_TABLE_LIMITS records (KEYBOARD 0x47), when the device answered with a
+     *  complete listing; absent = limits unknown (older firmware). Only a
+     *  complete listing proves a table absent. */
+    tableLimits?: readonly TableLimitRecord[]
     /** Whole-device read-only (behind-dongle node view + the dongle itself): every
      *  edit throws and there is no keyTest. Does NOT decide transport ownership —
      *  see `sharesTransport`. */
@@ -311,6 +363,16 @@ export class RemapprKeyboardService
     // key-wise merge as editedDefaults, so an unedited node field (personality /
     // mouse) is preserved from device truth. Staged via concrete-service setNode().
     private editedNode: Partial<ConfigNode> = {}
+    // Structural draft (behaviorEditing): the canonical document once a CRUD
+    // step ran, with session-stable entity ids. Null = the committed config.
+    // The per-index edit maps above fold into it on each step.
+    private draft: Snapshot | null = null
+    private committedKeys: EntityKeys
+    private readonly tableLimits?: readonly TableLimitRecord[]
+    /** Bumps on every edit; deletion previews and undo bind to it. */
+    private draftRevision = 0
+    /** CRUD over every behavior collection (plan v3 §§4–5). */
+    public readonly behaviorEditing: RemapprBehaviorEditing
 
     private readonly notificationListeners = new Set<NotificationHandler>()
     private readonly pendingChangesListeners = new Set<PendingChangesHandler>()
@@ -343,6 +405,17 @@ export class RemapprKeyboardService
             active?.sliders,
         )
         this.configVersion = deps.configVersion
+        this.committedKeys = initKeys(this.config)
+        this.tableLimits = deps.tableLimits
+        this.behaviorEditing = new RemapprBehaviorEditing({
+            readOnly: this.readOnly,
+            current: () => this.currentSnapshot(),
+            replace: (next) => this.replaceDraft(next),
+            revision: () => this.draftRevision,
+            supported: (c) => this.collectionSupported(c),
+            limits: (c) => this.collectionLimits(c),
+            compile: (doc) => this.compileDiagnostics(doc),
+        })
         this.deviceBlob = deps.deviceBlob
         this.layouts = deps.layouts
         this.activeLayoutId = deps.activeLayoutId
@@ -351,7 +424,7 @@ export class RemapprKeyboardService
             deps.config.layers.length || 1,
         )
         this.keyCount = deps.config.layers[0]?.bindings.length ?? 0
-        this.sliderCount = this.config.keyboard.sliders?.length ?? 0
+        this.sliderCount = this.base.keyboard.sliders?.length ?? 0
         this.encoderCount = Math.max(
             0,
             ...deps.layouts.map((l) => l.encoders?.length ?? 0),
@@ -426,7 +499,7 @@ export class RemapprKeyboardService
         // with the round-trip; until then every set* rejects.
         // pattern-check: skip — facade method bodies delegating to dynamicBridge
         this.macros = {
-            getCount: () => this.config.macros?.length ?? 0,
+            getCount: () => this.base.macros?.length ?? 0,
             readonly: this.readOnly,
             // Call needs firmware feature bit 24; the compile refuses it too.
             actionKinds: [
@@ -444,12 +517,12 @@ export class RemapprKeyboardService
             excludedCallTargets: (idx) => this.macroCallTargets(idx).excluded,
             description: (idx) => this.macroAt(idx)?.description,
             editBlockedReason: (idx) => {
-                const m = this.config.macros?.[idx]
+                const m = this.base.macros?.[idx]
                 return m ? macroBlockedReason(m) : null
             },
             // §24 named macros surfaced as key-assignable tiles: the picker
             // lists these by their real DT names in the Macros tab.
-            listNames: () => (this.config.macros ?? []).map((m) => m.id),
+            listNames: () => (this.base.macros ?? []).map((m) => m.id),
             // The binding a picker click emits for macro #idx. The kind
             // constant is Remappr's own and stays here — the app just forwards
             // whatever ref it is handed.
@@ -464,7 +537,7 @@ export class RemapprKeyboardService
             },
             setMacro: async (idx, actions) => {
                 this.assertWritable()
-                const m = this.config.macros?.[idx]
+                const m = this.base.macros?.[idx]
                 if (!m) throw new ProtocolError(`No macro at index ${idx}`)
                 // Steps the editor can't show (param forwarding, tap-time
                 // overrides) would be lost on save — refuse, as for tap-dances.
@@ -479,8 +552,8 @@ export class RemapprKeyboardService
         }
         this.dynamic = {
             getCounts: () => ({
-                tapDance: this.config.tapDances?.length ?? 0,
-                combo: this.config.combos?.length ?? 0,
+                tapDance: this.base.tapDances?.length ?? 0,
+                combo: this.base.combos?.length ?? 0,
                 keyOverride: 0, // out of §24 scope; not surfaced as a tab yet
             }),
             getTapDance: async (idx) => {
@@ -490,7 +563,7 @@ export class RemapprKeyboardService
             },
             setTapDance: async (idx, entry) => {
                 this.assertWritable()
-                const td = this.config.tapDances?.[idx]
+                const td = this.base.tapDances?.[idx]
                 if (!td) throw new ProtocolError(`No tap-dance at index ${idx}`)
                 // Rich composites (nested / >2 taps) can't round-trip the 4-slot
                 // editor — refuse rather than silently drop the extra steps (§24).
@@ -504,7 +577,7 @@ export class RemapprKeyboardService
                 this.markPending(true)
             },
             getCombo: async (idx) => {
-                const c = this.config.combos?.[idx]
+                const c = this.base.combos?.[idx]
                 if (!c) throw new ProtocolError(`No combo at index ${idx}`)
                 return comboToEntry(c)
             },
@@ -526,9 +599,73 @@ export class RemapprKeyboardService
 
     /** Call targets for macro #idx over the macros with pending edits applied. */
     private macroCallTargets(idx: number): ReturnType<typeof callTargets> {
-        const all = this.config.macros?.map((m, i) => this.macroAt(i) ?? m) ?? []
+        const all = this.base.macros?.map((m, i) => this.macroAt(i) ?? m) ?? []
         const self = all[idx]
         return self ? callTargets(all, self.id) : { allowed: [], excluded: [] }
+    }
+
+    /** The base the pending edits overlay: the CRUD draft, else device truth. */
+    private get base(): BehaviorDoc {
+        return this.draft?.doc ?? this.config
+    }
+
+    /** The whole live document (layers + every pending edit) with its ids. */
+    private currentSnapshot(): Snapshot {
+        const doc: BehaviorDoc = raiseNeutralToConfig(this.layers, this.withEdits(this.base))
+        return { doc, keys: alignKeys(doc, this.draft?.keys ?? this.committedKeys) }
+    }
+
+    /** Make `next` the draft: fold the edit maps into it and re-lower the
+     *  layers, keeping each layer's id so the app's handles stay valid. */
+    private replaceDraft(next: Snapshot): void {
+        this.assertWritable()
+        this.draft = next
+        this.clearEdits()
+        const ids = this.layers.map((l) => l.id)
+        this.seedLayersFromConfig()
+        this.layers = this.layers.map((l, i) => ({ ...l, id: ids[i] ?? l.id }))
+        this.nextLayerId = Math.max(this.nextLayerId, ...ids.map((id) => id + 1))
+        this.markPending(true)
+    }
+
+    private collectionSupported(c: BehaviorCollection): boolean | undefined {
+        const table = COLLECTION_TABLE[c]
+        if (this.tableLimits && table !== undefined) {
+            return this.tableLimits.some((r) => r.table === table)
+        }
+        // TBL_ALT_REPEAT is new in 0.1.1: unknown limits means an image that
+        // would drop the table, so it is never assumed.
+        if (c === 'altRepeat') return false
+        const family = COLLECTION_FAMILY[c]
+        return family ? (this.limits?.families?.[family] ?? undefined) : undefined
+    }
+
+    private collectionLimits(
+        c: BehaviorCollection,
+    ): Omit<BehaviorLimit, 'used'>[] | undefined {
+        const table = COLLECTION_TABLE[c]
+        if (!this.tableLimits || table === undefined) return undefined
+        const recs = this.tableLimits
+            .filter((r) => r.table === table && r.resource !== FORMAT_VERSION_RESOURCE)
+            .sort((a, b) => a.resource - b.resource)
+        return recs.map((r) => ({
+            resource: r.resource,
+            label: RESOURCE_LABEL[r.resource] ?? `resource ${r.resource}`,
+            unit: UNIT[r.unit] ?? 'count',
+            max: r.max,
+        }))
+    }
+
+    private compileDiagnostics(doc: BehaviorDoc) {
+        try {
+            return buildRemapprBlob(doc, {
+                configVersion: this.configVersion + 1,
+                ...(this.deviceBlob ? { carryFrom: this.deviceBlob } : {}),
+                limits: { featureBitmask: this.limits?.featureBitmask ?? 0 },
+            }).diagnostics
+        } catch (e) {
+            return [{ level: 'error' as const, message: (e as Error).message, path: [] }]
+        }
     }
 
     /** Reject every edit on a read-only (behind-dongle node) view. */
@@ -540,11 +677,11 @@ export class RemapprKeyboardService
 
     /** The macro at `idx` with any pending edit applied (read path). */
     private macroAt(idx: number): CanonMacro | undefined {
-        return this.editedMacros.get(idx) ?? this.config.macros?.[idx]
+        return this.editedMacros.get(idx) ?? this.base.macros?.[idx]
     }
 
     private tapDanceAt(idx: number): CanonTapDance | undefined {
-        return this.editedTapDances.get(idx) ?? this.config.tapDances?.[idx]
+        return this.editedTapDances.get(idx) ?? this.base.tapDances?.[idx]
     }
 
     /** Resolve a composite binding's display name from its pool (§24) so a
@@ -556,7 +693,7 @@ export class RemapprKeyboardService
         if (kind === REMAPPR_KIND_MACRO) return this.macroAt(idx)?.id
         if (kind === REMAPPR_KIND_TAP_DANCE) return this.tapDanceAt(idx)?.id
         if (kind === REMAPPR_KIND_MOD_MORPH) {
-            return this.config.modMorphs?.[idx]?.id
+            return this.base.modMorphs?.[idx]?.id
         }
         return undefined
     }
@@ -635,7 +772,7 @@ export class RemapprKeyboardService
     }
 
     private seedLayersFromConfig(): void {
-        const { layers } = lowerConfigToNeutral(this.config)
+        const { layers } = lowerConfigToNeutral(this.base)
         this.nextLayerId = 0
         this.layers = layers.map((l) => ({
             id: this.nextLayerId++,
@@ -770,6 +907,7 @@ export class RemapprKeyboardService
     }
 
     private markPending(pending: boolean): void {
+        this.draftRevision++
         if (this.pendingChanges === pending) return
         this.pendingChanges = pending
         for (const cb of this.pendingChangesListeners) cb(pending)
@@ -972,7 +1110,7 @@ export class RemapprKeyboardService
     /** The active defaults with any pending edit applied — read path for a UI
      *  editor (device-truth defaults merged with unsaved staged changes). */
     getConfigDefaults(): ConfigDefaults {
-        return { ...this.config.defaults, ...this.editedDefaults }
+        return { ...this.base.defaults, ...this.editedDefaults }
     }
 
     /** Stage a defaults patch, overlaid on the committed defaults at the next
@@ -997,7 +1135,7 @@ export class RemapprKeyboardService
 
     /** The custom hold-tap defs, device-truth merged with any staged edit. */
     getHoldTaps(): CanonHoldTapDef[] {
-        return (this.config.holdTaps ?? []).map(
+        return (this.base.holdTaps ?? []).map(
             (h, i) => this.editedHoldTaps.get(i) ?? h,
         )
     }
@@ -1006,7 +1144,7 @@ export class RemapprKeyboardService
      *  applied at the next commit(). Throws if `idx` is out of range. */
     setHoldTap(idx: number, patch: Partial<CanonHoldTapDef>): void {
         this.assertWritable()
-        const cur = this.editedHoldTaps.get(idx) ?? this.config.holdTaps?.[idx]
+        const cur = this.editedHoldTaps.get(idx) ?? this.base.holdTaps?.[idx]
         if (!cur)
             throw new ProtocolError(`no hold-tap definition at index ${idx}`)
         this.editedHoldTaps.set(idx, { ...cur, ...patch })
@@ -1015,7 +1153,7 @@ export class RemapprKeyboardService
 
     /** The mod-morph defs, device-truth merged with any staged edit. */
     getModMorphs(): CanonModMorph[] {
-        return (this.config.modMorphs ?? []).map(
+        return (this.base.modMorphs ?? []).map(
             (m, i) => this.editedModMorphs.get(i) ?? m,
         )
     }
@@ -1025,7 +1163,7 @@ export class RemapprKeyboardService
     setModMorph(idx: number, patch: Partial<CanonModMorph>): void {
         this.assertWritable()
         const cur =
-            this.editedModMorphs.get(idx) ?? this.config.modMorphs?.[idx]
+            this.editedModMorphs.get(idx) ?? this.base.modMorphs?.[idx]
         if (!cur)
             throw new ProtocolError(`no mod-morph definition at index ${idx}`)
         this.editedModMorphs.set(idx, { ...cur, ...patch })
@@ -1042,7 +1180,7 @@ export class RemapprKeyboardService
      *  Returns a deep copy so a UI editor can mutate its working array freely. */
     getConditionalLayers(): CanonConditionalLayer[] {
         const src =
-            this.editedConditionalLayers ?? this.config.conditionalLayers ?? []
+            this.editedConditionalLayers ?? this.base.conditionalLayers ?? []
         return src.map((c) => ({
             ifLayers: [...c.ifLayers],
             thenLayer: c.thenLayer,
@@ -1071,7 +1209,7 @@ export class RemapprKeyboardService
     /** The autocorrect dictionary — device truth, or the staged list once edited.
      *  Returns a deep copy so a UI editor can mutate its working array freely. */
     getAutocorrect(): CanonAutocorrectEntry[] {
-        const src = this.editedAutocorrect ?? this.config.autocorrect
+        const src = this.editedAutocorrect ?? this.base.autocorrect
         return (src?.entries ?? []).map((e) => ({ ...e }))
     }
 
@@ -1097,7 +1235,7 @@ export class RemapprKeyboardService
      *  (cluster rows + link-profile overrides cloned) so a UI editor can mutate its
      *  working arrays freely. */
     getNode(): ConfigNode {
-        const merged: ConfigNode = { ...this.config.node, ...this.editedNode }
+        const merged: ConfigNode = { ...this.base.node, ...this.editedNode }
         return {
             ...merged,
             ...(merged.cluster
@@ -1153,7 +1291,7 @@ export class RemapprKeyboardService
         this.assertWritable()
         // Fold pending macro / tap-dance / defaults edits into the config the
         // layers raise onto, so a committed blob carries them (and their names).
-        const next = raiseNeutralToConfig(this.layers, this.withEdits(this.config))
+        const next = raiseNeutralToConfig(this.layers, this.withEdits(this.base))
         const version = this.nextConfigVersion()
         const { blob, diagnostics } = buildRemapprBlob(next, {
             configVersion: version,
@@ -1190,10 +1328,13 @@ export class RemapprKeyboardService
             throw e
         }
 
+        this.committedKeys = alignKeys(next, this.draft?.keys ?? this.committedKeys)
+        this.draft = null
         this.config = next
         this.configVersion = version
         this.deviceBlob = blob
         this.clearEdits()
+        this.behaviorEditing.reset()
         this.markPending(false)
     }
 
@@ -1292,12 +1433,16 @@ export class RemapprKeyboardService
             await this.writeCall(Cmd.ROLLBACK_CONFIG).catch(() => undefined)
         }
         this.clearEdits()
+        this.draft = null
         this.seedLayersFromConfig()
         this.markPending(false)
+        this.behaviorEditing.reset()
     }
 
     async resetSettings(): Promise<void> {
         this.clearEdits()
+        this.draft = null
+        this.behaviorEditing.reset()
         this.seedLayersFromConfig()
         this.activeLayoutId = this.layouts[0]?.id ?? 0
         this.markPending(false)
@@ -1326,7 +1471,7 @@ export class RemapprKeyboardService
     async exportConfig(): Promise<ExportedFile[]> {
         const live = raiseNeutralToConfig(
             this.layers,
-            this.withEdits(this.config),
+            this.withEdits(this.base),
         )
         return [
             {

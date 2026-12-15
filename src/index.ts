@@ -73,6 +73,26 @@ export type {
     WirelessTransport,
 } from './service'
 
+// Behavior CRUD over one canonical draft (optional KeyboardService.behaviorEditing).
+export type {
+    AltRepeatPair,
+    BehaviorCollection,
+    BehaviorCollectionInfo,
+    BehaviorCollectionValues,
+    BehaviorDiagnostic,
+    BehaviorEditingApi,
+    BehaviorEditingChange,
+    BehaviorEntity,
+    BehaviorLimit,
+    BehaviorOperation,
+    DefinitionCollection,
+    DeletionPreview,
+    EntityId,
+    EntityRef,
+    UsageLocation,
+    UsageSite,
+} from './behaviorEditing'
+
 // Firmware-neutral config-blob editing facade. An adapter opts in by
 // implementing ConfigEditingApi; the app probes with supportsConfigEditing()
 // and gates its config editors on that — never on a firmware name.
