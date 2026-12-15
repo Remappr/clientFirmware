@@ -105,6 +105,12 @@ export function parseIdentity(block: Uint8Array): DeviceIdentity | null {
     return id
 }
 
+/** The uid as the hex string hosts key a device by; undefined without one. */
+export const uidHex = (id: DeviceIdentity | null): string | undefined =>
+    id?.uid?.length
+        ? Array.from(id.uid, (b) => b.toString(16).padStart(2, '0')).join('')
+        : undefined
+
 export const hasFlag = (id: DeviceIdentity, bit: number): boolean =>
     ((id.flags ?? 0n) >> BigInt(bit)) & 1n ? true : false
 

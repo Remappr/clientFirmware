@@ -501,6 +501,10 @@ export interface NodeView {
      *  per-node state across re-pairs; absent when the device does not know it
      *  (a bond older than the identity). `id` can change on a re-pair. */
     deviceId?: string
+    /** The node's identity uid (hex), the same value its own USB or BLE link
+     *  reports, so one physical device lists once (usb-ids plan Q21). Absent
+     *  until read, and for firmware without the identity verb. */
+    uid?: string
     /** Node is bonded to the dongle (vs. a transient sighting). */
     bonded: boolean
     /** Last-seen signal strength in dBm (0 when unknown). */

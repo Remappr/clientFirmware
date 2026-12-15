@@ -26,7 +26,7 @@ import {
 } from './deviceServices'
 import { discoverCapabilities } from './capabilities'
 import { discover, type DiscoveryResult } from './discovery'
-import { IDENTITY_READ_LEN, parseIdentity } from './deviceIdentity'
+import { IDENTITY_READ_LEN, parseIdentity, readIdentity, uidHex } from './deviceIdentity'
 import { warmRemapprIdentity } from './identity'
 import { buildClusterApi } from './clusterView'
 import { buildNodesApi } from './nodeView'
@@ -215,9 +215,12 @@ async function probeRemappr(transport: Transport): Promise<ProbedRemappr | null>
     const rpc = createRemapprRpc(transport)
     try {
         let discovery: DiscoveryResult
+        let universal = true
         try {
             discovery = await discover(rpc)
+            universal = discovery.protoMax >= 2
         } catch {
+            universal = false
             // Not a self-identifying device. It may still be a dongle running
             // older firmware that serves only the DONGLE namespace — last resort,
             // probe LIST_NODES (throws here when it is not a dongle either).
@@ -241,14 +244,15 @@ async function probeRemappr(transport: Transport): Promise<ProbedRemappr | null>
                 /* capabilities are optional on older firmware */
             }
         }
+        // Who the device is, on every transport (BLE has no read before
+        // connecting). Universal firmware without the verb answers ERR_CMD at
+        // once; a legacy or DONGLE-only image is not asked (it may drop it).
+        const uid = universal ? uidHex(await readIdentity(rpc)) : undefined
+        const deviceInfo = toClientDeviceInfo(discovery.deviceInfo, transport, kind)
         return {
             rpc,
             discovery,
-            deviceInfo: toClientDeviceInfo(
-                discovery.deviceInfo,
-                transport,
-                kind,
-            ),
+            deviceInfo: uid ? { ...deviceInfo, uid } : deviceInfo,
             capBits,
             kind,
         }
@@ -286,8 +290,8 @@ export const remapprAdapter: FirmwareAdapter = {
 
     identify(report: Uint8Array) {
         const id = parseIdentity(report)
-        if (!id?.uid) return null
-        const uid = Array.from(id.uid, (b) => b.toString(16).padStart(2, '0')).join('')
+        const uid = uidHex(id)
+        if (!id || !uid) return null
         return id.configVersion === undefined ? { uid } : { uid, configVersion: id.configVersion }
     },
 

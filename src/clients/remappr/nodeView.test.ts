@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { parseKeymap } from '../../config'
 import { buildRemapprBlob } from '../../config/compilers/remappr'
 
+import { crc16Kermit } from './deviceIdentity'
 import { buildNodesApi } from './nodeView'
 import {
     Cmd,
@@ -89,6 +90,13 @@ const ROSTER = new Uint8Array([
     ...nodeRecordBytes(0x0009, 5, 0x01, 1, -72, [9, 9, 9, 9, 9, 9]),
 ])
 
+/** An identity block carrying only the uid field (firmware lib/identity). */
+function identityBlock(uid: number[]): Uint8Array {
+    const body = [0x52, 0x4d, 0x50, 0x52, 2, 0, uid.length + 2, 0x04, uid.length, ...uid]
+    const crc = crc16Kermit(Uint8Array.from(body))
+    return Uint8Array.from([...body, crc & 0xff, crc >> 8])
+}
+
 /* ── a fake RPC that answers the relayed reads ──────────────────────────── */
 
 interface FakeRpc {
@@ -116,6 +124,8 @@ function makeRpc(
         namespaces?: number[]
         /** The node reports a config store (GET_LIMITS). */
         configStore?: boolean
+        /** GET_IDENTITY uid per node short-id; others answer ERR_CMD. */
+        uids?: Record<number, number[]>
     } = {},
 ): FakeRpc {
     const state: FakeRpc = {
@@ -174,6 +184,10 @@ function makeRpc(
                 opts.configStore
             ) {
                 return ok(limitsBytes())
+            }
+            const uid = opts.uids?.[target]
+            if (namespace === Namespace.COMMON && verb === CommonVerb.GET_IDENTITY && uid) {
+                return ok(identityBlock(uid))
             }
             if (namespace === Namespace.COMMON && verb === Cmd.READ_CONFIG_CHUNK) {
                 const dv = new DataView(arg.buffer, arg.byteOffset, arg.byteLength)
@@ -321,6 +335,23 @@ describe('buildNodesApi.list', () => {
         ])
     })
 
+    it('reads each online node uid through the relay once', async () => {
+        const roster = new Uint8Array([
+            ...nodeRecordBytes(0x0002, 1, 0x03, 0, -50, [1]), // online, has the verb
+            ...nodeRecordBytes(0x0003, 1, 0x03, 0, -50, [2]), // online, older firmware
+            ...nodeRecordBytes(0x0004, 1, 0x02, 0, -50, [3]), // offline: not asked
+        ])
+        const fake = makeRpc({ roster, uids: { 2: [0xde, 0xad, 0, 0, 0, 0, 0, 1] } })
+        const api = buildNodesApi(fake.rpc)
+
+        const first = await api.list()
+        expect(first.map((n) => n.uid)).toEqual(['dead000000000001', undefined, undefined])
+        expect(fake.targets).toEqual([2, 3])
+        await api.list()
+        // The answer is kept; the node without one is asked again.
+        expect(fake.targets).toEqual([2, 3, 3])
+    })
+
     it('returns [] for a directly-attached (non-dongle) device', async () => {
         const { rpc } = makeRpc() // LIST_NODES → ERR_CMD
         expect(await buildNodesApi(rpc).list()).toEqual([])
@@ -375,6 +406,16 @@ describe('buildNodesApi.open (read-only node view)', () => {
         const svc = await buildNodesApi(rpc).open(0x0007)
 
         expect(svc.deviceInfo.name).toBe('Remappr Keyboard 0x0007')
+    })
+
+    it('carries the node uid in its device info, none without the verb', async () => {
+        const uid = [1, 2, 3, 4, 5, 6, 7, 8]
+        for (const personality of [1, 2]) {
+            const { rpc } = makeRpc({ roster: ROSTER, personality, configStore: true, uids: { 7: uid } })
+            expect((await buildNodesApi(rpc).open(0x0007)).deviceInfo.uid).toBe('0102030405060708')
+        }
+        const { rpc } = makeRpc({ roster: ROSTER })
+        expect((await buildNodesApi(rpc).open(0x0007)).deviceInfo.uid).toBeUndefined()
     })
 
     it('disconnect leaves the shared dongle RPC intact', async () => {

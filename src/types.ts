@@ -228,6 +228,9 @@ export interface DeviceInfo {
     // pattern-check: skip — additive optional scalar fields for VIA registry cache key
     vid?: number
     pid?: number
+    /** The physical device's identity uid (hex), when the firmware tells it
+     *  after connecting; the same value a listed link's uid carries. */
+    uid?: string
 }
 
 export type LockState = 'locked' | 'unlocking' | 'unlocked' | 'not-applicable'
