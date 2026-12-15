@@ -19,7 +19,16 @@ import {
 import { DecodeCode } from '../../config/compilers/remappr/decode'
 import { ProtocolError } from '../../errors'
 import type { SensorInfo } from '../../devices/types'
+import type { ConfigKeymap } from '../../config'
 import type { DeviceConfigApi, DeviceConfigSnapshot } from '../../service'
+import {
+    compileNodeKeymap,
+    keymapCarryRefusal,
+    mergeNodeBlob,
+    type NodeCompileOpts,
+    type NodeKeymapRead,
+    readNodeKeymap,
+} from './nodeKeymap'
 
 import { readConfigBlob } from './configRead'
 import type { AxesLayout } from './axesLayout'
@@ -188,13 +197,41 @@ function issueText(err: {
         .join('; ')
 }
 
+/** A device config read with the keymap the same blob holds (an
+ *  engine-capable mouse or joystick). */
+export type NodeConfigSnapshot = DeviceConfigSnapshot & NodeKeymapRead
+
+/** `service.device` plus the keymap half of the blob. `write` keeps the
+ *  keymap (and every table no document models) as read; `writeNode` also
+ *  writes a changed keymap, in the same push. */
+export interface NodeDeviceConfigApi extends DeviceConfigApi {
+    read(): Promise<NodeConfigSnapshot>
+    writeNode(
+        config: ConfigDevice,
+        opts?: NodeCompileOpts & { keymap?: ConfigKeymap },
+    ): Promise<number>
+}
+
+export const isNodeDeviceConfigApi = (api: DeviceConfigApi | undefined): api is NodeDeviceConfigApi =>
+    typeof (api as Partial<NodeDeviceConfigApi> | undefined)?.writeNode === 'function'
+
 /** The `service.device` facade for a dongle, a mouse or a joystick. */
 export function buildDeviceConfigApi(
     rpc: RemapprRpc,
     target: DeviceConfigTarget,
-): DeviceConfigApi {
+): NodeDeviceConfigApi {
     const node = target.targetNode ?? 0
     const call = configCall(rpc, node)
+    /** The blob last read or written and its version: a save carries its
+     *  other tables (read again when another writer moved the version). */
+    let last: { version: number; blob: Uint8Array } | null = null
+
+    const readBlob = (hasActive: boolean): Promise<Uint8Array> =>
+        readConfigBlob(rpc, hasActive, {
+            targetNode: node,
+            universal: true,
+            maxUnsealedChunk: target.maxUnsealedChunk,
+        })
 
     async function deviceInfo(): Promise<DeviceInfo> {
         const r = await rpc.callUniversalPlain(
@@ -209,13 +246,10 @@ export function buildDeviceConfigApi(
         return parseDeviceInfo(r.data)
     }
 
-    async function read(): Promise<DeviceConfigSnapshot> {
+    async function read(): Promise<NodeConfigSnapshot> {
         const info = await deviceInfo()
-        const blob = await readConfigBlob(rpc, info.hasActive, {
-            targetNode: node,
-            universal: true,
-            maxUnsealedChunk: target.maxUnsealedChunk,
-        })
+        const blob = await readBlob(info.hasActive)
+        last = info.hasActive ? { version: info.configVersion, blob } : null
         if (blob.length === 0) {
             return {
                 config: emptyDeviceConfig(target.personality, target.name),
@@ -244,7 +278,9 @@ export function buildDeviceConfigApi(
             )
         }
         const { dongle, mouse, radio, joystick, sensor, power, displays } = decoded
+        const keymap = target.personality === 'dongle' ? {} : readNodeKeymap(blob)
         return {
+            ...keymap,
             config: {
                 ...emptyDeviceConfig(target.personality, target.name),
                 ...(dongle ? { dongle } : {}),
@@ -282,7 +318,17 @@ export function buildDeviceConfigApi(
         }
     }
 
-    async function write(config: ConfigDevice): Promise<number> {
+    /** The blob on the device now, or undefined when it holds none. */
+    async function activeBlob(hasActive: boolean, version: number): Promise<Uint8Array | undefined> {
+        if (!hasActive) return undefined
+        const blob = last?.version === version ? last.blob : await readBlob(true)
+        return blob.length ? blob : undefined
+    }
+
+    async function writeNode(
+        config: ConfigDevice,
+        opts: NodeCompileOpts & { keymap?: ConfigKeymap } = {},
+    ): Promise<number> {
         if (!target.writable) {
             throw new ProtocolError(
                 'Read-only view: connect the device over USB to change it.',
@@ -303,15 +349,27 @@ export function buildDeviceConfigApi(
         const version = (info.hasActive ? info.configVersion : 0) + 1
         const sensors = parsed.data.sensor ? await target.sensors?.() : undefined
         const axes = parsed.data.joystick ? await target.axes?.() : undefined
-        const blob = padToAlign(
-            buildRemapprDeviceBlob(parsed.data, {
-                configVersion: version,
-                sensors,
-                axes,
-            }),
-        )
+        const own = buildRemapprDeviceBlob(parsed.data, {
+            configVersion: version,
+            sensors,
+            axes,
+        })
+        // The rest of the blob (the keymap, tables nobody models) is kept.
+        const original = await activeBlob(info.hasActive, info.configVersion)
+        const refusal = !opts.keymap && original ? keymapCarryRefusal(original) : undefined
+        if (refusal) throw new ProtocolError(`The settings cannot be saved: ${refusal}`)
+        const { keymap: doc, ...compile } = opts
+        const keymap = doc
+            ? compileNodeKeymap(doc, {
+                  ...compile,
+                  configVersion: version,
+                  ...(original ? { carryFrom: original } : {}),
+              })
+            : undefined
+        const merged = mergeNodeBlob(own, original, keymap)
 
-        await push(blob, version)
+        await push(padToAlign(merged), version)
+        last = { version, blob: merged }
         return version
     }
 
@@ -319,6 +377,7 @@ export function buildDeviceConfigApi(
         personality: target.personality,
         writable: target.writable,
         read,
-        write,
+        write: (config) => writeNode(config),
+        writeNode,
     }
 }

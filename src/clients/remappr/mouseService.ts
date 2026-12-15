@@ -46,6 +46,13 @@ import {
     sensorBindingSettings,
 } from './mouseControls'
 import type { InputLayout } from './inputLayout'
+import { isNodeDeviceConfigApi, type NodeConfigSnapshot } from './deviceConfig'
+import {
+    directPositions,
+    type NodeButtonMapApi,
+    NodeKeymap,
+    type NodeKeymapOpts,
+} from './nodeKeymap'
 import {
     HwCap,
     type Limits,
@@ -80,6 +87,9 @@ export interface MouseServiceDeps {
     onTransportClosed?: (cb: (reason?: unknown) => void) => void
     /** Close an owned transport; absent when it is borrowed (node view). */
     closeTransport?: () => Promise<void>
+    /** The behavior engine's bounds, when the image has one (GET_KEYMAP_BOUNDS
+     *  answered): the buttons then also have a layered keymap. */
+    node?: NodeKeymapOpts
 }
 
 const PROFILE = { id: 'p0', name: 'Default' } as const
@@ -116,8 +126,13 @@ export class RemapprMouseService extends KeylessServiceBase {
     readonly screens?: ScreensApi
     readonly device?: DeviceConfigApi
     readonly controls: ControlsApi
+    /** Behavior CRUD over the engine keymap; absent without an engine. */
+    readonly behaviorEditing?: NodeKeymap['behaviorEditing']
+    /** The buttons' layered keymap; absent without an engine. */
+    readonly buttons?: NodeButtonMapApi
 
     private readonly layout: LayoutOverride
+    private readonly keymap?: NodeKeymap
     private stored: ConfigDevice | null = null
     private draft: ConfigDevice | null = null
     private motionCfg: MotionConfig | null = null
@@ -170,6 +185,19 @@ export class RemapprMouseService extends KeylessServiceBase {
                 ? { ...deps.device, draft: this.draftApi() }
                 : deps.device
         this.controls = editable ? this.editableControls() : this.readControls()
+        if (deps.node && isNodeDeviceConfigApi(deps.device)) {
+            this.keymap = new NodeKeymap({
+                ...deps.node,
+                name: deps.deviceInfo.name,
+                writable: editable,
+                direct: () => directPositions(this.draft?.mouse?.buttonActions),
+                onChange: () => this.refreshPending(),
+            })
+            this.behaviorEditing = this.keymap.behaviorEditing
+            this.buttons = this.keymap.buttons
+            // The CRUD sheet may open before the controls: read the keymap now.
+            void this.load().catch(() => undefined)
+        }
         deps.onTransportClosed?.((reason) => this.closedBy(reason))
     }
 
@@ -177,9 +205,16 @@ export class RemapprMouseService extends KeylessServiceBase {
 
     override async commit(): Promise<void> {
         const device = this.deps.device
-        if (device && this.draft && !sameDoc(this.draft, this.stored)) {
-            await device.write(this.draft)
+        const keymap = this.keymap?.toWrite()
+        if (device && this.draft && (keymap || !sameDoc(this.draft, this.stored))) {
+            // Settings and keymap share one blob: one push writes both.
+            if (keymap && isNodeDeviceConfigApi(device)) {
+                await device.writeNode(this.draft, { keymap, ...this.keymap!.compileOpts() })
+            } else {
+                await device.write(this.draft)
+            }
             this.stored = this.draft
+            this.keymap?.committed()
         }
         await this.applyStagedRate()
         // The pushed config holds the sensor values now; the live ones ended.
@@ -194,6 +229,7 @@ export class RemapprMouseService extends KeylessServiceBase {
     override async discardChanges(): Promise<void> {
         this.stagedRate = null
         this.draft = this.stored
+        this.keymap?.discard()
         this.setPending(false)
         this.announce(this.stored)
         await this.restorePreviewed()
@@ -255,6 +291,7 @@ export class RemapprMouseService extends KeylessServiceBase {
         ])
         this.stored = snap?.config ?? null
         this.draft = this.stored
+        if (snap) this.keymap?.load(snap as NodeConfigSnapshot)
         this.motionCfg = motion
         this.rates = rates
         this.sensorInfo = pointerSensor(sensors)
@@ -347,7 +384,9 @@ export class RemapprMouseService extends KeylessServiceBase {
 
     private refreshPending(): void {
         this.setPending(
-            !sameDoc(this.draft, this.stored) || this.stagedRate !== null,
+            !sameDoc(this.draft, this.stored) ||
+                this.stagedRate !== null ||
+                !!this.keymap?.pending(),
         )
     }
 

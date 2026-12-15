@@ -32,6 +32,13 @@ import type {
 } from '../../service'
 import type { DeviceInfo, ExportedFile } from '../../types'
 import type { InputLayout } from './inputLayout'
+import { isNodeDeviceConfigApi, type NodeConfigSnapshot } from './deviceConfig'
+import {
+    directPositions,
+    type NodeButtonMapApi,
+    NodeKeymap,
+    type NodeKeymapOpts,
+} from './nodeKeymap'
 import type { JoystickVerbs } from './joystick'
 import {
     applyJoystickBinding,
@@ -75,6 +82,10 @@ export interface JoystickServiceDeps {
     hostValues?: HostValuesApi
     /** What the screens can show and how they draw. */
     screens?: ScreensApi
+    /** The behavior engine's bounds, when the image has one (GET_KEYMAP_BOUNDS
+     *  answered): the buttons then also have a layered keymap. Axes stay
+     *  native (plan Q5). */
+    node?: NodeKeymapOpts
 }
 
 const PROFILE = { id: 'p0', name: 'Default' } as const
@@ -109,8 +120,13 @@ export class RemapprJoystickService extends KeylessServiceBase {
     readonly screens?: ScreensApi
     readonly device?: DeviceConfigApi
     readonly controls: ControlsApi
+    /** Behavior CRUD over the engine keymap; absent without an engine. */
+    readonly behaviorEditing?: NodeKeymap['behaviorEditing']
+    /** The buttons' layered keymap; absent without an engine. */
+    readonly buttons?: NodeButtonMapApi
 
     private readonly layout: LayoutOverride
+    private readonly keymap?: NodeKeymap
     private readonly inputs: ReadonlyMap<string, InputLayoutEntry>
     private stored: ConfigDevice | null = null
     private draft: ConfigDevice | null = null
@@ -154,6 +170,19 @@ export class RemapprJoystickService extends KeylessServiceBase {
                 ? { ...deps.device, draft: this.draftApi() }
                 : deps.device
         this.controls = editable ? this.editableControls() : this.readControls()
+        if (deps.node && isNodeDeviceConfigApi(deps.device)) {
+            this.keymap = new NodeKeymap({
+                ...deps.node,
+                name: deps.deviceInfo.name,
+                writable: editable,
+                direct: () => directPositions(this.draft?.joystick?.buttonActions),
+                onChange: () => this.refreshPending(),
+            })
+            this.behaviorEditing = this.keymap.behaviorEditing
+            this.buttons = this.keymap.buttons
+            // The CRUD sheet may open before the controls: read the keymap now.
+            void this.load().catch(() => undefined)
+        }
         deps.onTransportClosed?.((reason) => this.closedBy(reason))
     }
 
@@ -161,15 +190,23 @@ export class RemapprJoystickService extends KeylessServiceBase {
 
     override async commit(): Promise<void> {
         const device = this.deps.device
-        if (device && this.draft && !sameDoc(this.draft, this.stored)) {
-            await device.write(this.draft)
+        const keymap = this.keymap?.toWrite()
+        if (device && this.draft && (keymap || !sameDoc(this.draft, this.stored))) {
+            // Settings and keymap share one blob: one push writes both.
+            if (keymap && isNodeDeviceConfigApi(device)) {
+                await device.writeNode(this.draft, { keymap, ...this.keymap!.compileOpts() })
+            } else {
+                await device.write(this.draft)
+            }
             this.stored = this.draft
+            this.keymap?.committed()
         }
         this.setPending(false)
     }
 
     override discardChanges(): Promise<void> {
         this.draft = this.stored
+        this.keymap?.discard()
         this.setPending(false)
         this.announce(this.stored)
         return Promise.resolve()
@@ -221,11 +258,16 @@ export class RemapprJoystickService extends KeylessServiceBase {
         const snap = (await this.deps.device?.read()) ?? null
         this.stored = snap?.config ?? null
         this.draft = this.stored
+        if (snap) this.keymap?.load(snap as NodeConfigSnapshot)
+    }
+
+    private refreshPending(): void {
+        this.setPending(!sameDoc(this.draft, this.stored) || !!this.keymap?.pending())
     }
 
     private stage(next: ConfigDevice, fromControls: boolean): void {
         this.draft = next
-        this.setPending(!sameDoc(this.draft, this.stored))
+        this.refreshPending()
         for (const cb of [...this.draftListeners]) cb(next)
         if (!fromControls)
             this.emit({ type: 'bindings', profileId: PROFILE.id })
