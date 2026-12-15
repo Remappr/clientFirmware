@@ -1,5 +1,5 @@
 import { readTransportIds, type Transport } from './transport'
-import type { FirmwareAdapter, ProbeHint } from './adapter'
+import { hidFiltersOf, type FirmwareAdapter, type ProbeHint } from './adapter'
 
 const adapters: FirmwareAdapter[] = []
 
@@ -10,11 +10,12 @@ const adapters: FirmwareAdapter[] = []
 // guaranteed-miss adapter probe at all. An adapter whose HID filter names
 // vendorIds is *specific* — it only handles those VIDs (rank 0 = this device's
 // VID, rank 2 = guaranteed miss → skip). One with no vendorIds (usage-page-only,
-// e.g. VIA 0xFF60) is *generic* (rank 1). Remappr's filter is VID 0x1209.
+// e.g. VIA 0xFF60) is *generic* (rank 1). Remappr's filters are VID 0x1209.
+// With several filters the adapter is specific only when every one names VIDs.
 function hidRank(adapter: FirmwareAdapter, vid: number): number {
-    const vids = adapter.discovery?.hid?.vendorIds
-    if (vids && vids.length > 0) return vids.includes(vid) ? 0 : 2
-    return 1
+    const filters = hidFiltersOf(adapter.discovery)
+    if (filters.length === 0 || filters.some((f) => !f.vendorIds?.length)) return 1
+    return filters.some((f) => f.vendorIds!.includes(vid)) ? 0 : 2
 }
 
 export function registerAdapter(adapter: FirmwareAdapter): void {

@@ -15,7 +15,9 @@ export interface HidDiscovery {
 
 export interface Discovery {
     ble?: BleDiscovery
-    hid?: HidDiscovery
+    /** One HID filter, or several when the firmware answers on more than one
+     *  usage pair (e.g. a new pair plus a legacy one). Read it via hidFiltersOf. */
+    hid?: HidDiscovery | readonly HidDiscovery[]
     serial?: Record<string, never>
     /** Ordering weight when a host can only apply ONE discovery filter (the
      *  Electron HID path). Highest wins; default 0. Client registration order is
@@ -25,6 +27,13 @@ export interface Discovery {
      *  protocol superset (Vial over VIA) declares a higher weight so it is asked
      *  before the base protocol that would also accept the device. */
     priority?: number
+}
+
+/** An adapter's HID filters as a list (empty when it declares none). */
+export function hidFiltersOf(discovery: Discovery | undefined): readonly HidDiscovery[] {
+    const hid = discovery?.hid
+    if (hid === undefined) return []
+    return Array.isArray(hid) ? (hid as readonly HidDiscovery[]) : [hid as HidDiscovery]
 }
 
 export type Probe =

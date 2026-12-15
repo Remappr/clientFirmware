@@ -46,7 +46,9 @@ import {
     Status,
     statusName,
     USB_USAGE,
+    USB_USAGE_LEGACY,
     USB_USAGE_PAGE,
+    USB_USAGE_PAGE_LEGACY,
     USB_VID,
 } from './protocol'
 import { createRemapprRpc, type RemapprRpc } from './rpc'
@@ -55,17 +57,16 @@ import { RemapprKeyboardService } from './service'
 const PROBE_TIMEOUT_MS = 1000
 
 const REMAPPR_DISCOVERY: Discovery = {
-    hid: {
-        vendorIds: [USB_VID],
-        usagePage: USB_USAGE_PAGE,
-        usage: USB_USAGE,
-    },
+    hid: [
+        { vendorIds: [USB_VID], usagePage: USB_USAGE_PAGE, usage: USB_USAGE },
+        { vendorIds: [USB_VID], usagePage: USB_USAGE_PAGE_LEGACY, usage: USB_USAGE_LEGACY },
+    ],
     ble: {
         serviceUuid: BLE_SERVICE_UUID,
         charUuid: BLE_CONTROL_CHAR_UUID,
     },
     // This app's primary firmware: it must win the single-filter Electron HID
-    // path (VID 0x1209 / usage page 0xFF00) regardless of chunk load order.
+    // path (VID 0x1209 / usage page 0xFF52) regardless of chunk load order.
     priority: 100,
 }
 
