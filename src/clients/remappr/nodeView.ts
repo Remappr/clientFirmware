@@ -41,6 +41,7 @@ import {
 import type { DeviceInfo as RawDeviceInfo, NodeRecord } from './protocol'
 import type { RemapprRpc } from './rpc'
 import { RemapprKeyboardService } from './service'
+import { readIdentity, uidHex } from './deviceIdentity'
 
 /** "0x0007"-style short-id, for labels and node device names. */
 const hexId = (shortId: number): string =>
@@ -120,6 +121,7 @@ function nodeDeviceInfo(
     shortId: number,
     raw: RawDeviceInfo,
     what = 'Node',
+    uid?: string,
 ): DeviceInfo {
     return {
         name: `Remappr ${what} ${hexId(shortId)}`,
@@ -127,6 +129,7 @@ function nodeDeviceInfo(
         firmwareVersion: `${raw.fwMajor}.${raw.fwMinor}.${raw.fwPatch}`,
         vid: 0,
         pid: 0,
+        ...(uid ? { uid } : {}),
     }
 }
 
@@ -137,12 +140,13 @@ function nodeSite(
     rpc: RemapprRpc,
     id: number,
     discovery: DiscoveryResult,
+    uid: string | undefined,
 ): DeviceSite {
     const kind = KIND_NAME[deviceKind(discovery)]
     return {
         rpc,
         discovery,
-        deviceInfo: nodeDeviceInfo(id, discovery.deviceInfo, kind),
+        deviceInfo: nodeDeviceInfo(id, discovery.deviceInfo, kind, uid),
         targetNode: id,
     }
 }
@@ -151,13 +155,15 @@ type NodeViewOpener = (
     rpc: RemapprRpc,
     id: number,
     discovery: DiscoveryResult,
+    uid: string | undefined,
 ) => Promise<KeyboardService>
 
 /** Node kinds with their own view; any other node opens as a keymap. */
 const VIEW_BY_KIND: Readonly<Partial<Record<DeviceKind, NodeViewOpener>>> = {
-    mouse: (rpc, id, discovery) => buildMouseService(nodeSite(rpc, id, discovery)),
-    joystick: (rpc, id, discovery) =>
-        buildJoystickService(nodeSite(rpc, id, discovery)),
+    mouse: (rpc, id, discovery, uid) =>
+        buildMouseService(nodeSite(rpc, id, discovery, uid)),
+    joystick: (rpc, id, discovery, uid) =>
+        buildJoystickService(nodeSite(rpc, id, discovery, uid)),
 }
 
 /**
@@ -166,18 +172,38 @@ const VIEW_BY_KIND: Readonly<Partial<Record<DeviceKind, NodeViewOpener>>> = {
  * directly-attached keyboard the roster is empty and `open` rejects.
  */
 export function buildNodesApi(rpc: RemapprRpc): NodesApi {
+    // Node uids read through the relay, by short-id and device_id tail (a
+    // re-pair can hand the short-id to another node). Only answers are kept:
+    // a node without the verb is asked again on the next list.
+    const uids = new Map<string, string>()
+    const uidKey = (r: NodeRecord): string => `${r.shortId}:${r.deviceIdTail}`
+    const nodeUid = async (r: NodeRecord): Promise<string | undefined> => {
+        const known = uids.get(uidKey(r))
+        if (known || !r.online) return known
+        const uid = uidHex(await readIdentity(rpc, r.shortId))
+        if (uid) uids.set(uidKey(r), uid)
+        return uid
+    }
+
     return {
         async list(): Promise<NodeView[]> {
             const records = await listNodes(rpc)
-            return records.map(toNodeView)
+            const views: NodeView[] = []
+            // One relayed read at a time: the relay serves one request.
+            for (const r of records) {
+                const uid = await nodeUid(r)
+                views.push(uid ? { ...toNodeView(r), uid } : toNodeView(r))
+            }
+            return views
         },
 
         async open(id: number): Promise<KeyboardService> {
             // Relayed discovery + config read, all addressed by the node short-id
             // (§6.2 universal COMMON relay). HW-proven read path.
             const discovery = await discover(rpc, { targetNode: id })
+            const uid = uidHex(await readIdentity(rpc, id))
             const openView = VIEW_BY_KIND[deviceKind(discovery)]
-            if (openView) return openView(rpc, id, discovery)
+            if (openView) return openView(rpc, id, discovery, uid)
             const loaded = await loadDeviceConfig(rpc, discovery, {
                 targetNode: id,
             })
@@ -190,7 +216,7 @@ export function buildNodesApi(rpc: RemapprRpc): NodesApi {
 
             return new RemapprKeyboardService({
                 rpc,
-                deviceInfo: nodeDeviceInfo(id, discovery.deviceInfo, what),
+                deviceInfo: nodeDeviceInfo(id, discovery.deviceInfo, what, uid),
                 config: loaded.config,
                 configVersion: loaded.configVersion,
                 layouts: loaded.layouts,

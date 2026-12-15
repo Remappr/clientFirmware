@@ -191,6 +191,8 @@ function makeFakeRemappr(
         personality?: number
         mouseNs?: boolean
         featureBitmask?: number
+        /** The GET_IDENTITY reply; without one the verb answers ERR_CMD. */
+        identity?: Uint8Array
     } = {},
 ): FakeRemappr {
     const protoMax = opts.protoMax ?? 1
@@ -268,6 +270,7 @@ function makeFakeRemappr(
                 if (verb === CommonVerb.GET_PERSONALITY_MAP)
                     data = personalityBytes(opts.personality, opts.mouseNs)
                 else if (verb === CommonVerb.GET_LIMITS) data = limitsBytes(opts.featureBitmask)
+                else if (verb === CommonVerb.GET_IDENTITY && opts.identity) data = opts.identity
             } else if (uch.namespace === Namespace.KEYBOARD) {
                 if (verb === KeyboardVerb.GET_KEYMAP_BOUNDS) {
                     data = boundsBytes(4)
@@ -460,6 +463,20 @@ async function connectFake(fake: FakeRemappr) {
     const ctrl = new AbortController()
     return remapprAdapter.connect(fake.transport, ctrl.signal)
 }
+
+describe('remapprAdapter.connect — device uid', () => {
+    it('reads the uid with GET_IDENTITY; none on firmware without the verb', async () => {
+        const body = [0x52, 0x4d, 0x50, 0x52, 2, 0, 10, 0x04, 8, 1, 2, 3, 4, 5, 6, 7, 8]
+        const crc = crc16Kermit(Uint8Array.from(body))
+        const identity = Uint8Array.from([...body, crc & 0xff, crc >> 8])
+        const svc = await connectFake(makeFakeRemappr({ protoMax: 2, identity }))
+        expect(svc.deviceInfo.uid).toBe('0102030405060708')
+        await svc.disconnect()
+        const old = await connectFake(makeFakeRemappr({ protoMax: 2 }))
+        expect(old.deviceInfo.uid).toBeUndefined()
+        await old.disconnect()
+    })
+})
 
 describe('RemapprKeyboardService — live config round-trip', () => {
     it('reads + decodes the active blob into neutral layers', async () => {
