@@ -51,6 +51,7 @@ import {
     OutputActionCode,
     PeripheralKind,
     SystemAction,
+    TableId,
     CFG_ROLE_VALID,
     CFG_ROLE_COORD,
     FWD_MODE_PHYSICAL,
@@ -80,7 +81,38 @@ import {
     type PosholdRecord,
 } from './blobWriter'
 import { AUTOCORRECT_MAX_TYPO, encodeAutocorrectDictionary } from './autocorrect'
-import { carryUnmodeledTables } from './carry'
+import { appendFrame, carryUnmodeledTables } from './carry'
+import { DecodeCode, readBlobFrames } from './decode'
+import {
+    DEF_DIR_VERSION,
+    DEF_NO_REF,
+    DEF_REF_SUBS,
+    DefKind,
+    type DefDirEntry,
+    defDirFingerprint,
+    encodeDefDir,
+    holdTapDefData,
+    holdTapUseData,
+} from './defDir'
+import {
+    buildUsage,
+    deviceLimit,
+    Resource,
+    type Measure,
+    type TableLimits,
+    type UsageReport,
+} from './usage'
+export {
+    formatUsage,
+    GLOBAL_TABLE,
+    Resource,
+    type LimitKind,
+    type LimitUnit,
+    type ResourceUsage,
+    type TableLimit,
+    type TableLimits,
+    type UsageReport,
+} from './usage'
 import { mergeWire } from './wire'
 import { powerRecord } from './power'
 import { updateRecord } from './update'
@@ -94,6 +126,7 @@ import { clusterSidesFor } from './boardSides'
 import { Feature } from '../../../clients/remappr/protocol'
 import type { CanonicalKeyId } from '../../../catalog/types'
 import type {
+    CanonAltRepeatPair,
     CanonHoldTapDef,
     CanonMacro,
     CanonMacroStep,
@@ -150,6 +183,35 @@ export interface RemapprCompileLimits {
     /** The device's GET_LIMITS feature bits; a macro call step needs
      *  Feature.MACRO_CALL. Undefined (an export, no device) allows every step. */
     featureBitmask?: number
+    /** Set when `macroCallDepth` came from the device (GET_TABLE_LIMITS): a
+     *  deeper nest is then an error, not a warning. */
+    macroCallDepthReported?: boolean
+}
+
+/** GET_TABLE_LIMITS records that replace a RemapprCompileLimits field. */
+const LIMIT_FIELDS: readonly [number, number, keyof RemapprCompileLimits][] = [
+    [TableId.Combo, Resource.Primary, 'combosMax'],
+    [TableId.Combo, Resource.Children, 'comboPositionsMax'],
+    [TableId.Combo, Resource.PerItemChildren, 'comboMaxKeys'],
+    [TableId.Slider, Resource.Primary, 'slidersMax'],
+    [TableId.Leader, Resource.PerItemChildren, 'leaderMaxKeys'],
+    [TableId.Macro, Resource.Depth, 'macroCallDepth'],
+    [TableId.Autocorrect, Resource.PerItemChildren, 'autocorrectMaxTypo'],
+    [TableId.Layer, Resource.PerItemChildren, 'maxPositions'],
+]
+
+/** `limits` with every value the device reported in `table` in its place. */
+function effectiveLimits(
+    limits: RemapprCompileLimits,
+    table: TableLimits | undefined,
+): RemapprCompileLimits {
+    const out: RemapprCompileLimits = { ...limits }
+    for (const [t, r, field] of LIMIT_FIELDS) {
+        const rec = deviceLimit(table, t, r)
+        if (rec) (out[field] as number) = rec.max
+    }
+    if (deviceLimit(table, TableId.Macro, Resource.Depth)) out.macroCallDepthReported = true
+    return out
 }
 const COMBO_MAX_KEYS = 8
 const COMBOS_MAX = 32
@@ -163,6 +225,8 @@ const MACRO_CALL_DEPTH_MAX = 4
 const LAYERS_MAX = 255
 const KEY_OVERRIDE_LAYERS = 16
 const LINK_PROFILE_OVR_MAX = 8
+/** The engine's conditional-layer active mask is 32 bits wide. */
+const CONDITIONAL_LAYERS = 32
 
 const isModifierUsage = (u: number): boolean => u >= 0xe0 && u <= 0xe7
 
@@ -515,11 +579,20 @@ function checkMacroCalls(
     }
     macros.forEach((m, mi) => {
         const d = visit(m, mi)
-        if (d > maxDepth)
+        if (d <= maxDepth) return
+        const detail = { entity: `macros:${m.id}`, required: d, available: maxDepth }
+        if (limits.macroCallDepthReported)
+            diag.error(
+                `macro "${m.id}" nests calls ${d} deep; this keyboard allows ${maxDepth}`,
+                ['macros', mi],
+                detail,
+            )
+        else
             diag.warn(
                 `macro "${m.id}" nests calls ${d} deep; default firmware allows ${maxDepth}, ` +
                     'so the keyboard may refuse it unless its build allows more',
                 ['macros', mi],
+                detail,
             )
     })
 }
@@ -724,6 +797,13 @@ function lowerHoldTap(
         ...(def.holdTriggerKeyPositions?.length
             ? { posHold: [...def.holdTriggerKeyPositions] }
             : {}),
+        // Which def this use came from (TBL_DEF_DIR); also keeps uses of two
+        // equal defs apart in the deduplicated BEHAVIOR table.
+        holdTapUse: {
+            ref: action.ref,
+            holdParam: action.holdParam,
+            tapParam: action.tapParam,
+        },
     }
 
     if (holdTok === 'kp' || holdTok === 'sk') {
@@ -760,7 +840,13 @@ function lowerHoldTap(
             )
             return rec({ type: BehaviorType.None })
         }
-        return rec({ type: BehaviorType.LayerTap, ...common, hold: li })
+        // The layer by index: decoded layers are named "Layer N".
+        return rec({
+            type: BehaviorType.LayerTap,
+            ...common,
+            hold: li,
+            holdTapUse: { ...common.holdTapUse, holdParam: String(li) },
+        })
     }
     diag.error(
         `Hold-tap "${action.ref}": ${TARGET} can't hold "${def.bindings[0]}" — ` +
@@ -787,6 +873,8 @@ interface CompCtx {
     memo: Map<string, BehaviorRecord>
     /** ref-keys currently being lowered, to break a self-referential cycle. */
     inProgress: Set<string>
+    /** Hold-tap defs some binding uses (their errors come from the use). */
+    holdTapRefs: Set<string>
     /** TBL_NAMES entries (§24) collected as composites are first lowered, keyed
      *  by the assigned sub_index so the firmware/app see the real name. */
     names: NameRecord[]
@@ -1229,6 +1317,7 @@ function lowerCanonAction(
                 hold: action.code,
             })
         case 'hold_tap': {
+            comp.holdTapRefs.add(action.ref)
             const def = comp.holdTapById.get(action.ref)
             if (!def) {
                 diag.error(`unknown hold_tap "${action.ref}"`, path)
@@ -1376,30 +1465,294 @@ function lowerCanonAction(
     }
 }
 
-/**
- * Errors for what the device's config pools cannot hold: it refuses the whole
- * blob (VALIDATE ERR_BOUNDS) with no reason. A combo on several layers takes
- * one record, and its keys again, per layer.
- */
-function checkPools(
-    combos: readonly ComboRecord[],
-    sliders: readonly SliderRecord[],
-    limits: RemapprCompileLimits,
+/** A hold-tap definition the firmware can run: it holds a modifier (&kp /
+ *  &sk) or a layer (&mo) and taps a key (&kp). Checked even while unbound. */
+function checkHoldTapDef(def: CanonHoldTapDef, i: number, diag: DiagnosticBag): void {
+    const [hold, tap] = def.bindings.map((b) => b.replace(/^&/, ''))
+    const detail = { entity: `holdTaps:${def.id}`, field: 'bindings' }
+    if (tap !== 'kp')
+        diag.error(
+            `Hold-tap "${def.id}": the tap "${def.bindings[1]}" must be a key press ` +
+                `(&kp) — ${TARGET} hold-taps tap a single key.`,
+            ['holdTaps', i, 'bindings', 1],
+            detail,
+        )
+    if (!['kp', 'sk', 'mo'].includes(hold))
+        diag.error(
+            `Hold-tap "${def.id}": ${TARGET} can't hold "${def.bindings[0]}" — only a ` +
+                'modifier (&kp, &sk) or a momentary layer (&mo).',
+            ['holdTaps', i, 'bindings', 0],
+            detail,
+        )
+}
+
+/** Rule checks the firmware would refuse (or run ambiguously) on apply. */
+function checkRules(
+    config: ConfigKeymap,
+    numPositions: number,
+    layerIndex: ReadonlyMap<string, number>,
     diag: DiagnosticBag,
 ): void {
-    const maxKeys = limits.comboMaxKeys ?? COMBO_MAX_KEYS
-    if (combos.some((c) => c.positions.length > maxKeys))
-        diag.error(`a combo takes at most ${maxKeys} keys`, ['combos'])
-    const positions = combos.reduce((n, c) => n + c.positions.length, 0)
-    const pools: [number, number, string, string][] = [
-        [combos.length, limits.combosMax ?? COMBOS_MAX, 'combo records (one per layer)', 'combos'],
-        [positions, limits.comboPositionsMax ?? COMBO_POSITIONS_MAX, 'combo key slots', 'combos'],
-        [sliders.length, limits.slidersMax ?? SLIDERS_MAX, 'slider bindings', 'layers'],
-    ]
-    for (const [n, max, what, at] of pools) {
-        if (n <= max) continue
-        diag.error(`the config takes ${n} ${what}; a device holds ${max}`, [at])
+    ;(config.combos ?? []).forEach((c, ci) => {
+        const p = ['combos', ci, 'keys']
+        const entity = { entity: `combos:${ci}`, field: 'keys' }
+        if (c.keys.length === 0) diag.error('a combo needs at least one key', p, entity)
+        if (new Set(c.keys).size !== c.keys.length)
+            diag.error('a combo names the same key twice', p, entity)
+        const bad = c.keys.find((k) => !Number.isInteger(k) || k < 0 || k >= numPositions)
+        if (bad !== undefined)
+            diag.error(`combo key ${bad} is past the last key (${numPositions} keys)`, p, entity)
+    })
+    const seen = new Map<string, number>()
+    ;(config.leaderSequences ?? []).forEach((ls, li) => {
+        const p = ['leaderSequences', li, 'sequence']
+        const entity = { entity: `leaderSequences:${li}`, field: 'sequence' }
+        if (ls.sequence.length === 0) diag.error('a leader sequence needs at least one key', p, entity)
+        const key = ls.sequence.join(' ')
+        const first = seen.get(key)
+        if (first !== undefined)
+            diag.error(`leader sequence ${li} repeats sequence ${first}`, p, entity)
+        else seen.set(key, li)
+    })
+    const conds = config.conditionalLayers ?? []
+    conds.forEach((cl, ci) => {
+        const entity = { entity: `conditionalLayers:${ci}` }
+        if (cl.ifLayers.length === 0)
+            diag.error('a conditional layer needs at least one required layer', [
+                'conditionalLayers',
+                ci,
+                'ifLayers',
+            ], { ...entity, field: 'ifLayers' })
+        if (cl.ifLayers.includes(cl.thenLayer))
+            diag.error(
+                `conditional layer "${cl.thenLayer}" requires itself`,
+                ['conditionalLayers', ci, 'thenLayer'],
+                { ...entity, field: 'thenLayer' },
+            )
+    })
+    // A rule whose result (transitively) feeds its own requirements loops.
+    const feeds = new Map<string, Set<string>>()
+    for (const cl of conds)
+        for (const l of cl.ifLayers) {
+            if (!feeds.has(l)) feeds.set(l, new Set())
+            feeds.get(l)!.add(cl.thenLayer)
+        }
+    conds.forEach((cl, ci) => {
+        if (cl.ifLayers.includes(cl.thenLayer) || !layerIndex.has(cl.thenLayer)) return
+        const stack = [cl.thenLayer]
+        const visited = new Set<string>()
+        while (stack.length > 0) {
+            const l = stack.pop()!
+            if (cl.ifLayers.includes(l) && l !== cl.thenLayer) {
+                diag.warn(
+                    `conditional layer "${cl.thenLayer}" turns on "${l}", which it requires: ` +
+                        'the rules form a loop',
+                    ['conditionalLayers', ci],
+                    { entity: `conditionalLayers:${ci}` },
+                )
+                return
+            }
+            if (visited.has(l)) continue
+            visited.add(l)
+            stack.push(...(feeds.get(l) ?? []))
+        }
+    })
+}
+
+/** The alternate-repeat pairs to write, after the checks the firmware makes:
+ *  keyboard usages 1..255, two different keys, each key in one pair only. */
+function checkAltRepeat(
+    pairs: readonly CanonAltRepeatPair[],
+    diag: DiagnosticBag,
+): CanonAltRepeatPair[] {
+    const used = new Map<number, number>()
+    pairs.forEach((p, i) => {
+        for (const f of ['a', 'b'] as const) {
+            const u = p[f]
+            const detail = { entity: `altRepeat:${i}`, field: f }
+            if (!Number.isInteger(u) || u < 1 || u > 0xff) {
+                diag.error(`alternate-repeat pair ${i}: ${u} is not a keyboard key`, ['altRepeat', i, f], detail)
+                continue
+            }
+            if (f === 'b' && u === p.a) {
+                diag.error(`alternate-repeat pair ${i} pairs a key with itself`, ['altRepeat', i, f], detail)
+                continue
+            }
+            const other = used.get(u)
+            if (other !== undefined)
+                diag.error(
+                    `alternate-repeat pair ${i}: key 0x${u.toString(16)} is already in pair ${other}`,
+                    ['altRepeat', i, f],
+                    detail,
+                )
+            else used.set(u, i)
+        }
+    })
+    return pairs.map((p) => ({ a: p.a & 0xff, b: p.b & 0xff }))
+}
+
+/** What the compiled records take, per GET_TABLE_LIMITS (table, resource). */
+function measureRecords(r: {
+    config: ConfigKeymap
+    numLayers: number
+    numPositions: number
+    behaviors: readonly BehaviorRecord[]
+    subs: readonly BehaviorRecord[]
+    macros: readonly MacroRecord[]
+    macroIds: readonly string[]
+    combos: readonly ComboRecord[]
+    leaders: readonly LeaderRecord[]
+    conditionals: readonly ConditionalRecord[]
+    keyOverrides: readonly KeyOverrideRecord[]
+    posholds: readonly PosholdRecord[]
+    encoders: readonly EncoderRecord[]
+    sliders: readonly SliderRecord[]
+    limits: RemapprCompileLimits
+}): Measure[] {
+    const { config, limits } = r
+    const sum = (xs: readonly number[]): number => xs.reduce((n, x) => n + x, 0)
+    /** The largest item: [value, index] (index -1 when there are none). */
+    const largest = (xs: readonly number[]): [number, number] =>
+        xs.reduce<[number, number]>((b, x, i) => (x > b[0] ? [x, i] : b), [0, -1])
+    const pool = (
+        table: number,
+        resource: number,
+        used: number,
+        label: string,
+        extra: Partial<Measure> = {},
+    ): Measure => ({ table, resource, unit: 'count', kind: 'pool', used, label, ...extra })
+    const perItem = (
+        table: number,
+        resource: number,
+        xs: readonly number[],
+        label: string,
+        entity: (i: number) => string,
+        extra: Partial<Measure> = {},
+    ): Measure => {
+        const [used, i] = largest(xs)
+        return {
+            table,
+            resource,
+            unit: 'count',
+            kind: 'per-item',
+            used,
+            label,
+            ...(i >= 0 ? { entity: entity(i) } : {}),
+            ...extra,
+        }
     }
+    const macroEntity = (i: number): string => `macros:${r.macroIds[i] ?? `#${i}`}`
+    const slots = [...r.behaviors, ...r.subs]
+        .filter((b) => b.type === BehaviorType.MacroRecord || b.type === BehaviorType.MacroPlay)
+        .map((b) => b.tap + 1)
+    const condLayers = r.conditionals.flatMap((c) => [...c.ifLayers, c.thenLayer])
+    const koLayers = (config.keyOverrides ?? []).flatMap((ko) =>
+        (ko.layers ?? []).map((n) => config.layers.findIndex((l) => l.name === n)),
+    )
+    const ac = config.autocorrect?.entries ?? []
+    return [
+        pool(TableId.Layer, Resource.Primary, r.numLayers, 'layers', {
+            defaultMax: LAYERS_MAX,
+            collection: 'layers',
+            checked: true,
+        }),
+        perItem(TableId.Layer, Resource.PerItemChildren, [r.numPositions], 'key positions', () => 'keyboard', {
+            defaultMax: limits.maxPositions ?? POSITIONS_MAX,
+            checked: true,
+        }),
+        pool(TableId.Behavior, Resource.Primary, r.behaviors.length, 'behavior records', {
+            collection: 'layers',
+        }),
+        pool(TableId.Subs, Resource.Primary, r.subs.length, 'composite sub-behaviors'),
+        pool(TableId.Macro, Resource.Primary, r.macros.length, 'stored macros', { collection: 'macros' }),
+        pool(TableId.Macro, Resource.Children, sum(r.macros.map((m) => m.steps.length)), 'macro steps', {
+            collection: 'macros',
+        }),
+        perItem(TableId.Macro, Resource.PerItemChildren, r.macros.map((m) => m.steps.length), 'steps in one macro', macroEntity, {
+            collection: 'macros',
+            over: (n, max) => `a macro takes at most ${max} steps; one has ${n}`,
+        }),
+        {
+            ...perItem(TableId.Macro, Resource.RecordingSlots, [Math.max(0, ...slots)], 'recording slots', () => 'layers'),
+            kind: 'constraint',
+            over: (n, max) => `a record/play key names slot ${n - 1}; this keyboard has ${max} slots`,
+        },
+        pool(TableId.Combo, Resource.Primary, r.combos.length, 'combo records (one per layer)', {
+            defaultMax: limits.combosMax ?? COMBOS_MAX,
+            collection: 'combos',
+            path: ['combos'],
+        }),
+        pool(TableId.Combo, Resource.Children, sum(r.combos.map((c) => c.positions.length)), 'combo key slots', {
+            defaultMax: limits.comboPositionsMax ?? COMBO_POSITIONS_MAX,
+            collection: 'combos',
+            path: ['combos'],
+        }),
+        perItem(TableId.Combo, Resource.PerItemChildren, (config.combos ?? []).map((c) => c.keys.length), 'keys in one combo', (i) => `combos:${i}`, {
+            defaultMax: limits.comboMaxKeys ?? COMBO_MAX_KEYS,
+            collection: 'combos',
+            path: ['combos'],
+            over: (_n, max) => `a combo takes at most ${max} keys`,
+        }),
+        pool(TableId.Leader, Resource.Primary, r.leaders.length, 'leader sequences', {
+            collection: 'leaderSequences',
+        }),
+        pool(TableId.Leader, Resource.Children, sum(r.leaders.map((l) => l.usages.length)), 'leader keys', {
+            collection: 'leaderSequences',
+        }),
+        perItem(TableId.Leader, Resource.PerItemChildren, (config.leaderSequences ?? []).map((l) => l.sequence.length), 'keys in one leader sequence', (i) => `leaderSequences:${i}`, {
+            defaultMax: limits.leaderMaxKeys ?? LEADER_MAX_KEYS,
+            collection: 'leaderSequences',
+            checked: true,
+        }),
+        pool(TableId.Conditional, Resource.Primary, r.conditionals.length, 'conditional layers', {
+            collection: 'conditionalLayers',
+        }),
+        pool(TableId.Conditional, Resource.Children, sum(r.conditionals.map((c) => c.ifLayers.length)), 'required-layer references', {
+            collection: 'conditionalLayers',
+        }),
+        perItem(TableId.Conditional, Resource.PerItemChildren, r.conditionals.map((c) => c.ifLayers.length), 'required layers in one rule', (i) => `conditionalLayers:${i}`, {
+            collection: 'conditionalLayers',
+        }),
+        {
+            ...perItem(TableId.Conditional, Resource.LayerStack, [Math.max(-1, ...condLayers) + 1], 'layers a conditional can name', () => 'conditionalLayers', {
+                defaultMax: CONDITIONAL_LAYERS,
+                collection: 'conditionalLayers',
+                path: ['conditionalLayers'],
+                over: (n, max) => `a conditional layer names layer ${n - 1}; they can name layers 0..${max - 1} only`,
+            }),
+            kind: 'constraint',
+        },
+        pool(TableId.KeyOverride, Resource.Primary, r.keyOverrides.length, 'key overrides', {
+            collection: 'keyOverrides',
+        }),
+        {
+            ...perItem(TableId.KeyOverride, Resource.LayerStack, [Math.max(-1, ...koLayers) + 1], 'layers a key override can name', () => 'keyOverrides', {
+                defaultMax: KEY_OVERRIDE_LAYERS,
+                collection: 'keyOverrides',
+                checked: true,
+            }),
+            kind: 'constraint',
+        },
+        pool(TableId.Poshold, Resource.Primary, r.posholds.length, 'hold-trigger position lists'),
+        pool(TableId.Poshold, Resource.Children, sum(r.posholds.map((p) => p.positions.length)), 'hold-trigger positions'),
+        pool(TableId.Encoder, Resource.Primary, r.encoders.length, 'encoder bindings', { collection: 'layers' }),
+        pool(TableId.Slider, Resource.Primary, r.sliders.length, 'slider bindings', {
+            defaultMax: limits.slidersMax ?? SLIDERS_MAX,
+            collection: 'layers',
+            path: ['layers'],
+        }),
+        pool(TableId.ActionBinding, Resource.Primary, (config.actionBindings ?? []).filter((b) => b.position < r.numPositions).length, 'action bindings'),
+        pool(TableId.Autocorrect, Resource.Primary, ac.length, 'autocorrect entries', { collection: 'autocorrect' }),
+        perItem(TableId.Autocorrect, Resource.PerItemChildren, ac.map((e) => e.typo.length), 'letters in one typo', (i) => `autocorrect:${i}`, {
+            defaultMax: limits.autocorrectMaxTypo ?? AUTOCORRECT_MAX_TYPO,
+            collection: 'autocorrect',
+            checked: true,
+        }),
+        pool(TableId.AltRepeat, Resource.Primary, config.altRepeat?.length ?? 0, 'alternate-repeat pairs', {
+            collection: 'altRepeat',
+            path: ['altRepeat'],
+        }),
+    ]
 }
 
 // Pure encoder: ConfigKeymap → RMBC blob bytes. Shared by the export `compile()`
@@ -1417,6 +1770,9 @@ export interface RemapprBlobOpts {
     carryFrom?: Uint8Array
     /** What the target firmware build holds (defaults: the firmware's). */
     limits?: RemapprCompileLimits
+    /** The device's GET_TABLE_LIMITS listing. A record here wins over the
+     *  matching `limits` field and the firmware default. */
+    tableLimits?: TableLimits
 }
 
 /** The matrix timing that goes to the MATRIX parts, warned about where a part
@@ -1442,8 +1798,9 @@ function encodeBlob(
     diag: DiagnosticBag,
     configVersion: number,
     opts: RemapprBlobOpts = {},
+    measures: Measure[] = [],
 ): Uint8Array {
-    const limits = opts.limits ?? {}
+    const limits = effectiveLimits(opts.limits ?? {}, opts.tableLimits)
     const numLayers = config.layers.length
     // numPositions is the physical key count. Prefer the declared geometry, but a
     // device with no stored geometry (a fresh/default config) leaves
@@ -1482,6 +1839,7 @@ function encodeBlob(
         holdTapById: new Map((config.holdTaps ?? []).map((h) => [h.id, h])),
         memo: new Map(),
         inProgress: new Set(),
+        holdTapRefs: new Set(),
         names: [],
         quickTapDefault: config.defaults?.quickTapMs,
     }
@@ -1689,6 +2047,36 @@ function encodeBlob(
         },
     )
 
+    // Every tap-dance / mod-morph definition gets a BEHAVIOR record, bound or
+    // not, so one saved before it is bound is still there after a reconnect
+    // (TBL_DEF_DIR names the record). Lowering memoizes, so a bound one adds
+    // nothing.
+    const defRecord = new Map<string, number>()
+    for (const [list, type, key] of [
+        [config.tapDances ?? [], 'tap_dance', 'tapDances'],
+        [config.modMorphs ?? [], 'mod_morph', 'modMorphs'],
+    ] as const) {
+        list.forEach((d, i) => {
+            const action = { type, ref: d.id } as CanonAction
+            const r = lowerAction(action, diag, [key, i], macroCtx, layerIndex, comp)
+            defRecord.set(`${type}:${d.id}`, getOrAdd(r))
+        })
+    }
+    ;(config.holdTaps ?? []).forEach((d, i) => {
+        if (!comp.holdTapRefs.has(d.id)) checkHoldTapDef(d, i, diag)
+    })
+    ;(config.macros ?? []).forEach((m, i) => {
+        if (isTemplate(m))
+            diag.warn(
+                `macro "${m.id}" takes a parameter: ${TARGET} stores only its uses, so it ` +
+                    'cannot be edited as one macro after a reload',
+                ['macros', i],
+                { entity: `macros:${m.id}` },
+            )
+    })
+    checkRules(config, numPositions, layerIndex, diag)
+    const altRepeat = config.altRepeat ? checkAltRepeat(config.altRepeat, diag) : undefined
+
     const defaultTermMs = config.defaults?.tappingTermMs ?? 200
     const releaseMs = config.defaults?.releaseDebounceMs ?? 0
     // Matrix timing a MATRIX part holds goes to TBL_PART; the tail carries 0
@@ -1716,10 +2104,14 @@ function encodeBlob(
     // inside a composite loses its list — surface that instead of silence.
     subs.forEach((s, si) => {
         if (s.posHold) {
-            diag.warn(
+            diag.error(
                 `${TARGET} can't use hold-trigger key positions inside a ` +
-                    `combined behavior, so they were dropped.`,
+                    `combined behavior; remove them from the hold-tap or bind ` +
+                    `it directly to a key.`,
                 ['subs', si],
+                s.holdTapUse
+                    ? { entity: `holdTaps:${s.holdTapUse.ref}`, field: 'holdTriggerKeyPositions' }
+                    : undefined,
             )
             delete s.posHold
         }
@@ -1733,7 +2125,25 @@ function encodeBlob(
     // macroCtx.records includes any per-argument clones of parameterized
     // templates appended while bindings lowered above (§44.3).
     if (macroCtx.records.length > 0) builder.macroTable(macroCtx.records)
-    checkPools(combos, sliders, limits, diag)
+    measures.push(
+        ...measureRecords({
+            config,
+            numLayers,
+            numPositions,
+            behaviors,
+            subs,
+            macros: macroCtx.records,
+            macroIds: [...macroCtx.index.keys()],
+            combos,
+            leaders,
+            conditionals,
+            keyOverrides,
+            posholds,
+            encoders,
+            sliders,
+            limits,
+        }),
+    )
     if (combos.length > 0) builder.comboTable(combos)
     if (encoders.length > 0) builder.encoderTable(encoders)
     // TBL_SLIDER (slider part design §4b): layers[].sliders, slot = slider
@@ -1939,6 +2349,7 @@ function encodeBlob(
     if (conditionals.length > 0) builder.conditionalTable(conditionals)
     if (keyOverrides.length > 0) builder.keyOverrideTable(keyOverrides)
     if (leaders.length > 0) builder.leaderTable(leaders)
+    if (altRepeat) builder.altRepeatTable(altRepeat)
     // §F semantic action bindings (TBL_ACTION_BINDING id 17): a flat position →
     // action map, additive to the layer bindings. Drop out-of-range positions —
     // the firmware rejects them with ERR_REFERENCE.
@@ -1994,11 +2405,70 @@ function encodeBlob(
     ]
     if (names.length > 0) builder.namesTable(names)
 
-    return builder.finalize(
+    const blob = builder.finalize(
         config.schemaVersion,
         BLOB_READER_VERSION,
         configVersion,
     )
+    const dir = defDirEntries(config, defRecord, behaviors, subs)
+    measures.push({
+        table: TableId.DefDir,
+        resource: Resource.Primary,
+        unit: 'count',
+        kind: 'pool',
+        used: dir.length,
+        label: 'definition directory entries',
+    })
+    if (dir.length === 0) return blob
+    const frames = readBlobFrames(blob)
+    if (frames.code !== DecodeCode.OK) return blob
+    return appendFrame(
+        blob,
+        TableId.DefDir,
+        DEF_DIR_VERSION,
+        encodeDefDir(defDirFingerprint(blob, frames.frames), dir),
+    )
+}
+
+/** TBL_DEF_DIR entries: the tap-dance / mod-morph records in def order, the
+ *  hold-tap defs, then each record a hold_tap use lowered to. None when the
+ *  config has no such definitions (def-free blobs stay as they were). */
+function defDirEntries(
+    config: ConfigKeymap,
+    defRecord: ReadonlyMap<string, number>,
+    behaviors: readonly BehaviorRecord[],
+    subs: readonly BehaviorRecord[],
+): DefDirEntry[] {
+    const none = new Uint8Array(0)
+    const out: DefDirEntry[] = []
+    for (const [list, type, kind] of [
+        [config.tapDances ?? [], 'tap_dance', DefKind.TapDance],
+        [config.modMorphs ?? [], 'mod_morph', DefKind.ModMorph],
+    ] as const)
+        for (const d of list) {
+            const ref = defRecord.get(`${type}:${d.id}`)
+            if (ref !== undefined && behaviors[ref]?.type !== BehaviorType.None)
+                out.push({ kind, flags: 0, ref, id: d.id, data: none })
+        }
+    for (const d of config.holdTaps ?? [])
+        out.push({ kind: DefKind.HoldTap, flags: 0, ref: DEF_NO_REF, id: d.id, data: holdTapDefData(d) })
+    const uses = (pool: readonly BehaviorRecord[], flags: number): void =>
+        pool.forEach((r, ref) => {
+            const u = r.holdTapUse
+            if (u)
+                out.push({
+                    kind: DefKind.HoldTapUse,
+                    flags,
+                    ref,
+                    id: u.ref,
+                    data: holdTapUseData(u.holdParam, u.tapParam),
+                })
+        })
+    if (out.length > 0) {
+        uses(behaviors, 0)
+        uses(subs, DEF_REF_SUBS)
+    }
+    return out
 }
 
 // Export `config_version`: a monotonic u32 the firmware uses to reject stale
@@ -2022,17 +2492,43 @@ function exportConfigVersion(config: ConfigKeymap): number {
 export function buildRemapprBlob(
     config: ConfigKeymap,
     opts: { configVersion: number } & RemapprBlobOpts,
-): { blob: Uint8Array; diagnostics: readonly Diagnostic[] } {
+): { blob: Uint8Array; diagnostics: readonly Diagnostic[]; usage: UsageReport } {
     const diag = new DiagnosticBag()
-    const compiled = encodeBlob(config, diag, opts.configVersion, opts)
+    const { blob, usage } = compileBlob(config, diag, opts.configVersion, opts)
+    return { blob, diagnostics: diag.all, usage }
+}
+
+/** The usage report of the blob `config` compiles to, for `opts`' device. The
+ *  same count a commit makes; nothing is sent. */
+export function measureRemapprUsage(
+    config: ConfigKeymap,
+    opts: RemapprBlobOpts = {},
+): { usage: UsageReport; diagnostics: readonly Diagnostic[] } {
+    const diag = new DiagnosticBag()
+    const { usage } = compileBlob(config, diag, 1, opts)
+    return { usage, diagnostics: diag.all }
+}
+
+/** encodeBlob, the carried tables, then the usage report of the final bytes. */
+function compileBlob(
+    config: ConfigKeymap,
+    diag: DiagnosticBag,
+    configVersion: number,
+    opts: RemapprBlobOpts,
+): { blob: Uint8Array; usage: UsageReport } {
+    const measures: Measure[] = []
+    const compiled = encodeBlob(config, diag, configVersion, opts, measures)
     const blob = opts.carryFrom
         ? carryUnmodeledTables(compiled, opts.carryFrom, diag)
         : compiled
-    return { blob, diagnostics: diag.all }
+    const frames = readBlobFrames(blob)
+    const versions: Record<number, number> = {}
+    for (const f of frames.frames) versions[f.id] = f.version
+    return { blob, usage: buildUsage(measures, opts.tableLimits, versions, blob.length, diag) }
 }
 
 function emitBlob(config: ConfigKeymap, diag: DiagnosticBag): ExportedFile[] {
-    const bytes = encodeBlob(config, diag, exportConfigVersion(config))
+    const { blob: bytes } = compileBlob(config, diag, exportConfigVersion(config), {})
     return [
         {
             filename: `${config.keyboard.id || config.keyboard.name}.rmbc`,

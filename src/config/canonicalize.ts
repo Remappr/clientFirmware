@@ -27,6 +27,7 @@ const KEEP_TOP = new Set([
     'leaderSequences',
     'actionBindings',
     'autocorrect',
+    'altRepeat',
 ])
 /** Written first, in this order; every other key follows, sorted. */
 const HEADER = ['schemaVersion', 'kind', 'meta'] as const

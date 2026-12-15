@@ -54,6 +54,8 @@ export const TableId = {
     // device's own table the config could not read (carry.ts).
     Display: 31, // what each display shows (display part design §3)
     Slider: 32, // what each slider does, per layer (slider part design §4b)
+    AltRepeat: 33, // &altrepeat pairs; absent = built-in pairs, empty = none
+    DefDir: 34, // client-only definition directory (defDir.ts); firmware ignores it
 } as const
 
 /** enum remappr_personality (firmware include/remappr/role.h). */
@@ -478,6 +480,10 @@ export interface BehaviorRecord {
     requirePriorIdleMs: number
     subIndex: number
     posHold?: number[]
+    /** The hold_tap use this record was lowered from (TBL_DEF_DIR, defDir.ts).
+     *  Annotation, not wire: it also keeps two hold-tap defs that lower to the
+     *  same bytes in separate records, so each use keeps its def. */
+    holdTapUse?: { ref: string; holdParam: string; tapParam: string }
 }
 
 export interface ComboRecord {
@@ -1223,6 +1229,19 @@ export class BlobBuilder {
      *  decoder lib/config_blob/decode_autocorrect.c. OPTIONAL — omit it for a
      *  board that does not correct; emit it EMPTY to clear a device's existing
      *  dictionary without dropping the table. */
+    // pattern-check: skip one more table-emit method on the existing Builder
+    /** TBL_ALT_REPEAT (33) v1: u16 count, then count × { u8 a, u8 b }. */
+    altRepeatTable(pairs: readonly { a: number; b: number }[]): this {
+        this.tableBegin(TableId.AltRepeat, 1)
+        this.w.u16(pairs.length)
+        for (const p of pairs) {
+            this.w.u8(p.a)
+            this.w.u8(p.b)
+        }
+        this.tableEnd()
+        return this
+    }
+
     autocorrectTable(dict: Uint8Array): this {
         this.tableBegin(TableId.Autocorrect, 1)
         for (const b of dict) this.w.u8(b)

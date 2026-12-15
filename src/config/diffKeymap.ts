@@ -301,6 +301,14 @@ const KEYED_SECTIONS: readonly KeyedSection[] = [
         label: (key) => `Autocorrect "${key}"`,
         text: (e) => asText(e.correction, valueText(e.correction)),
     },
+    {
+        area: 'altRepeat',
+        path: 'altRepeat',
+        get: (d) => d.altRepeat,
+        key: byField('a'),
+        label: (key) => `Alternate-repeat pair ${key}`,
+        text: (p) => `${valueText(p.a)} ↔ ${valueText(p.b)}`,
+    },
 ]
 
 /* ── layers ─────────────────────────────────────────────────────────────── */

@@ -558,6 +558,9 @@ export function toSurfaceObject(km: ConfigKeymap): Record<string, unknown> {
         ...(km.autocorrect
             ? { autocorrect: structuredClone(km.autocorrect) }
             : {}),
+        ...(km.altRepeat
+            ? { altRepeat: km.altRepeat.map((p) => ({ a: p.a, b: p.b })) }
+            : {}),
         // Whole-node sections round-trip verbatim (opaque data, no surface sugar).
         ...(km.node ? { node: structuredClone(km.node) } : {}),
         ...(km.firmware ? { firmware: structuredClone(km.firmware) } : {}),

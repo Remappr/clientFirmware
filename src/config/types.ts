@@ -410,6 +410,14 @@ export interface CanonHoldTapDef {
 
 /** A `zmk,behavior-mod-morph`: `bindings[0]` normally, `bindings[1]` while any
  *  `mods` modifier is held. `keepMods` passes those modifiers through. */
+/** One alternate-repeat pair: HID keyboard usages (1..255). `&altrepeat`
+ *  after `a` sends `b`, and after `b` sends `a`. Each usage appears in at most
+ *  one pair. */
+export interface CanonAltRepeatPair {
+    a: number
+    b: number
+}
+
 export interface CanonModMorph {
     id: string
     description?: string
@@ -1645,6 +1653,9 @@ export interface ConfigKeymap {
     actionBindings?: CanonActionBinding[]
     /** On-device autocorrect dictionary (§5.2-E, TBL_AUTOCORRECT). */
     autocorrect?: ConfigAutocorrect
+    /** Alternate-repeat pairs (TBL_ALT_REPEAT). Absent = the firmware's
+     *  built-in opposites; an empty list = no pairs at all. */
+    altRepeat?: CanonAltRepeatPair[]
     // Whole-node config sections (v2) — preserved verbatim, consumed later.
     node?: ConfigNode
     firmware?: Record<string, Record<string, unknown>>

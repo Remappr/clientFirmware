@@ -177,6 +177,7 @@ const AREAS: readonly [string, string, string][] = [
     ['leader', 'leader sequence', 'leader sequences'],
     ['actionBinding', 'action binding', 'action bindings'],
     ['autocorrect', 'autocorrect entry', 'autocorrect entries'],
+    ['altRepeat', 'alternate-repeat pair', 'alternate-repeat pairs'],
     ['key', 'key', 'keys'],
     ['control', 'control', 'controls'],
     ['part', 'part', 'parts'],
