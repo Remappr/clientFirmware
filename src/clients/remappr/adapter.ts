@@ -285,8 +285,10 @@ export const remapprAdapter: FirmwareAdapter = {
     prepare: warmRemapprIdentity,
 
     identify(report: Uint8Array) {
-        const uid = parseIdentity(report)?.uid
-        return uid ? { uid: Array.from(uid, (b) => b.toString(16).padStart(2, '0')).join('') } : null
+        const id = parseIdentity(report)
+        if (!id?.uid) return null
+        const uid = Array.from(id.uid, (b) => b.toString(16).padStart(2, '0')).join('')
+        return id.configVersion === undefined ? { uid } : { uid, configVersion: id.configVersion }
     },
 
     async canHandle(transport: Transport, hint?: ProbeHint): Promise<Probe> {
