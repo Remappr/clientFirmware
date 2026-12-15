@@ -1284,6 +1284,14 @@ export const BoardSchema = z
                     .regex(/^0x[0-9a-fA-F]{1,4}$/)
                     .optional()
                     .describe('USB product id under that vendor id, hex e.g. "0x0001". Default: the firmware\'s development PID for the image.'),
+                dfuProductId: z
+                    .string()
+                    .regex(/^0x[0-9a-fA-F]{1,4}$/)
+                    .optional()
+                    .describe(
+                        'USB product id of MCUboot\'s DFU mode (board.update.mcubootDfu "usb") under ' +
+                            'board.usb.vendorId, hex. Default: 0x0005.',
+                    ),
                 maximumSpeed: z
                     .enum(['full', 'high'])
                     .optional()

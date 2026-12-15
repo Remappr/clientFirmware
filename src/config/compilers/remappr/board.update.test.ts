@@ -90,6 +90,21 @@ describe('board.update in build.json', () => {
         expect(r.flashmap).toBe('flashmap/dk.overlay')
     })
 
+    it('gives MCUboot\'s USB DFU the board maker\'s ids', () => {
+        const c = clone(golden('radio_nrf'))
+        c.board = {
+            ...c.board,
+            usb: { vendorId: '0x1D50', productId: '0x61AB', dfuProductId: '0x61AC' },
+            update: { mcuboot: true, mcubootDfu: 'usb' },
+        }
+        expect(recipe(c).sysbuild).toMatchObject({
+            REMAPPR_MCUBOOT_DFU_USB_VID: '0x1d50',
+            REMAPPR_MCUBOOT_DFU_USB_PID: '0x61ac',
+        })
+        c.board.update = { mcuboot: true }
+        expect(recipe(c).sysbuild).not.toHaveProperty('REMAPPR_MCUBOOT_DFU_USB_VID')
+    })
+
     it('refuses MCUboot USB DFU without MCUboot', () => {
         const c = clone(golden('promicro_uf2'))
         c.board = { ...c.board, update: { mcubootDfu: 'usb' } }

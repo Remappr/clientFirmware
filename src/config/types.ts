@@ -1113,6 +1113,8 @@ export interface ConfigBoard {
          *  Default: the firmware's development ids. */
         vendorId?: string
         productId?: string
+        /** MCUboot's USB DFU product id under vendorId (default 0x0005). */
+        dfuProductId?: string
         maximumSpeed?: 'full' | 'high'
         interfaces?: (string | { name: string; enabled?: boolean; in?: number; out?: number })[]
     }
