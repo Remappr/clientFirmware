@@ -16,10 +16,22 @@
 import { HID_USAGE_DECODE } from '../../../catalog/entries'
 import type { CanonicalKeyId } from '../../../catalog/types'
 import { DiagnosticBag, type Diagnostic } from '../../diagnostics'
+import {
+    DEF_DIR_VERSION,
+    DEF_REF_SUBS,
+    DefKind,
+    decodeDefDir,
+    defDirFingerprint,
+    parseHoldTapDef,
+    parseHoldTapUse,
+    type DefDirEntry,
+} from './defDir'
 import { MODIFIERS, type Modifier } from '../../keycodes'
 import type {
     CanonAction,
     CanonActionBinding,
+    CanonAltRepeatPair,
+    CanonHoldTapDef,
     CanonAutocorrectEntry,
     CanonSemanticAction,
     CanonCombo,
@@ -298,6 +310,8 @@ interface DecodeCtx {
      *  instead of the synthetic td_N / mm_N. */
     tdName: (subIndex: number) => string | undefined
     mmName: (subIndex: number) => string | undefined
+    /** The hold_tap use TBL_DEF_DIR records for a SUBS index, if any. */
+    subUse?: (subIndex: number) => CanonAction | undefined
 }
 
 // Build a key_press, threading the original mods through (KEY_MODS).
@@ -594,10 +608,12 @@ function decodeTapDance(rec: BehaviorRecord, ctx: DecodeCtx): CanonAction {
         }
         taps.push({
             count: i + 1,
-            action: behaviorToAction(sub, {
-                ...ctx,
-                path: [...ctx.path, 'taps', i + 1],
-            }),
+            action:
+                ctx.subUse?.(rec.subIndex + i) ??
+                behaviorToAction(sub, {
+                    ...ctx,
+                    path: [...ctx.path, 'taps', i + 1],
+                }),
         })
     }
     const def: CanonTapDance = { id: ref, taps }
@@ -639,8 +655,10 @@ function decodeModMorph(rec: BehaviorRecord, ctx: DecodeCtx): CanonAction {
         id: ref,
         mods,
         bindings: [
-            behaviorToAction(sub0, { ...ctx, path: [...ctx.path, 'bindings', 0] }),
-            behaviorToAction(sub1, { ...ctx, path: [...ctx.path, 'bindings', 1] }),
+            ctx.subUse?.(rec.subIndex) ??
+                behaviorToAction(sub0, { ...ctx, path: [...ctx.path, 'bindings', 0] }),
+            ctx.subUse?.(rec.subIndex + 1) ??
+                behaviorToAction(sub1, { ...ctx, path: [...ctx.path, 'bindings', 1] }),
         ],
     }
     // No SUPPRESS flag ⇒ the trigger mods passed through (ZMK keep-mods = all).
@@ -953,6 +971,26 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
               tapDances: new Map<number, string>(),
               modMorphs: new Map<number, string>(),
           }
+    // ── DEF_DIR (optional, client-only) → definition ids, order, unbound
+    //    defs and hold-tap uses. Its TD/MM ids name the composite records
+    //    before they decode, so every reference carries the real id. ──
+    const dir = readDefDir(bytes, frames, table(TableId.DefDir), diag)
+    const useAt = (flags: number): Map<number, CanonAction> =>
+        new Map(
+            dir.uses
+                .filter((u) => (u.flags & DEF_REF_SUBS) === flags)
+                .map((u) => [u.ref, u.action]),
+        )
+    const behaviorUses = useAt(0)
+    const subUses = useAt(DEF_REF_SUBS)
+    for (const e of dir.entries) {
+        const r = behaviors[e.ref]
+        if (e.kind === DefKind.TapDance && r?.type === BehaviorType.TapDance)
+            names.tapDances.set(r.subIndex, e.id)
+        else if (e.kind === DefKind.ModMorph && r?.type === BehaviorType.ModMorph)
+            names.modMorphs.set(r.subIndex, e.id)
+    }
+
     // ── MACRO (optional) → CanonMacro[], named so macroRef (every macro
     // binding) and call steps carry the real name; tap-dance / mod-morph names
     // resolve per-cell via ctx below.
@@ -980,10 +1018,28 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
         modMorphs,
         tdName: (sub) => names.tapDances.get(sub),
         mmName: (sub) => names.modMorphs.get(sub),
+        subUse: (sub) => holdTapUse(subUses.get(sub), subs[sub], dir.holdTaps),
     }
-    const decoded = behaviors.map((rec, i) =>
-        behaviorToAction(rec, { ...ctx, path: ['behaviors', i] }),
+    const decoded = behaviors.map(
+        (rec, i) =>
+            holdTapUse(behaviorUses.get(i), rec, dir.holdTaps) ??
+            behaviorToAction(rec, { ...ctx, path: ['behaviors', i] }),
     )
+    // A composite reached from several records decodes once per record; the
+    // definition is one. The directory's order wins, unlisted ones follow.
+    const ordered = <T extends { id: string }>(defs: T[], kind: number): T[] => {
+        const byId = new Map<string, T>()
+        for (const d of defs) if (!byId.has(d.id)) byId.set(d.id, d)
+        const out: T[] = []
+        for (const e of dir.entries)
+            if (e.kind === kind && byId.has(e.id)) {
+                out.push(byId.get(e.id)!)
+                byId.delete(e.id)
+            }
+        return [...out, ...byId.values()]
+    }
+    tapDances.splice(0, tapDances.length, ...ordered(tapDances, DefKind.TapDance))
+    modMorphs.splice(0, modMorphs.length, ...ordered(modMorphs, DefKind.ModMorph))
     const layers: CanonLayer[] = []
     for (let li = 0; li < numLayers; li++) {
         const bindings: CanonAction[] = []
@@ -1084,6 +1140,11 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
         ? { entries: readAutocorrect(bytes, acT, diag) }
         : undefined
 
+    // ── ALT_REPEAT (optional, id 33): absent = built-in pairs; present and
+    //    empty = no pairs, which `altRepeat: []` keeps. ──
+    const altT = table(TableId.AltRepeat)
+    const altRepeat = altT ? readAltRepeat(bytes, altT, diag) : undefined
+
     // Reassemble the v2 node section from its decoded parts (§4b mouse, §4c
     // personality, §N4b role, §N4c forward-mode + cluster). An unknown personality
     // code, an unset role, and mode-B forwarding each leave their field undefined.
@@ -1159,6 +1220,8 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
         ...(leaderSequences.length ? { leaderSequences } : {}),
         ...(actionBindings.length ? { actionBindings } : {}),
         ...(autocorrect ? { autocorrect } : {}),
+        ...(dir.holdTaps.length ? { holdTaps: dir.holdTaps } : {}),
+        ...(altRepeat ? { altRepeat } : {}),
         ...(node ? { node } : {}),
     }
 
@@ -1166,6 +1229,116 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
 }
 
 /* ── per-table readers ──────────────────────────────────────────────────── */
+
+/**
+ * The hold_tap action a directory use names, when its def still lowers to
+ * `rec` exactly. Otherwise (a timing a config default supplied, say) undefined,
+ * and the record decodes as an inline tap_hold that keeps every field.
+ */
+function holdTapUse(
+    use: CanonAction | undefined,
+    rec: BehaviorRecord | undefined,
+    defs: readonly CanonHoldTapDef[],
+): CanonAction | undefined {
+    if (use?.type !== 'hold_tap' || !rec) return undefined
+    const def = defs.find((d) => d.id === use.ref)
+    if (!def) return undefined
+    const hold = def.bindings[0].replace(/^&/, '')
+    const typeOk =
+        rec.type === BehaviorType.LayerTap
+            ? hold === 'mo'
+            : rec.type === BehaviorType.ModTap && (hold === 'kp' || hold === 'sk')
+    const flags =
+        (def.retroTap ? BehaviorFlags.RETRO_TAP : 0) |
+        (def.holdTriggerOnRelease ? BehaviorFlags.HOLD_TRIGGER_ON_RELEASE : 0)
+    const flavor = FLAVOR_BY_CODE[rec.flavor] ?? 'balanced'
+    if (
+        !typeOk ||
+        flavor !== (def.flavor ?? 'balanced') ||
+        rec.tappingTermMs !== (def.tappingTermMs ?? 0) ||
+        rec.quickTapMs !== (def.quickTapMs ?? 0) ||
+        rec.requirePriorIdleMs !== (def.requirePriorIdleMs ?? 0) ||
+        rec.flags !== flags
+    )
+        return undefined
+    // A layer hold was stored by index; decoded layers are "Layer N".
+    return rec.type === BehaviorType.LayerTap
+        ? { ...use, holdParam: `Layer ${rec.hold}` }
+        : { ...use }
+}
+
+interface DecodedDefDir {
+    entries: DefDirEntry[]
+    holdTaps: CanonHoldTapDef[]
+    uses: { ref: number; flags: number; action: CanonAction }[]
+}
+
+/** TBL_DEF_DIR (34, defDir.ts). Ignored, with a warning, when it is stale (its
+ *  fingerprint no longer matches the keymap) or this client cannot read it. */
+function readDefDir(
+    bytes: Uint8Array,
+    frames: TableFrame[],
+    t: TableFrame | undefined,
+    diag: DiagnosticBag,
+): DecodedDefDir {
+    const empty: DecodedDefDir = { entries: [], holdTaps: [], uses: [] }
+    if (!t) return empty
+    if (t.version !== DEF_DIR_VERSION) {
+        diag.warn(
+            `the definition directory is version ${t.version}, newer than this app reads; ` +
+                'update the app to keep definition names and unbound definitions',
+        )
+        return empty
+    }
+    const dir = decodeDefDir(bytes.subarray(t.start, t.end))
+    if (typeof dir === 'string') {
+        diag.warn(`the definition directory ${dir}, so it was ignored`)
+        return empty
+    }
+    if (dir.fingerprint !== defDirFingerprint(bytes, frames)) {
+        diag.warn(
+            'the definition directory does not match the keymap (an older app saved ' +
+                'over it), so definition names and unbound definitions may be missing',
+        )
+        return empty
+    }
+    const out: DecodedDefDir = { entries: dir.entries, holdTaps: [], uses: [] }
+    for (const e of dir.entries) {
+        if (e.kind === DefKind.HoldTap) {
+            const def = parseHoldTapDef(e.id, e.data)
+            if (def) out.holdTaps.push(def)
+            else diag.warn(`hold-tap "${e.id}" in the definition directory cannot be read`)
+        } else if (e.kind === DefKind.HoldTapUse) {
+            const use = parseHoldTapUse(e.data)
+            if (use)
+                out.uses.push({
+                    ref: e.ref,
+                    flags: e.flags & DEF_REF_SUBS,
+                    action: { type: 'hold_tap', ref: e.id, ...use },
+                })
+        }
+    }
+    return out
+}
+
+// TBL_ALT_REPEAT (33) v1: u16 count, then count × { u8 a, u8 b }.
+function readAltRepeat(
+    bytes: Uint8Array,
+    t: TableFrame,
+    diag: DiagnosticBag,
+): CanonAltRepeatPair[] | undefined {
+    if (t.version !== 1) {
+        diag.warn(`alternate-repeat table version ${t.version} is newer than this app reads`)
+        return undefined
+    }
+    const r = ByteReader.frame(bytes, t)
+    const count = r.u16()
+    if (t.end - t.start !== 2 + count * 2) {
+        diag.error('alternate-repeat table length does not match its count')
+        return undefined
+    }
+    return Array.from({ length: count }, () => ({ a: r.u8(), b: r.u8() }))
+}
 
 // u16 count + count × 16-byte records (BEHAVIOR / SUBS framing). null on overrun.
 function readRecordTable(bytes: Uint8Array, t: TableFrame): BehaviorRecord[] | null {
@@ -1604,6 +1777,7 @@ function readMacros(
                 steps: [],
                 private: true,
                 _redacted: true,
+                _redactedSteps: numSteps,
             })
             continue
         }

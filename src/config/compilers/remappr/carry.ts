@@ -49,6 +49,8 @@ const MODELED_TABLES: ReadonlySet<number> = new Set([
     TableId.Autocorrect,
     TableId.Display,
     TableId.Slider,
+    TableId.AltRepeat,
+    TableId.DefDir,
 ])
 
 /** TBL_RGB flags bit 0: one color map per layer. The config models only a
@@ -145,6 +147,15 @@ export function carryUnmodeledTables(
     const extra: Uint8Array[] = []
     for (const t of from.frames) {
         if (t.id === TableId.Sensor) continue // per entry, below
+        // A newer version than this client reads may name what a save rewrites:
+        // neither carrying it as read nor replacing it is safe.
+        if ((t.id === TableId.AltRepeat || t.id === TableId.DefDir) && t.version > 1) {
+            diag.error(
+                `table ${t.id}: the device config was saved by a newer app; update ` +
+                    'this app before saving so nothing it stored is lost',
+            )
+            continue
+        }
         if (!isCarriedTable(original, t) || written.has(t.id)) continue
         const refusal = carryRefusal(original, t, behaviorsMatch)
         if (refusal) {
@@ -226,6 +237,22 @@ function partFrame(entries: readonly SensorTableEntry[], version: number): Uint8
         dv.setUint32(at + 4, e.value >>> 0, true)
     })
     return out
+}
+
+/** `blob` with one more table (id, version, payload) at the end. */
+export function appendFrame(
+    blob: Uint8Array,
+    id: number,
+    version: number,
+    body: Uint8Array,
+): Uint8Array {
+    const frame = new Uint8Array(8 + body.length)
+    const dv = new DataView(frame.buffer)
+    dv.setUint16(0, id, true)
+    dv.setUint16(2, version, true)
+    dv.setUint32(4, body.length, true)
+    frame.set(body, 8)
+    return withFrames(blob, readBlobFrames(blob).frames, [frame])
 }
 
 /** `blob`'s header with its `frames` (in order) and then `extra` (whole

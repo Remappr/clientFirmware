@@ -742,6 +742,20 @@ export const ActionBindingSchema = z
             '(for example a mouse button or a joystick button).',
     )
 
+/* ── alternate-repeat pairs (TBL_ALT_REPEAT) ──────────────────────────────── */
+
+const HidKeyboardUsage = z.number().int().min(1).max(0xff)
+
+export const AltRepeatPairSchema = z
+    .object({
+        a: HidKeyboardUsage.describe('HID keyboard usage of one key.'),
+        b: HidKeyboardUsage.describe('HID keyboard usage of its opposite.'),
+    })
+    .describe(
+        'Two keys that are each other\'s opposite for &altrepeat. Omit the list ' +
+            'to keep the built-in pairs; an empty list turns them all off.',
+    )
+
 /* ── autocorrect dictionary (§5.2-E, TBL_AUTOCORRECT) ──────────────────── */
 
 /**
@@ -2492,6 +2506,7 @@ const BaseKeymapSchema = z.object({
     leaderSequences: z.array(LeaderSequenceSchema).optional(),
     actionBindings: z.array(ActionBindingSchema).optional(),
     autocorrect: AutocorrectSchema.optional(),
+    altRepeat: z.array(AltRepeatPairSchema).optional(),
     // Whole-node config sections (v2) — validated + preserved, consumed later.
     node: NodeSchema.optional(),
     firmware: FirmwareSettingsSchema.optional(),
@@ -2794,6 +2809,25 @@ export const KeymapSchema = BaseKeymapSchema.superRefine((km, ctx) => {
             })
         }
         seenTypos.add(typo)
+    })
+    // A usage in two pairs (or paired with itself) has no single opposite.
+    const seenUsages = new Set<number>()
+    ;(km.altRepeat ?? []).forEach((p, pi) => {
+        if (p.a === p.b)
+            ctx.addIssue({
+                code: 'custom',
+                message: 'an alternate-repeat pair needs two different keys',
+                path: ['altRepeat', pi, 'b'],
+            })
+        for (const f of ['a', 'b'] as const) {
+            if (seenUsages.has(p[f]) && !(f === 'b' && p.a === p.b))
+                ctx.addIssue({
+                    code: 'custom',
+                    message: `key 0x${p[f].toString(16)} is already in another alternate-repeat pair`,
+                    path: ['altRepeat', pi, f],
+                })
+            seenUsages.add(p[f])
+        }
     })
 })
 

@@ -831,17 +831,16 @@ describe('remappr round-trip (encode → decode → re-encode is byte-stable)', 
         const { config } = decodeRemapprBlob(
             buildRemapprBlob(parseKeymap(json), { configVersion: 1 }).blob,
         )
-        // The custom-behavior grouping isn't on the wire — both cells decode to a
-        // plain tap_hold (MOD_TAP / LAYER_TAP); the holdTaps def is not recovered.
-        expect(config!.holdTaps).toBeUndefined()
-        const a = config!.layers[0].bindings[0]
-        const b = config!.layers[0].bindings[1]
-        if (a.type !== 'tap_hold' || b.type !== 'tap_hold')
-            throw new Error('expected both cells to decode to tap_hold')
-        expect(a.hold).toEqual({ type: 'modifier', modifier: 'LEFT_SHIFT' })
-        expect(a.flavor).toBe('tap-preferred')
-        expect(a.tappingTermMs).toBe(200)
-        expect(b.hold).toEqual({ type: 'layer', layer: 'Layer 1' })
+        // TBL_DEF_DIR keeps the defs and which def each cell uses; a layer
+        // hold names the decoded layer.
+        expect(config!.holdTaps).toEqual([
+            { id: 'ht_shift', flavor: 'tap-preferred', tappingTermMs: 200, bindings: ['&kp', '&kp'] },
+            { id: 'ht_layer', bindings: ['&mo', '&kp'] },
+        ])
+        expect(config!.layers[0].bindings).toEqual([
+            { type: 'hold_tap', ref: 'ht_shift', holdParam: 'LSHIFT', tapParam: 'A' },
+            { type: 'hold_tap', ref: 'ht_layer', holdParam: 'Layer 1', tapParam: 'B' },
+        ])
     })
 
     it('hold_tap with a non-mod / non-layer hold is a diagnosed gap', () => {

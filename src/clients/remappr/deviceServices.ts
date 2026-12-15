@@ -2,19 +2,22 @@
 // of adapter.ts so a node behind the dongle is built the same way as the device
 // on its own transport; plain construction, no new abstraction.
 //
-// A mouse or a joystick has no §19 session and no keymap: it is edited through
-// its settings document (COMMON config verbs) and its live verbs (MOUSE /
-// SENSOR / JOYSTICK, report rate). The same service serves the device on its
+// A mouse or a joystick has no §19 session: it is edited through its settings
+// document (COMMON config verbs) and its live verbs (MOUSE / SENSOR /
+// JOYSTICK, report rate); an image with the behavior engine also holds a
+// button keymap in the same blob (nodeKeymap.ts). The same service serves the device on its
 // own transport and a node behind the dongle; only the site differs — which
 // RPC it borrows or owns, and the short-id every call is addressed to.
 import type { DeviceInfo } from '../../types'
 import { type AxesLayout, axesLayout } from './axesLayout'
 import { buildDeviceConfigApi } from './deviceConfig'
-import { type DiscoveryResult, servesNamespace } from './discovery'
+import { type DiscoveryResult, servesNamespace, verbServed } from './discovery'
+import { discoverCapabilities } from './capabilities'
+import type { NodeKeymapOpts } from './nodeKeymap'
 import { readInputLayout } from './inputLayout'
 import { buildJoystickApi, servesJoystick } from './joystick'
 import { buildMouseMotionApi } from './mouse'
-import { Namespace } from './protocol'
+import { KeyboardVerb, Namespace } from './protocol'
 import { getRateLimits, setReportRate } from './reportRate'
 import type { RemapprRpc } from './rpc'
 import type { SensorApi } from '../../service'
@@ -57,6 +60,30 @@ export function servesMouse(discovery: DiscoveryResult): boolean {
     return !ns?.length || servesNamespace(discovery, Namespace.MOUSE)
 }
 
+/** The behavior engine of a mouse or joystick image that has one (plan v3
+ *  §1): its positions and layer slots (GET_KEYMAP_BOUNDS) and table limits
+ *  (GET_TABLE_LIMITS). Undefined without a config store, on an image whose
+ *  manifest leaves the verb out, or when the bounds cannot be read (the
+ *  buttons then stay settings-only, as on 0.1.0). */
+export async function nodeEngineOf(site: DeviceSite): Promise<NodeKeymapOpts | undefined> {
+    const { rpc, discovery, targetNode } = site
+    if (!hasConfigStore(discovery)) return undefined
+    if (verbServed(discovery, Namespace.KEYBOARD, KeyboardVerb.GET_KEYMAP_BOUNDS) === 'no') return undefined
+    const snap = await discoverCapabilities(rpc, { targetNode, discovery })
+    const bounds = snap.keymapBounds
+    if (!bounds?.numPositions || !bounds.maxLayers) return undefined
+    return {
+        positions: bounds.numPositions,
+        maxLayers: bounds.maxLayers,
+        ...(snap.limits.status === 'known' && !snap.limits.skipped ? { tableLimits: snap.limits.records } : {}),
+        ...(snap.behaviors.status === 'known'
+            ? { builtBehaviorIds: new Set(snap.behaviors.entries.filter((b) => b.built).map((b) => b.id)) }
+            : {}),
+        families: discovery.limits?.families ?? null,
+        featureBitmask: discovery.limits?.featureBitmask ?? 0,
+    }
+}
+
 /** The device's SENSOR API when it serves one: its part list places a mouse's
  *  settings on the pointer part and a joystick's shaping on its AXES parts. */
 function sensorApiOf(site: DeviceSite) {
@@ -77,7 +104,9 @@ export async function buildMouseService(
         targetNode,
     )
     const sensor = sensorApiOf(site)
+    const node = await nodeEngineOf(site)
     return new RemapprMouseService({
+        ...(node ? { node } : {}),
         deviceInfo,
         limits: discovery.limits,
         device: hasConfigStore(discovery)
@@ -176,7 +205,9 @@ export async function buildJoystickService(
     const axes = sensor ? axesOf(rpc, targetNode) : undefined
     const axesSettings =
         sensor && axes ? settingsOf(sensor, axes) : undefined
+    const node = await nodeEngineOf(site)
     return new RemapprJoystickService({
+        ...(node ? { node } : {}),
         deviceInfo,
         limits: discovery.limits,
         device: hasConfigStore(discovery)

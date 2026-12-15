@@ -70,6 +70,24 @@ export function servesNamespace(discovery: DiscoveryResult, namespace: number): 
     return known === undefined || desc.nsVersion <= known
 }
 
+/** Whether the device serves a verb: 'no' when the personality map lacks the
+ *  namespace (or this client cannot read its ns_version) or the manifest does
+ *  not list the verb, 'yes' when the manifest lists it, 'unknown' when the
+ *  device cannot say (firmware without a manifest). A v1 device serves no
+ *  universal verb. 'unknown' means try it, never that the verb is absent. */
+export function verbServed(
+    discovery: DiscoveryResult,
+    namespace: number,
+    verb: number,
+): 'yes' | 'no' | 'unknown' {
+    if (discovery.protoMax < 2) return 'no'
+    if (!discovery.personality) return 'unknown'
+    if (!servesNamespace(discovery, namespace)) return 'no'
+    const desc = discovery.manifest?.namespaces.find((n) => n.namespace === namespace)
+    if (!desc) return 'unknown'
+    return desc.verbs.some((v) => v.verb === verb) ? 'yes' : 'no'
+}
+
 /** The ns_version the device reports for `namespace`, if its manifest says. */
 export function nsVersionOf(discovery: DiscoveryResult, namespace: number): number | undefined {
     return discovery.manifest?.namespaces.find((n) => n.namespace === namespace)?.nsVersion

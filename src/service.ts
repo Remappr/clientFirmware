@@ -47,6 +47,8 @@ import type {
 } from './types'
 
 import type { SideloadApi } from './sideload'
+import type { BehaviorEditingApi } from './behaviorEditing'
+import type { NodeButtonLayer, NodeButtonMapApi } from './clients/remappr/nodeKeymap'
 import type { ConfigKeymap } from './config'
 import type { ConfigDevice } from './config/device'
 import type { ConfigDisplay, ConfigScreenPage, ConfigScreenWidget } from './config/types'
@@ -1047,6 +1049,7 @@ export interface ControlsLayoutApi {
     overridden(): boolean
 }
 
+export type { NodeButtonLayer, NodeButtonMapApi }
 export interface KeyboardService {
     readonly deviceInfo: DeviceInfo
     readonly capabilities: Capabilities
@@ -1130,6 +1133,14 @@ export interface KeyboardService {
     sliders?: SliderApi
     dynamic?: DynamicEntriesApi
     macros?: MacroApi
+    /** CRUD over every behavior collection (macros, composites, rules,
+     *  dictionaries) on one canonical draft with stable references, deletion
+     *  preview and undo. Lands on commit(). Absent = fixed-slot editing only
+     *  through {@link macros} / {@link dynamic}. */
+    readonly behaviorEditing?: BehaviorEditingApi
+    /** Layered button map on an engine-capable mouse or joystick. Staged with
+     *  the device settings and saved by {@link commit}. */
+    readonly buttons?: NodeButtonMapApi
     /** Live switch-matrix readout for the Key Test view. Present only when the
      *  firmware can report raw matrix state over the wire; absent firmwares fall
      *  back to OS-event press detection. */

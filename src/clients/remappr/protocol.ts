@@ -462,6 +462,10 @@ export const KeyboardVerb = {
     GET_KEY_LAYOUT: 0x43,
     /** Built and inert behaviors, paged (arg u8 start). */
     GET_BEHAVIORS: 0x46,
+    /** Paged per-table limits (arg u16 start); see parseTableLimitsPage. */
+    GET_TABLE_LIMITS: 0x47,
+    /** Paged operation support (arg u16 start); see parseOpSupportPage. */
+    GET_OP_SUPPORT: 0x48,
 } as const
 
 /** DONGLE-namespace verbs (relay path; mostly deferred). */
@@ -1584,6 +1588,187 @@ export function parseBehaviorPage(d: Uint8Array): BehaviorPage {
         off += BEHAVIOR_ENTRY_HDR + nameLen
     }
     return { total: d[0], start: d[1], count, inertCells: d[3] | (d[4] << 8), entries }
+}
+
+/* ── KEYBOARD.GET_TABLE_LIMITS (0x47) ──────────────────────────────────── */
+
+/** Unit of a table limit. */
+export const LimitUnit = { COUNT: 0, BYTES: 1, DEPTH: 2 } as const
+/** What a limit bounds: a shared pool, one item, or a cross-field constraint. */
+export const LimitKind = { POOL: 0, PER_ITEM: 1, CONSTRAINT: 2 } as const
+/** Resource IDs inside one table (table 0 is the global scope). */
+export const LimitResource = {
+    /** The table's primary capacity (entries). */
+    PRIMARY: 0,
+    /** Children across all entries (macro steps, combo positions, leader usages,
+     *  conditional ifs, trigger positions). */
+    AGGREGATE: 1,
+    /** Children one entry may hold. */
+    PER_ITEM: 2,
+    DEPTH: 3,
+    RECORDING_SLOTS: 4,
+    RECORDING_LENGTH: 5,
+    LAYER_STACK: 6,
+    /** Highest table format version the image decodes. */
+    FORMAT_VERSION: 7,
+} as const
+
+/** Scope ID of limits that span tables. */
+export const LIMIT_GLOBAL_TABLE = 0
+
+export interface TableLimitRecord {
+    /** Blob table ID (REMAPPR_TBL_*); 0 = global. */
+    table: number
+    /** A {@link LimitResource}; ids above 7 are documented by the firmware. */
+    resource: number
+    unit: (typeof LimitUnit)[keyof typeof LimitUnit]
+    kind: (typeof LimitKind)[keyof typeof LimitKind]
+    max: number
+}
+
+export interface TableLimitsPage {
+    version: number
+    /** Records on the device, counting ones this client skips. */
+    total: number
+    start: number
+    /** Records in this page, counting skipped ones. */
+    count: number
+    records: TableLimitRecord[]
+    /** Records in this page with a unit or kind this client does not know. */
+    skipped: number
+}
+
+/** The GET_TABLE_LIMITS schema version this client reads. */
+export const TABLE_LIMITS_VERSION = 1
+const TABLE_LIMITS_HDR = 7
+const TABLE_LIMITS_REC_BODY = 8 // table, resource, unit, kind, u32 max
+
+/** Build the GET_TABLE_LIMITS arg (u16 start record). */
+export function buildTableLimitsArg(start: number): Uint8Array {
+    return Uint8Array.of(start & 0xff, (start >> 8) & 0xff)
+}
+
+/** Parse one GET_TABLE_LIMITS page: `u8 version | u16 total | u16 start | u16
+ *  count`, then count records `u8 length(=8) | u8 table | u8 resource | u8 unit
+ *  | u8 kind | u32 max`. A longer record is skipped by its length; one with an
+ *  unknown unit or kind is counted but not returned. A short, truncated or
+ *  inconsistent page throws. */
+export function parseTableLimitsPage(d: Uint8Array): TableLimitsPage {
+    if (d.length < TABLE_LIMITS_HDR) throw new Error('table limits page too short')
+    const dv = new DataView(d.buffer, d.byteOffset, d.byteLength)
+    const version = d[0]
+    if (version !== TABLE_LIMITS_VERSION) throw new Error(`table limits version ${version}`)
+    const total = dv.getUint16(1, true)
+    const start = dv.getUint16(3, true)
+    const count = dv.getUint16(5, true)
+    if (start + count > total) throw new Error('table limits page runs past its total')
+    const records: TableLimitRecord[] = []
+    let skipped = 0
+    let off = TABLE_LIMITS_HDR
+    for (let i = 0; i < count; i++) {
+        if (off >= d.length) throw new Error(`table limits page truncated at record ${i}`)
+        const len = d[off]
+        if (len < TABLE_LIMITS_REC_BODY) throw new Error(`table limits record ${i} is ${len} B`)
+        if (off + 1 + len > d.length) throw new Error(`table limits page truncated at record ${i}`)
+        const unit = d[off + 3]
+        const kind = d[off + 4]
+        if (unit > LimitUnit.DEPTH || kind > LimitKind.CONSTRAINT) {
+            skipped++
+        } else {
+            records.push({
+                table: d[off + 1],
+                resource: d[off + 2],
+                unit: unit as TableLimitRecord['unit'],
+                kind: kind as TableLimitRecord['kind'],
+                max: dv.getUint32(off + 5, true),
+            })
+        }
+        off += 1 + len
+    }
+    if (off !== d.length) throw new Error('table limits page has trailing bytes')
+    return { version, total, start, count, records, skipped }
+}
+
+/** Table ID of the opaque definition directory (stable ID, kind, order and
+ *  record reference of reusable definitions). The firmware keeps its bytes
+ *  verbatim; only the client codec reads it. */
+export const LIMIT_DEFINITION_DIRECTORY_TABLE = 34
+
+/* ── KEYBOARD.GET_OP_SUPPORT (0x48) ────────────────────────────────────── */
+
+/** GET_OP_SUPPORT domain IDs; ids above 1 are reserved and skipped. */
+export const OpDomain = { PERIPHERAL: 1 } as const
+
+/** enum remappr_peripheral_kind in firmware order: the op of the PERIPHERAL
+ *  domain, and the `tap` field of the `&peripheral` behavior and its aliases. */
+export const PERIPHERAL_KINDS = [
+    'ENCODER',
+    'DIPSWITCH',
+    'HAPTIC',
+    'AUDIO',
+    'JOYSTICK',
+    'MIDI',
+    'STENO',
+    'SEQUENCER',
+    'WPM',
+    'RAWHID',
+] as const
+
+export interface OpSupportRecord {
+    domain: number
+    op: number
+    /** A driver in this build handles it. */
+    available: boolean
+    /** Bit0: the driver or service is not in this build. */
+    missing: number
+    /** Valid argument range (the encoding bounds on firmware v1). */
+    argMin: number
+    argMax: number
+}
+
+export interface OpSupportPage {
+    version: number
+    total: number
+    start: number
+    count: number
+    records: OpSupportRecord[]
+}
+
+const OP_SUPPORT_REC_BODY = 8 // domain, op, flags, missing, u16 min, u16 max
+
+/** Parse one GET_OP_SUPPORT page: the GET_TABLE_LIMITS header, then `u8
+ *  length(=8) | u8 domain | u8 op | u8 flags | u8 missing | u16 arg_min | u16
+ *  arg_max`. A record of an unknown domain is counted but not returned. */
+export function parseOpSupportPage(d: Uint8Array): OpSupportPage {
+    if (d.length < TABLE_LIMITS_HDR) throw new Error('op support page too short')
+    const dv = new DataView(d.buffer, d.byteOffset, d.byteLength)
+    const version = d[0]
+    if (version !== TABLE_LIMITS_VERSION) throw new Error(`op support version ${version}`)
+    const total = dv.getUint16(1, true)
+    const start = dv.getUint16(3, true)
+    const count = dv.getUint16(5, true)
+    if (start + count > total) throw new Error('op support page runs past its total')
+    const records: OpSupportRecord[] = []
+    let off = TABLE_LIMITS_HDR
+    for (let i = 0; i < count; i++) {
+        if (off >= d.length) throw new Error(`op support page truncated at record ${i}`)
+        const len = d[off]
+        if (len < OP_SUPPORT_REC_BODY) throw new Error(`op support record ${i} is ${len} B`)
+        if (off + 1 + len > d.length) throw new Error(`op support page truncated at record ${i}`)
+        if (d[off + 1] === OpDomain.PERIPHERAL) {
+            records.push({
+                domain: d[off + 1],
+                op: d[off + 2],
+                available: (d[off + 3] & 1) !== 0,
+                missing: d[off + 4],
+                argMin: dv.getUint16(off + 5, true),
+                argMax: dv.getUint16(off + 7, true),
+            })
+        }
+        off += 1 + len
+    }
+    if (off !== d.length) throw new Error('op support page has trailing bytes')
+    return { version, total, start, count, records }
 }
 
 /** Build the `u32 offset | u16 want` arg for READ_CONFIG_CHUNK. */

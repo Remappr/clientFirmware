@@ -24,6 +24,7 @@ import {
     hasConfigStore,
     type DeviceSite,
 } from './deviceServices'
+import { discoverCapabilities } from './capabilities'
 import { discover, type DiscoveryResult } from './discovery'
 import { warmRemapprIdentity } from './identity'
 import { buildClusterApi } from './clusterView'
@@ -319,6 +320,10 @@ export const remapprAdapter: FirmwareAdapter = {
             }
 
             const loaded = await loadDeviceConfig(rpc, discovery)
+            const snapshot = recovery ? undefined : await discoverCapabilities(rpc, {
+                discovery,
+                revision: loaded.configVersion,
+            })
             // Its parts (the battery part above all) where it serves SENSOR.
             const sensor = servesSensor(discovery)
                 ? buildSensorApi(rpc, { writable: !recovery })
@@ -341,6 +346,12 @@ export const remapprAdapter: FirmwareAdapter = {
                       : {}),
                 ...(loaded.deviceBlob ? { deviceBlob: loaded.deviceBlob } : {}),
                 limits: discovery.limits,
+                ...(snapshot?.limits.status === 'known' && snapshot.limits.skipped === 0
+                    ? { tableLimits: snapshot.limits.records }
+                    : {}),
+                ...(snapshot?.behaviors.status === 'known'
+                    ? { builtBehaviorIds: new Set(snapshot.behaviors.entries.filter((b) => b.built).map((b) => b.id)) }
+                    : {}),
                 ...(discovery.blePeer ? { blePeer: true } : {}),
                 hwCaps: discovery.personality?.hwCaps,
                 sensor,

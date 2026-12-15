@@ -9,6 +9,7 @@ import { buildRemapprDeviceBlob } from '../../config/compilers/remappr/device'
 import { TransportError } from '../../errors'
 
 import { buildDeviceConfigApi, emptyDeviceConfig } from './deviceConfig'
+import { makeKeylessConfig } from './configRead'
 import { Cmd, Namespace, Status } from './protocol'
 import type { RemapprRpc, UniversalReply } from './rpc'
 
@@ -405,5 +406,39 @@ describe('buildDeviceConfigApi.write through the dongle', () => {
             'WRITE_CONFIG_CHUNK failed: ERR_STATE',
         )
         expect(count(dev, Cmd.WRITE_CONFIG_BEGIN)).toBe(1)
+    })
+})
+
+describe('buildDeviceConfigApi on a mouse with a button keymap', () => {
+    const KEYMAP = {
+        ...makeKeylessConfig('Travel mouse'),
+        layers: [{ name: 'Base', bindings: Array.from({ length: 8 }, () => ({ type: 'transparent' as const })) }],
+        macros: [{ id: 'hello', steps: [{ type: 'tap' as const, key: 'key.keyboard_a' }] }],
+    }
+    const mouseApi = (dev: FakeDevice) =>
+        buildDeviceConfigApi(dev.rpc, { personality: 'mouse', name: 'Travel mouse', writable: true })
+
+    it('writes settings and keymap in one push, and a settings save keeps the keymap', async () => {
+        const dev = fakeDevice({ active: buildRemapprDeviceBlob(MOUSE_DOC, { configVersion: 6 }), version: 6 })
+        const api = mouseApi(dev)
+        expect((await api.read()).keymap).toBeUndefined()
+        expect(await api.writeNode(MOUSE_DOC, { keymap: KEYMAP })).toBe(7)
+        const after = await api.read()
+        expect(after.keymap?.macros?.map((m) => m.id)).toEqual(['hello'])
+
+        // Another tool bumps nothing; a settings-only save carries the keymap.
+        expect(await api.write({ ...MOUSE_DOC, mouse: { cpi: 800 } })).toBe(8)
+        const again = await api.read()
+        expect(again.config.mouse?.cpi).toBe(800)
+        expect(again.keymap?.macros?.map((m) => m.id)).toEqual(['hello'])
+    })
+
+    it('re-reads the blob to keep when the version moved since its read', async () => {
+        const dev = fakeDevice({ active: buildRemapprDeviceBlob(MOUSE_DOC, { configVersion: 1 }), version: 1 })
+        const writer = mouseApi(dev)
+        await writer.writeNode(MOUSE_DOC, { keymap: KEYMAP })
+        // A second client that never read saves settings only.
+        expect(await mouseApi(dev).write(MOUSE_DOC)).toBe(3)
+        expect((await writer.read()).keymap?.macros?.map((m) => m.id)).toEqual(['hello'])
     })
 })
