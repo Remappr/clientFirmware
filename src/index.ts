@@ -114,7 +114,7 @@ export type {
     ProbeHint,
 } from './adapter'
 export { hidFiltersOf } from './adapter'
-export { mergeByUid, type MergedLink } from './linkMerge'
+export { failoverLink, mergeByUid, type MergedLink } from './linkMerge'
 
 // Firmware-neutral sideload facade. An adapter declares the sources it accepts
 // and parses them itself; the app renders one affordance per declared format and
