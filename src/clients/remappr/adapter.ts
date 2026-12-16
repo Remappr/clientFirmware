@@ -16,7 +16,7 @@ import { readTransportIds, type Transport } from '../../transport'
 import type { DeviceKind } from '../../devices/types'
 import type { DeviceInfo } from '../../types'
 import { loadOrCreateIdentity, RemapprSession } from './auth'
-import { loadDeviceConfig, makeKeylessConfig } from './configRead'
+import { makeKeylessConfig } from './configRead'
 import { buildDeviceConfigApi } from './deviceConfig'
 import { deviceKind, isRecovery, RECOVERY_READ_ONLY } from './deviceKind'
 import {
@@ -25,7 +25,6 @@ import {
     hasConfigStore,
     type DeviceSite,
 } from './deviceServices'
-import { discoverCapabilities } from './capabilities'
 import { discover, type DiscoveryResult } from './discovery'
 import {
     IDENTITY_READ_LEN,
@@ -37,12 +36,8 @@ import {
 } from './deviceIdentity'
 import { KIND_BY_NODE_PERSONALITY } from './nodeView'
 import { warmRemapprIdentity } from './identity'
-import { buildClusterApi } from './clusterView'
 import { buildNodesApi } from './nodeView'
-import { buildSensorApi, servesSensor } from './sensor'
-import { buildHostValuesApi, servesHost } from './hostValues'
-import { buildScreensApi } from './screens'
-import { buildUnicodeApi } from './unicodeView'
+import { buildKeyboardService } from './keyboardBuild'
 import {
     BLE_CONTROL_CHAR_UUID,
     BLE_SERVICE_UUID,
@@ -387,67 +382,14 @@ export const remapprAdapter: FirmwareAdapter = {
                 })
             }
 
-            const loaded = await loadDeviceConfig(rpc, discovery)
-            const snapshot = recovery ? undefined : await discoverCapabilities(rpc, {
+            return await buildKeyboardService(rpc, {
                 discovery,
-                revision: loaded.configVersion,
-            })
-            // Its parts (the battery part above all) where it serves SENSOR.
-            const sensor = servesSensor(discovery)
-                ? buildSensorApi(rpc, { writable: !recovery })
-                : undefined
-
-            return new RemapprKeyboardService({
-                rpc,
                 deviceInfo,
-                config: loaded.config,
-                configVersion: loaded.configVersion,
-                layouts: loaded.layouts,
-                activeLayoutId: loaded.activeLayoutId,
-                maxLayers: loaded.maxLayers,
-                // A config this client could not decode is never offered for
-                // saving: the placeholder would overwrite the real one.
-                ...(recovery
-                    ? { readOnlyReason: RECOVERY_READ_ONLY }
-                    : loaded.unreadable
-                      ? { readOnlyReason: loaded.unreadable }
-                      : {}),
-                ...(loaded.deviceBlob ? { deviceBlob: loaded.deviceBlob } : {}),
-                limits: discovery.limits,
-                ...(snapshot?.limits.status === 'known' && snapshot.limits.skipped === 0
-                    ? { tableLimits: snapshot.limits.records }
-                    : {}),
-                ...(snapshot?.behaviors.status === 'known'
-                    ? { builtBehaviorIds: new Set(snapshot.behaviors.entries.filter((b) => b.built).map((b) => b.id)) }
-                    : {}),
-                ...(discovery.blePeer ? { blePeer: true } : {}),
-                hwCaps: discovery.personality?.hwCaps,
-                sensor,
-                // A firmware that draws screens from its config serves the
-                // host values they show.
-                ...(servesHost(discovery)
-                    ? {
-                          hostValues: buildHostValuesApi(rpc),
-                          screens: buildScreensApi(sensor),
-                      }
-                    : {}),
+                capBits,
+                ...(recovery ? { readOnlyReason: RECOVERY_READ_ONLY } : {}),
                 // A dongle relays to bonded nodes; a direct keyboard returns an
-                // empty roster. Read-only views today (relayed-write HW-pending).
+                // empty roster.
                 nodes: buildNodesApi(rpc),
-                // Cluster diagnostics only when the firmware wired a source and
-                // advertised it (Cap.CLUSTER_DIAG). A null capBits means a
-                // pre-capability firmware with no cluster diagnostics → omit.
-                cluster:
-                    capBits !== null && (capBits & Cap.CLUSTER_DIAG) !== 0
-                        ? buildClusterApi(rpc)
-                        : undefined,
-                // §5.2-E: only where the firmware wired unicode ops and said so
-                // (Cap.UNICODE). The verbs answer ERR_CMD otherwise, and a null
-                // capBits is a firmware that predates them entirely → omit.
-                unicode:
-                    !recovery && capBits !== null && (capBits & Cap.UNICODE) !== 0
-                        ? buildUnicodeApi(rpc)
-                        : undefined,
             })
         } catch (err) {
             await rpc.close({ abortTransport: true }).catch(() => undefined)
