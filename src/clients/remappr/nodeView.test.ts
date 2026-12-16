@@ -8,8 +8,9 @@ import { parseKeymap } from '../../config'
 import { buildRemapprBlob } from '../../config/compilers/remappr'
 
 import { crc16Kermit } from './deviceIdentity'
-import { buildNodesApi } from './nodeView'
+import { buildNodesApi, SEALED_RELAY_REASON } from './nodeView'
 import {
+    Cap,
     Cmd,
     CommonVerb,
     DongleVerb,
@@ -91,8 +92,9 @@ const ROSTER = new Uint8Array([
 ])
 
 /** An identity block carrying only the uid field (firmware lib/identity). */
-function identityBlock(uid: number[]): Uint8Array {
-    const body = [0x52, 0x4d, 0x50, 0x52, 2, 0, uid.length + 2, 0x04, uid.length, ...uid]
+function identityBlock(uid: number[], flags?: number): Uint8Array {
+    const fields = [0x04, uid.length, ...uid, ...(flags === undefined ? [] : [0x02, 1, flags])]
+    const body = [0x52, 0x4d, 0x50, 0x52, 2, 0, fields.length, ...fields]
     const crc = crc16Kermit(Uint8Array.from(body))
     return Uint8Array.from([...body, crc & 0xff, crc >> 8])
 }
@@ -126,6 +128,14 @@ function makeRpc(
         configStore?: boolean
         /** GET_IDENTITY uid per node short-id; others answer ERR_CMD. */
         uids?: Record<number, number[]>
+        /** Identity flags the nodes with a uid report. */
+        identityFlags?: number
+        /** Every relayed call, as `ns:verb@target`. */
+        calls?: string[]
+        /** GET_CAPABILITIES bits the node answers with. */
+        caps?: number
+        /** The dongle's own GET_IDENTITY block (target 0). */
+        dongleIdentity?: Uint8Array
     } = {},
 ): FakeRpc {
     const state: FakeRpc = {
@@ -148,6 +158,7 @@ function makeRpc(
             o: { targetNode?: number } = {},
         ): Promise<UniversalReply> {
             const target = o.targetNode ?? 0
+            opts.calls?.push(`${namespace}:${verb}@${target}`)
             if (namespace === Namespace.DONGLE && verb === DongleVerb.LIST_NODES) {
                 return opts.roster ? ok(opts.roster) : errCmd
             }
@@ -185,9 +196,26 @@ function makeRpc(
             ) {
                 return ok(limitsBytes())
             }
+            if (
+                namespace === Namespace.COMMON &&
+                verb === Cmd.GET_CAPABILITIES &&
+                opts.caps !== undefined
+            ) {
+                const d = new Uint8Array(4)
+                new DataView(d.buffer).setUint32(0, opts.caps, true)
+                return ok(d)
+            }
+            if (
+                namespace === Namespace.COMMON &&
+                verb === CommonVerb.GET_IDENTITY &&
+                target === 0 &&
+                opts.dongleIdentity
+            ) {
+                return ok(opts.dongleIdentity)
+            }
             const uid = opts.uids?.[target]
             if (namespace === Namespace.COMMON && verb === CommonVerb.GET_IDENTITY && uid) {
-                return ok(identityBlock(uid))
+                return ok(identityBlock(uid, opts.identityFlags))
             }
             if (namespace === Namespace.COMMON && verb === Cmd.READ_CONFIG_CHUNK) {
                 const dv = new DataView(arg.buffer, arg.byteOffset, arg.byteLength)
@@ -346,10 +374,30 @@ describe('buildNodesApi.list', () => {
 
         const first = await api.list()
         expect(first.map((n) => n.uid)).toEqual(['dead000000000001', undefined, undefined])
-        expect(fake.targets).toEqual([2, 3])
+        // The dongle's own identity first (0): an older one lists no nodes.
+        expect(fake.targets).toEqual([0, 2, 3])
         await api.list()
         // The answer is kept; the node without one is asked again.
-        expect(fake.targets).toEqual([2, 3, 3])
+        expect(fake.targets).toEqual([0, 2, 3, 0, 3])
+    })
+
+    it('takes node uids from the dongle identity, relaying nothing', async () => {
+        const roster = new Uint8Array([
+            ...nodeRecordBytes(0x0002, 1, 0x03, 0, -50, [1]),
+            ...nodeRecordBytes(0x0005, 2, 0x03, 0, -50, [2]),
+        ])
+        const node = (uid: number, pers: number, sid: number): number[] => [
+            0x09, 12, ...Array(7).fill(0), uid, pers, 0b11, sid, 0,
+        ]
+        const fields = [0x01, 1, 4, ...node(0xaa, 2, 5), ...node(0xbb, 1, 2)]
+        const body = [0x52, 0x4d, 0x50, 0x52, 2, 0, fields.length, ...fields]
+        const crc = crc16Kermit(Uint8Array.from(body))
+        const dongleId = Uint8Array.from([...body, crc & 0xff, crc >> 8])
+        const fake = makeRpc({ roster, dongleIdentity: dongleId })
+
+        const nodes = await buildNodesApi(fake.rpc).list()
+        expect(nodes.map((n) => n.uid)).toEqual(['00000000000000bb', '00000000000000aa'])
+        expect(fake.targets).toEqual([0]) // one local read, no relayed one
     })
 
     it('returns [] for a directly-attached (non-dongle) device', async () => {
@@ -358,8 +406,8 @@ describe('buildNodesApi.list', () => {
     })
 })
 
-describe('buildNodesApi.open (read-only node view)', () => {
-    it('assembles a relayed read into a read-only service', async () => {
+describe('buildNodesApi.open (keyboard node view)', () => {
+    it('assembles a relayed read into an editable service', async () => {
         const { rpc, targets } = makeRpc({ roster: ROSTER })
         const svc = await buildNodesApi(rpc).open(0x0007)
 
@@ -367,12 +415,9 @@ describe('buildNodesApi.open (read-only node view)', () => {
         expect(targets.length).toBeGreaterThan(0)
         expect(targets.every((t) => t === 0x0007)).toBe(true)
 
-        // Read-only contract.
-        expect(svc.capabilities.readOnly).toBe(true)
-        expect(svc.capabilities.rename).toBe(false)
-        expect(svc.capabilities.reorderLayers).toBe(false)
-        expect(svc.capabilities.variableLayerCount).toBe(false)
-        expect(svc.keyTest).toBeUndefined()
+        // Editable over the relay; the dongle forwards no live key events.
+        expect(svc.capabilities.readOnly).toBeFalsy()
+        expect(svc.capabilities.rename).toBe(true)
         expect(svc.nodes).toBeUndefined() // no nesting
 
         // Device identity comes from the relayed device-info.
@@ -388,17 +433,53 @@ describe('buildNodesApi.open (read-only node view)', () => {
         expect(geom.layouts[0].keys).toHaveLength(4) // synthetic grid fallback
     })
 
-    it('rejects every edit', async () => {
-        const { rpc } = makeRpc({ roster: ROSTER })
+    it('stays read-only for a node that wants a sealed session', async () => {
+        const { rpc } = makeRpc({
+            roster: ROSTER,
+            uids: { 7: [1, 2, 3, 4, 5, 6, 7, 8] },
+            identityFlags: 1, // AUTH_REQUIRED
+        })
         const svc = await buildNodesApi(rpc).open(0x0007)
+
+        expect(svc.capabilities.readOnly).toBe(true)
+        expect(svc.capabilities.readOnlyReason).toBe(SEALED_RELAY_REASON)
 
         await expect(
             svc.setKey(0, 0, { kind: 'transparent', params: [] } as never),
-        ).rejects.toThrow(/read-only/i)
-        await expect(svc.addLayer()).rejects.toThrow(/read-only/i)
-        await expect(svc.removeLayer(0)).rejects.toThrow(/read-only/i)
-        await expect(svc.renameLayer(0, 'x')).rejects.toThrow(/read-only/i)
-        await expect(svc.commit()).rejects.toThrow(/read-only/i)
+        ).rejects.toThrow(SEALED_RELAY_REASON)
+        await expect(svc.addLayer()).rejects.toThrow(SEALED_RELAY_REASON)
+        await expect(svc.removeLayer(0)).rejects.toThrow(SEALED_RELAY_REASON)
+        await expect(svc.renameLayer(0, 'x')).rejects.toThrow(SEALED_RELAY_REASON)
+        await expect(svc.commit()).rejects.toThrow(SEALED_RELAY_REASON)
+    })
+
+    it('gets cluster status, read through the relay, when the node has it', async () => {
+        const without = await buildNodesApi(makeRpc({ roster: ROSTER }).rpc).open(0x0007)
+        expect(without.cluster).toBeUndefined()
+
+        const calls: string[] = []
+        const { rpc } = makeRpc({ roster: ROSTER, caps: Cap.CLUSTER_DIAG, calls })
+        const svc = await buildNodesApi(rpc).open(0x0007)
+        expect(svc.cluster).toBeDefined()
+        calls.length = 0
+        await svc.cluster!.getDiag().catch(() => undefined)
+        expect(calls).toEqual([`${Namespace.COMMON}:${CommonVerb.GET_CLUSTER_DIAG}@7`])
+    })
+
+    it('sends its config writes to the node as COMMON verbs', async () => {
+        const calls: string[] = []
+        const { rpc } = makeRpc({ roster: ROSTER, calls })
+        const svc = await buildNodesApi(rpc).open(0x0007)
+        calls.length = 0
+
+        await svc.renameLayer(0, 'Base').catch(() => undefined)
+        await svc.commit().catch(() => undefined)
+
+        // Staging went out as universal COMMON frames to the node, never the
+        // dongle itself.
+        expect(calls.length).toBeGreaterThan(0)
+        expect(calls.every((c) => c.endsWith('@7'))).toBe(true)
+        expect(calls).toContain(`${Namespace.COMMON}:${Cmd.WRITE_CONFIG_BEGIN}@7`)
     })
 
     it('names a node a keyboard only when it says it is one', async () => {

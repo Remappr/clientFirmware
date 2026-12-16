@@ -139,6 +139,19 @@ describe('dongle nodes (field 0x09)', () => {
     })
 })
 
+describe('dongle node short-id', () => {
+    it('reads it from the 12-byte field, none from the 10-byte one', () => {
+        const report = block([
+            0x09, 12, 1, 2, 3, 4, 5, 6, 7, 8, 1, 0b11, 0x02, 0x01,
+            0x09, 10, 9, 9, 9, 9, 9, 9, 9, 9, 2, 0,
+        ])
+        expect(parseIdentity(report)?.nodes?.map((n) => n.shortId)).toEqual([
+            0x0102,
+            undefined,
+        ])
+    })
+})
+
 describe('readIdentity (GET_IDENTITY)', () => {
     it('asks COMMON GET_IDENTITY on the target and parses the reply', async () => {
         const calls: unknown[][] = []
