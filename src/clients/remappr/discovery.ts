@@ -28,14 +28,10 @@ import { type RemapprRpc, RELAY_READ_RETRIES } from './rpc'
 
 // pattern-check: skip — a numeric tuning constant; DiscoveryResult below is
 // pre-existing (unchanged), not a new interface.
-/** Bootstrap timeout for the legacy GET_DEVICE_INFO probe. A directly-attached
- *  keyboard answers it in milliseconds; a dongle has no legacy dispatcher and
- *  drops it, so a long wait there is pure latency. Keep it short — on timeout the
- *  probe falls back to the universal COMMON verb (which both a keyboard and a
- *  dongle answer), so a slow keyboard is not misclassified, only delayed by one
- *  extra round trip. This is what makes connecting to a dongle feel instant
- *  instead of ~1.5 s. */
-const LEGACY_PROBE_TIMEOUT_MS = 400
+/** Bootstrap timeout for the universal GET_DEVICE_INFO probe. Every current
+ *  device answers it in milliseconds; only a proto-v1 device stays silent, and
+ *  it then gets the legacy probe. */
+const PROBE_TIMEOUT_MS = 400
 
 export interface DiscoveryResult {
     protoMax: number
@@ -113,28 +109,21 @@ export async function discover(
     let diData: Uint8Array
     if (target === 0) {
         try {
-            diData = (
-                await rpc.callPlain(
-                    Cmd.GET_DEVICE_INFO,
-                    undefined,
-                    LEGACY_PROBE_TIMEOUT_MS,
-                )
-            ).data
-        } catch {
-            // No legacy dispatcher answered (a dongle drops non-0xE2 frames):
-            // fall back to the universal COMMON discovery verb addressed to the
-            // device itself (§7.2). A dongle replies here as a ROLE_DONGLE device.
+            // Universal first: every proto-v2 device answers it, a dongle too
+            // (it drops legacy frames, so a legacy-first probe always waited
+            // out its timeout there).
             const r = await rpc.callUniversalPlain(
                 Namespace.COMMON,
                 Cmd.GET_DEVICE_INFO,
                 undefined,
-                { targetNode: 0 },
+                { targetNode: 0, timeoutMs: PROBE_TIMEOUT_MS },
             )
             if (r.status !== Status.OK)
-                throw new Error(
-                    `GET_DEVICE_INFO → ${statusName(r.status)}`,
-                )
+                throw new Error(`GET_DEVICE_INFO → ${statusName(r.status)}`)
             diData = r.data
+        } catch {
+            // A proto-v1 device has no universal dispatcher: ask the legacy way.
+            diData = (await rpc.callPlain(Cmd.GET_DEVICE_INFO)).data
         }
     } else {
         // Relayed: legacy verbs keep their number under COMMON, so GET_DEVICE_INFO

@@ -147,6 +147,6 @@ describe('discover (node-aware)', () => {
                 data: new Uint8Array(),
             }),
         } as unknown as RemapprRpc
-        await expect(discover(rpc)).rejects.toThrow(/GET_DEVICE_INFO/)
+        await expect(discover(rpc)).rejects.toThrow(/no legacy reply/)
     })
 })

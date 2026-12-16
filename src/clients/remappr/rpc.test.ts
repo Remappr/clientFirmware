@@ -364,7 +364,9 @@ describe('discover()', () => {
                     const uch = parseUch(frame, 1)
                     const verb = frame[1 + UCH_LEN]
                     const data =
-                        verb === CommonVerb.GET_PERSONALITY_MAP
+                        verb === Cmd.GET_DEVICE_INFO
+                            ? deviceInfoBytes(2, 5)
+                            : verb === CommonVerb.GET_PERSONALITY_MAP
                             ? personalityBytes()
                             : verb === CommonVerb.GET_MANIFEST
                               ? manifestBytes()
@@ -377,8 +379,9 @@ describe('discover()', () => {
         expect(d.protoMax).toBe(2)
         expect(d.personality?.personality).toBe(1)
         expect(d.limits?.maxSealedChunk).toBe(16)
-        // The COMMON verb mask (0x7e) lists GET_MANIFEST (bit 5): it is read.
-        expect(universalCalls).toBe(3)
+        // Device info goes universal first; the COMMON verb mask (0x7e) lists
+        // GET_MANIFEST (bit 5): it is read.
+        expect(universalCalls).toBe(4)
         expect(d.manifest?.namespaces).toEqual([
             {
                 namespace: Namespace.JOYSTICK,
@@ -390,7 +393,7 @@ describe('discover()', () => {
         await rpc.close({ abortTransport: true })
     })
 
-    it('stays legacy on a proto-v1 device (no universal calls)', async () => {
+    it('falls back to legacy on a proto-v1 device (one unanswered universal probe)', async () => {
         let universalCalls = 0
         const rpc = createRemapprRpc(
             makeTransport((frame, enqueue) => {
@@ -403,7 +406,7 @@ describe('discover()', () => {
         expect(d.protoMax).toBe(1)
         expect(d.personality).toBeUndefined()
         expect(d.limits).toBeUndefined()
-        expect(universalCalls).toBe(0)
+        expect(universalCalls).toBe(1)
         await rpc.close({ abortTransport: true })
     })
 })
