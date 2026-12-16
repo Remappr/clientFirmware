@@ -3,9 +3,9 @@
 // DONGLE roster to firmware-neutral NodeViews; open() gives a mouse or a
 // joystick the same service it has on its own transport, every call relayed
 // to its short-id (they hold no §19 session, so their changes go plaintext),
-// and a keyboard a READ-ONLY RemapprKeyboardService (its changes need the
-// sealed relay session, not proven on hardware yet). The dongle's RPC is
-// shared; node views never tear it down.
+// and a keyboard its RemapprKeyboardService over relayRpc (read-only when the
+// node wants a sealed session, which the relay does not carry yet). The
+// dongle's RPC is shared; node views never tear it down.
 import type {
     KeyboardService,
     NodeClusterRole,
@@ -16,7 +16,6 @@ import type { DeviceKind } from '../../devices/types'
 import type { DeviceInfo } from '../../types'
 import { Personality } from '../../config/compilers/remappr/blobWriter'
 
-import { loadDeviceConfig } from './configRead'
 import { deviceKind } from './deviceKind'
 import {
     buildJoystickService,
@@ -38,10 +37,12 @@ import {
     type LinkStats,
     type PipeTable,
 } from './nodes'
+import { Cap, Cmd, parseCapabilities, Status } from './protocol'
 import type { DeviceInfo as RawDeviceInfo, NodeRecord } from './protocol'
 import type { RemapprRpc } from './rpc'
-import { RemapprKeyboardService } from './service'
 import { readIdentity, uidHex } from './deviceIdentity'
+import { buildKeyboardService } from './keyboardBuild'
+import { relayRpc } from './relayRpc'
 
 /** "0x0007"-style short-id, for labels and node device names. */
 const hexId = (shortId: number): string =>
@@ -158,6 +159,10 @@ type NodeViewOpener = (
     uid: string | undefined,
 ) => Promise<KeyboardService>
 
+/** Why a keyboard behind the dongle that wants a sealed session opens read-only. */
+export const SEALED_RELAY_REASON =
+    'This keyboard only takes changes over a secured link, which the dongle cannot carry yet. Connect it over USB to edit it.'
+
 /** Node kinds with their own view; any other node opens as a keymap. */
 const VIEW_BY_KIND: Readonly<Partial<Record<DeviceKind, NodeViewOpener>>> = {
     mouse: (rpc, id, discovery, uid) =>
@@ -188,6 +193,15 @@ export function buildNodesApi(rpc: RemapprRpc): NodesApi {
     return {
         async list(): Promise<NodeView[]> {
             const records = await listNodes(rpc)
+            if (records.length === 0) return []
+            // The dongle's own identity names its nodes by short-id: one local
+            // read instead of a relayed one per node (older dongles: relayed).
+            const own = await readIdentity(rpc).catch(() => null)
+            for (const n of own?.nodes ?? []) {
+                const r = records.find((x) => x.shortId === n.shortId)
+                const uid = uidHex(n)
+                if (r && uid) uids.set(uidKey(r), uid)
+            }
             const views: NodeView[] = []
             // One relayed read at a time: the relay serves one request.
             for (const r of records) {
@@ -204,28 +218,27 @@ export function buildNodesApi(rpc: RemapprRpc): NodesApi {
             const uid = uidHex(await readIdentity(rpc, id))
             const openView = VIEW_BY_KIND[deviceKind(discovery)]
             if (openView) return openView(rpc, id, discovery, uid)
-            const loaded = await loadDeviceConfig(rpc, discovery, {
-                targetNode: id,
-            })
             // Unknown kinds open as a keymap too; only a node that says it is a
             // keyboard is named one.
             const what =
                 discovery.personality?.personality === Personality.keyboard
                     ? KIND_NAME.keyboard
                     : undefined
-
-            return new RemapprKeyboardService({
-                rpc,
+            const relayed = relayRpc(rpc, id)
+            const caps = await relayed
+                .callPlain(Cmd.GET_CAPABILITIES)
+                .then((r) => (r.status === Status.OK ? parseCapabilities(r.data) : null))
+                .catch(() => null)
+            // Edits ride the relay in plaintext; firmware that wants a §19
+            // session for them (or predates saying so) stays read-only.
+            const sealed = caps === null || (caps & Cap.AUTH) !== 0
+            return buildKeyboardService(relayed, {
+                discovery,
                 deviceInfo: nodeDeviceInfo(id, discovery.deviceInfo, what, uid),
-                config: loaded.config,
-                configVersion: loaded.configVersion,
-                layouts: loaded.layouts,
-                activeLayoutId: loaded.activeLayoutId,
-                maxLayers: loaded.maxLayers,
-                limits: discovery.limits,
-                // No session, no keyTest, edits throw. The view borrows the
-                // dongle's RPC, so it must not close it on disconnect.
-                readOnly: true,
+                capBits: caps,
+                ...(sealed ? { readOnlyReason: SEALED_RELAY_REASON } : {}),
+                // The view borrows the dongle's RPC: disconnecting it must not
+                // close the dongle.
                 sharesTransport: true,
             })
         },

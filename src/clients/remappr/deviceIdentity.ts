@@ -18,8 +18,10 @@ const CRC_LEN = 2
 /** Bytes to request: the largest block fits (a dongle listing its nodes sends
  *  up to 140 B); a device answers its own report size. */
 export const IDENTITY_READ_LEN = 256
-/** One node field: uid[8] | personality | state. */
-const NODE_LEN = 10
+/** One node field: uid[8] | personality | state | u16 LE short_id. The first
+ *  dongle images send it without the short_id. */
+const NODE_LEN = 12
+const NODE_MIN_LEN = 10
 
 /** State bits of a node field (wire_constants.h REMAPPR_WIRE_IDN_*). */
 export const NodeState = {
@@ -33,6 +35,8 @@ export interface IdentityNode {
     personality: number
     /** Bit n = 1 << NodeState.* */
     state: number
+    /** Its relay address (LIST_NODES short-id); absent from older dongles. */
+    shortId?: number
 }
 
 export const IdentityFlag = {
@@ -88,8 +92,10 @@ const FIELDS: ReadonlyMap<number, Setter> = new Map<number, Setter>([
 
 /** A node field as a one-entry list, empty when it is too short. */
 function nodeOf(v: Uint8Array): IdentityNode[] {
-    if (v.length < NODE_LEN) return []
-    return [{ uid: v.slice(0, 8), personality: v[8], state: v[9] }]
+    if (v.length < NODE_MIN_LEN) return []
+    const node: IdentityNode = { uid: v.slice(0, 8), personality: v[8], state: v[9] }
+    if (v.length >= NODE_LEN) node.shortId = v[10] | (v[11] << 8)
+    return [node]
 }
 
 /** CRC-16/CCITT (Kermit), = firmware remappr_crc16_ccitt. */
