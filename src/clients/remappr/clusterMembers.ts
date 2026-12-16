@@ -12,24 +12,26 @@
 import type { KeyboardService, MembersApi, MemberView } from '../../service'
 import type { DeviceInfo } from '../../types'
 
-import { loadDeviceConfig } from './configRead'
+import { buildKeyboardService } from './keyboardBuild'
 import { deviceKind } from './deviceKind'
 import { buildJoystickService, buildMouseService, type DeviceSite } from './deviceServices'
 import { hasFlag, IdentityFlag, readIdentity, uidHex } from './deviceIdentity'
 import { discover } from './discovery'
 import { listNodes } from './nodes'
 import {
+    Cap,
     ClusterLink,
+    Cmd,
     ClusterVerb,
     type ClusterMember,
     Namespace,
+    parseCapabilities,
     parseClusterMembers,
     Status,
     statusName,
 } from './protocol'
 import { relayRpc } from './relayRpc'
 import { RELAY_READ_RETRIES, type RemapprRpc } from './rpc'
-import { RemapprKeyboardService } from './service'
 
 /** Why a member whose control auth is on opens read-only. */
 export const SEALED_MEMBER_REASON =
@@ -110,23 +112,21 @@ async function openMember(rpc: RemapprRpc, m: MemberView): Promise<KeyboardServi
         const site: DeviceSite = { rpc: relayed, discovery, deviceInfo, targetNode: 0 }
         return kind === 'mouse' ? buildMouseService(site) : buildJoystickService(site)
     }
-    const loaded = await loadDeviceConfig(relayed, discovery)
-    const sealed = identity !== null && hasFlag(identity, IdentityFlag.AUTH_REQUIRED)
-    return new RemapprKeyboardService({
-        rpc: relayed,
+    const caps = await relayed
+        .callPlain(Cmd.GET_CAPABILITIES)
+        .then((r) => (r.status === Status.OK ? parseCapabilities(r.data) : null))
+        .catch(() => null)
+    // Edits ride the relay in plaintext; firmware that wants a §19 session for
+    // them (or predates saying so) stays read-only, as a dongle node does.
+    const sealed =
+        caps === null ||
+        (caps & Cap.AUTH) !== 0 ||
+        (identity !== null && hasFlag(identity, IdentityFlag.AUTH_REQUIRED))
+    return buildKeyboardService(relayed, {
+        discovery,
         deviceInfo,
-        config: loaded.config,
-        configVersion: loaded.configVersion,
-        layouts: loaded.layouts,
-        activeLayoutId: loaded.activeLayoutId,
-        maxLayers: loaded.maxLayers,
-        limits: discovery.limits,
-        ...(sealed
-            ? { readOnlyReason: SEALED_MEMBER_REASON }
-            : loaded.unreadable
-              ? { readOnlyReason: loaded.unreadable }
-              : {}),
-        ...(loaded.deviceBlob ? { deviceBlob: loaded.deviceBlob } : {}),
+        capBits: caps,
+        ...(sealed ? { readOnlyReason: SEALED_MEMBER_REASON } : {}),
         // Disconnecting the view must not close the coordinator (or dongle).
         sharesTransport: true,
     })

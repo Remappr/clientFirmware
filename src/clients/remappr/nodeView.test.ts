@@ -92,8 +92,8 @@ const ROSTER = new Uint8Array([
 ])
 
 /** An identity block carrying only the uid field (firmware lib/identity). */
-function identityBlock(uid: number[], flags?: number): Uint8Array {
-    const fields = [0x04, uid.length, ...uid, ...(flags === undefined ? [] : [0x02, 1, flags])]
+function identityBlock(uid: number[]): Uint8Array {
+    const fields = [0x04, uid.length, ...uid]
     const body = [0x52, 0x4d, 0x50, 0x52, 2, 0, fields.length, ...fields]
     const crc = crc16Kermit(Uint8Array.from(body))
     return Uint8Array.from([...body, crc & 0xff, crc >> 8])
@@ -128,8 +128,6 @@ function makeRpc(
         configStore?: boolean
         /** GET_IDENTITY uid per node short-id; others answer ERR_CMD. */
         uids?: Record<number, number[]>
-        /** Identity flags the nodes with a uid report. */
-        identityFlags?: number
         /** Every relayed call, as `ns:verb@target`. */
         calls?: string[]
         /** GET_CAPABILITIES bits the node answers with. */
@@ -215,7 +213,7 @@ function makeRpc(
             }
             const uid = opts.uids?.[target]
             if (namespace === Namespace.COMMON && verb === CommonVerb.GET_IDENTITY && uid) {
-                return ok(identityBlock(uid, opts.identityFlags))
+                return ok(identityBlock(uid))
             }
             if (namespace === Namespace.COMMON && verb === Cmd.READ_CONFIG_CHUNK) {
                 const dv = new DataView(arg.buffer, arg.byteOffset, arg.byteLength)
@@ -408,7 +406,7 @@ describe('buildNodesApi.list', () => {
 
 describe('buildNodesApi.open (keyboard node view)', () => {
     it('assembles a relayed read into an editable service', async () => {
-        const { rpc, targets } = makeRpc({ roster: ROSTER })
+        const { rpc, targets } = makeRpc({ roster: ROSTER, caps: 0 })
         const svc = await buildNodesApi(rpc).open(0x0007)
 
         // Every relayed read addressed the node, not the dongle.
@@ -434,11 +432,7 @@ describe('buildNodesApi.open (keyboard node view)', () => {
     })
 
     it('stays read-only for a node that wants a sealed session', async () => {
-        const { rpc } = makeRpc({
-            roster: ROSTER,
-            uids: { 7: [1, 2, 3, 4, 5, 6, 7, 8] },
-            identityFlags: 1, // AUTH_REQUIRED
-        })
+        const { rpc } = makeRpc({ roster: ROSTER, caps: Cap.AUTH })
         const svc = await buildNodesApi(rpc).open(0x0007)
 
         expect(svc.capabilities.readOnly).toBe(true)
@@ -468,7 +462,7 @@ describe('buildNodesApi.open (keyboard node view)', () => {
 
     it('sends its config writes to the node as COMMON verbs', async () => {
         const calls: string[] = []
-        const { rpc } = makeRpc({ roster: ROSTER, calls })
+        const { rpc } = makeRpc({ roster: ROSTER, calls, caps: 0 })
         const svc = await buildNodesApi(rpc).open(0x0007)
         calls.length = 0
 

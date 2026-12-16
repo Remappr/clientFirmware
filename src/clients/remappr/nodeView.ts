@@ -16,7 +16,6 @@ import type { DeviceKind } from '../../devices/types'
 import type { DeviceInfo } from '../../types'
 import { Personality } from '../../config/compilers/remappr/blobWriter'
 
-import { loadDeviceConfig } from './configRead'
 import { deviceKind } from './deviceKind'
 import {
     buildJoystickService,
@@ -40,10 +39,9 @@ import {
 } from './nodes'
 import { Cap, Cmd, parseCapabilities, Status } from './protocol'
 import type { DeviceInfo as RawDeviceInfo, NodeRecord } from './protocol'
-import { buildClusterApi } from './clusterView'
 import type { RemapprRpc } from './rpc'
-import { RemapprKeyboardService } from './service'
-import { hasFlag, IdentityFlag, readIdentity, uidHex } from './deviceIdentity'
+import { readIdentity, uidHex } from './deviceIdentity'
+import { buildKeyboardService } from './keyboardBuild'
 import { relayRpc } from './relayRpc'
 
 /** "0x0007"-style short-id, for labels and node device names. */
@@ -217,45 +215,27 @@ export function buildNodesApi(rpc: RemapprRpc): NodesApi {
             // Relayed discovery + config read, all addressed by the node short-id
             // (§6.2 universal COMMON relay). HW-proven read path.
             const discovery = await discover(rpc, { targetNode: id })
-            const identity = await readIdentity(rpc, id)
-            const uid = uidHex(identity)
+            const uid = uidHex(await readIdentity(rpc, id))
             const openView = VIEW_BY_KIND[deviceKind(discovery)]
             if (openView) return openView(rpc, id, discovery, uid)
-            const loaded = await loadDeviceConfig(rpc, discovery, {
-                targetNode: id,
-            })
             // Unknown kinds open as a keymap too; only a node that says it is a
             // keyboard is named one.
             const what =
                 discovery.personality?.personality === Personality.keyboard
                     ? KIND_NAME.keyboard
                     : undefined
-
-            // Edits ride the relay in plaintext; a node that wants a sealed
-            // session for them (§19 auth on) stays read-only.
-            const sealed =
-                !!identity && hasFlag(identity, IdentityFlag.AUTH_REQUIRED)
-
             const relayed = relayRpc(rpc, id)
-            // Cluster status where the node advertises it (Cap.CLUSTER_DIAG),
-            // read through the relay like the rest.
             const caps = await relayed
                 .callPlain(Cmd.GET_CAPABILITIES)
-                .then((r) => (r.status === Status.OK ? parseCapabilities(r.data) : 0))
-                .catch(() => 0)
-
-            return new RemapprKeyboardService({
-                rpc: relayed,
-                ...((caps & Cap.CLUSTER_DIAG) !== 0
-                    ? { cluster: buildClusterApi(relayed) }
-                    : {}),
+                .then((r) => (r.status === Status.OK ? parseCapabilities(r.data) : null))
+                .catch(() => null)
+            // Edits ride the relay in plaintext; firmware that wants a §19
+            // session for them (or predates saying so) stays read-only.
+            const sealed = caps === null || (caps & Cap.AUTH) !== 0
+            return buildKeyboardService(relayed, {
+                discovery,
                 deviceInfo: nodeDeviceInfo(id, discovery.deviceInfo, what, uid),
-                config: loaded.config,
-                configVersion: loaded.configVersion,
-                layouts: loaded.layouts,
-                activeLayoutId: loaded.activeLayoutId,
-                maxLayers: loaded.maxLayers,
-                limits: discovery.limits,
+                capBits: caps,
                 ...(sealed ? { readOnlyReason: SEALED_RELAY_REASON } : {}),
                 // The view borrows the dongle's RPC: disconnecting it must not
                 // close the dongle.
