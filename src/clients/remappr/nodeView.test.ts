@@ -387,7 +387,10 @@ describe('buildNodesApi.list', () => {
         const node = (uid: number, pers: number, sid: number): number[] => [
             0x09, 12, ...Array(7).fill(0), uid, pers, 0b11, sid, 0,
         ]
-        const fields = [0x01, 1, 4, ...node(0xaa, 2, 5), ...node(0xbb, 1, 2)]
+        // A cluster member listed after them, its cluster short-id equal to a
+        // pipe's: it must not rename that pipe.
+        const member = [0x09, 12, ...Array(7).fill(0), 0xcc, 1, 0b111, 2, 0]
+        const fields = [0x01, 1, 4, ...node(0xaa, 2, 5), ...node(0xbb, 1, 2), ...member]
         const body = [0x52, 0x4d, 0x50, 0x52, 2, 0, fields.length, ...fields]
         const crc = crc16Kermit(Uint8Array.from(body))
         const dongleId = Uint8Array.from([...body, crc & 0xff, crc >> 8])

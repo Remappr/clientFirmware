@@ -40,7 +40,7 @@ import {
 import { Cap, Cmd, parseCapabilities, Status } from './protocol'
 import type { DeviceInfo as RawDeviceInfo, NodeRecord } from './protocol'
 import type { RemapprRpc } from './rpc'
-import { readIdentity, uidHex } from './deviceIdentity'
+import { NodeState, readIdentity, uidHex } from './deviceIdentity'
 import { buildKeyboardService } from './keyboardBuild'
 import { relayRpc } from './relayRpc'
 
@@ -198,6 +198,9 @@ export function buildNodesApi(rpc: RemapprRpc): NodesApi {
             // read instead of a relayed one per node (older dongles: relayed).
             const own = await readIdentity(rpc).catch(() => null)
             for (const n of own?.nodes ?? []) {
+                // A cluster member carries its cluster short-id, which may
+                // equal a bonded pipe's: it names no pipe.
+                if (n.state & (1 << NodeState.MEMBER)) continue
                 const r = records.find((x) => x.shortId === n.shortId)
                 const uid = uidHex(n)
                 if (r && uid) uids.set(uidKey(r), uid)
