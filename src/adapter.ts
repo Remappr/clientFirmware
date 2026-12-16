@@ -38,6 +38,9 @@ export interface ListedNode {
     online: boolean
     /** Online with its secure session up: it can be opened now. */
     secured: boolean
+    /** A cluster member, reached through a coordinator's relay (the listing
+     *  device, or one of its nodes), not bonded to the listing device. */
+    member?: boolean
 }
 
 export interface Discovery {

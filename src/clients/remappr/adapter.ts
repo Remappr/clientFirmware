@@ -38,6 +38,7 @@ import {
 import { KIND_BY_NODE_PERSONALITY } from './nodeView'
 import { warmRemapprIdentity } from './identity'
 import { buildClusterApi } from './clusterView'
+import { buildMembersApi } from './clusterMembers'
 import { buildNodesApi } from './nodeView'
 import { buildSensorApi, servesSensor } from './sensor'
 import { buildHostValuesApi, servesHost } from './hostValues'
@@ -180,6 +181,7 @@ function buildDongleService(
         kind: 'dongle',
         device,
         nodes: buildNodesApi(rpc),
+        members: buildMembersApi(rpc, { viaNodes: true }),
     })
 }
 
@@ -295,6 +297,7 @@ function listedNode(n: IdentityNode): ListedNode {
         ...(kind ? { kind } : {}),
         online: (n.state & (1 << NodeState.ONLINE)) !== 0,
         secured: (n.state & (1 << NodeState.SECURED)) !== 0,
+        ...((n.state & (1 << NodeState.MEMBER)) !== 0 ? { member: true } : {}),
     }
 }
 
@@ -434,6 +437,8 @@ export const remapprAdapter: FirmwareAdapter = {
                 // A dongle relays to bonded nodes; a direct keyboard returns an
                 // empty roster. Read-only views today (relayed-write HW-pending).
                 nodes: buildNodesApi(rpc),
+                // Its cluster members, reached through its CLUSTER.RELAY.
+                members: buildMembersApi(rpc),
                 // Cluster diagnostics only when the firmware wired a source and
                 // advertised it (Cap.CLUSTER_DIAG). A null capBits means a
                 // pre-capability firmware with no cluster diagnostics → omit.

@@ -526,6 +526,36 @@ export interface NodeView {
     battery?: BatteryState
 }
 
+/** A cluster member reached through its coordinator's CLUSTER.RELAY
+ *  (universal device model §7.3), as surfaced to the UI. */
+export interface MemberView {
+    /** Its identity uid (hex): the same value its own USB or BLE link reports. */
+    uid: string
+    /** Its cluster short-id, the relay's address for it. */
+    shortId: number
+    /** The coordinator it is reached through: 0 = the device itself, else the
+     *  coordinator's node short-id behind the dongle. */
+    via: number
+    /** What it is, from the host functions it serves. */
+    kind?: DeviceKind
+    /** Its side (0 left, 1 right; 0xff unknown). */
+    side: number
+    /** "major.minor.patch". */
+    firmwareVersion: string
+    /** The charge it last reported; absent when unknown. */
+    battery?: BatteryState
+}
+
+export interface MembersApi {
+    /** The cluster members reachable through this device: a coordinator's own
+     *  members, or on a dongle those of every connected coordinator node. */
+    list(): Promise<MemberView[]>
+    /** Open member `uid`, every call nested in its coordinator's relay. A member
+     *  with control auth on opens read-only (a sealed frame does not fit the
+     *  relay); otherwise edits go through. The view borrows this transport. */
+    open(uid: string): Promise<KeyboardService>
+}
+
 export interface NodesApi {
     /** Enumerate the nodes reachable through this device. Empty for a
      *  directly-attached (non-dongle) device. */
@@ -1158,6 +1188,9 @@ export interface KeyboardService {
     /** Behind-dongle node roster (present on dongle devices; `list()` is empty for
      *  a directly-attached keyboard). Keyboard views are read-only today. */
     nodes?: NodesApi
+    /** Cluster members reachable through this device (a coordinator, or a dongle
+     *  with coordinator nodes); absent on member views and other firmware. */
+    members?: MembersApi
     /** Cluster diagnostics + live role-transition events (§N4b-3). Present only on
      *  a directly-attached node whose firmware wired a cluster-diag source
      *  (Cap.CLUSTER_DIAG); omitted on dongles and read-only node views. */

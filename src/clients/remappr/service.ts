@@ -24,6 +24,7 @@ import type {
     KeyTestApi,
     MacroApi,
     MouseMotionApi,
+    MembersApi,
     NodesApi,
     HostValuesApi,
     ScreensApi,
@@ -208,6 +209,8 @@ export interface RemapprServiceDeps {
     /** Behind-dongle roster facade — set on the dongle's own service, omitted on a
      *  node view (no nesting). */
     nodes?: NodesApi
+    /** Cluster-members facade — set on a coordinator and on a dongle. */
+    members?: MembersApi
     /** Cluster-diagnostics facade — set on a directly-attached node advertising
      *  Cap.CLUSTER_DIAG; omitted on the dongle and read-only node views. */
     cluster?: ClusterApi
@@ -264,6 +267,8 @@ export class RemapprKeyboardService
     /** Behind-dongle roster — present on the dongle's own service, omitted on a
      *  node view (a node has no nodes of its own). */
     public readonly nodes?: NodesApi
+    /** Cluster members reachable through this device. */
+    public readonly members?: MembersApi
     /** Cluster diagnostics + live role events (§N4b-3) — present on a directly-
      *  attached node advertising Cap.CLUSTER_DIAG; omitted otherwise. */
     private readonly blePeer: boolean
@@ -389,6 +394,7 @@ export class RemapprKeyboardService
         this.device = deps.device
         this.motion = deps.motion
         this.nodes = deps.nodes
+        this.members = deps.members
         this.cluster = deps.cluster
         this.unicode = deps.unicode
         this.sensor = deps.sensor

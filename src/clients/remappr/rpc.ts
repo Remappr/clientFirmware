@@ -13,6 +13,7 @@ import type { Transport } from '../../transport'
 import { TransportError, FragmentLostError } from '../../errors'
 import { RemapprSession } from './auth'
 import {
+    buildClusterRelay,
     buildRequest,
     buildUch,
     buildUniversal,
@@ -53,6 +54,10 @@ const RELAY_RETRY_BACKOFF_MS = 100
 // §10 ERR_STATE on a dropped packet. Fast-fail the read here and retry — a late
 // reply for the abandoned request_id is dropped by the rid filter, so it's safe.
 const RELAY_READ_TIMEOUT_MS = 500
+// A member answers through its coordinator, which gives up after 500 ms
+// (firmware REMAPPR_CLUSTER_RELAY_TIMEOUT_MS) and says so: wait past that, plus
+// a dongle hop.
+const MEMBER_TIMEOUT_MS = 1200
 
 /** Default retry budget for an idempotent relayed read over a flapping link. At
  *  ~87 %/attempt (bench-measured) 4 retries clears a multi-chunk read (layout)
@@ -63,6 +68,14 @@ export const RELAY_READ_RETRIES = 4
 export interface CallTarget {
     targetNode?: number
     retries?: number
+}
+
+/** callUniversalPlain options. `member`: a cluster member's short-id; the call
+ *  goes to it nested in CLUSTER.RELAY to `targetNode` (0: the device itself,
+ *  else its dongle pipe short-id), universal device model §7.3/§7.4. */
+export interface CallOpts extends CallTarget {
+    timeoutMs?: number
+    member?: number
 }
 
 /** A call that, sent twice, leaves the device as sending it once would: a read,
@@ -160,7 +173,7 @@ export interface RemapprRpc {
         namespace: number,
         verb: number,
         arg?: Uint8Array,
-        opts?: { targetNode?: number; timeoutMs?: number; retries?: number },
+        opts?: CallOpts,
     ): Promise<UniversalReply>
     /** A sealed (mutating) verb relayed to a node behind a dongle (§6.3 outer-UCH
      *  form). The session must have been established with that node (handshake over
@@ -502,96 +515,128 @@ export function createRemapprRpc(transport: Transport): RemapprRpc {
         return { status: r.status, data: r.data }
     }
 
+    // One reply to request `rid`, its FRAG chain (§9.2) joined: the response
+    // bytes after the UCH. `next` yields whole universal frames; a frame for
+    // another request (a late reply) is skipped and never extends the wait.
+    async function readChain(
+        rid: number,
+        baseTimeout: number,
+        next: (timeoutMs: number) => Promise<Uint8Array>,
+    ): Promise<Uint8Array> {
+        let assembled = new Uint8Array(0)
+        let inChain = false
+        let expIdx = 0 // next expected frag index in the active chain (§4.2)
+        let chainCnt = 0 // frag_count from FRAG_FIRST; 0 = legacy (no seq)
+        // One deadline for the whole wait: a skipped frame (stale, another
+        // class) never extends it. Only a fragment of this reply's chain
+        // does, to the inter-fragment wait.
+        let waitMs = baseTimeout
+        let deadline = Date.now() + waitMs
+        // eslint-disable-next-line no-constant-condition
+        while (true) {
+            const left = deadline - Date.now()
+            if (left <= 0) {
+                throw new TransportError(`Remappr RPC timeout after ${waitMs}ms`)
+            }
+            const frame = await next(left)
+            if (frame[0] !== UNIVERSAL_TAG) continue // ignore stray legacy frame
+            // A direct sealed reply never answers a plaintext request: it is
+            // a late one to an earlier sealed call. Its byte 1 is not a UCH.
+            if (frame[1] === SEALED_TAG) continue
+            const uch = parseUch(frame, 1)
+            if (uch.requestId !== rid) continue // a reply to an earlier request
+            if (!(uch.flags & UchFlag.RESP)) {
+                throw new TransportError('universal reply missing RESP flag')
+            }
+            const chunk = frame.subarray(1 + UCH_LEN)
+            const fragBits = uch.flags & (UchFlag.FRAG_FIRST | UchFlag.FRAG_MORE)
+            if (!inChain && fragBits === 0) {
+                if (uch.fragCount > 0 && uch.fragIndex !== 0) {
+                    // Seq present, no chain, no FRAG flags: FRAG_FIRST was lost.
+                    throw new FragmentLostError(
+                        `FRAG chain start lost (got fragment ${uch.fragIndex} of ${uch.fragCount})`,
+                    )
+                }
+                return chunk.slice() // single-frame reply
+            }
+            if (uch.flags & UchFlag.FRAG_FIRST) {
+                assembled = new Uint8Array(0) // (re)start; chunk appended below
+                inChain = true
+                expIdx = 0
+                chainCnt = uch.fragCount
+                waitMs = Math.max(baseTimeout, FRAG_INTER_TIMEOUT_MS)
+            } else if (!inChain) {
+                continue // stray FRAG_MORE without a FRAG_FIRST
+            }
+            // Per-fragment seq (§4.2): a hole in the index means a fragment was
+            // dropped in transit — surface it so an idempotent read re-requests
+            // instead of reassembling a silently truncated body.
+            if (chainCnt > 0) {
+                if (uch.fragIndex !== expIdx) {
+                    throw new FragmentLostError(
+                        `FRAG gap: expected fragment ${expIdx}, got ${uch.fragIndex} of ${chainCnt}`,
+                    )
+                }
+                expIdx++
+            }
+            const merged = new Uint8Array(assembled.length + chunk.length)
+            merged.set(assembled, 0)
+            merged.set(chunk, assembled.length)
+            assembled = merged
+            if (assembled.length > FRAG_REASSEMBLY_CAP) {
+                throw new TransportError('universal reply exceeds reassembly cap')
+            }
+            if (uch.flags & UchFlag.FRAG_MORE) {
+                deadline = Date.now() + waitMs // wait for the next fragment
+                continue
+            }
+            if (chainCnt > 0 && expIdx !== chainCnt) {
+                throw new FragmentLostError(
+                    `FRAG chain ended early: ${expIdx} of ${chainCnt} fragments`,
+                )
+            }
+            return assembled // FRAG_MORE clear → last fragment
+        }
+    }
+
     // One universal (0xE2) request → reassembled reply. Serialized by exchange().
+    // With `member`, the request goes to that cluster member nested in
+    // CLUSTER.RELAY to the node `target` (§7.3/§7.4): every relay reply carries
+    // one frame of the member's reply, and a relay that failed (the member
+    // timed out: ERR_STATE) answers with its own status instead.
     async function universalRoundTrip(
         namespace: number,
         verb: number,
         arg: Uint8Array,
         target: number,
         baseTimeout: number,
+        member?: number,
     ): Promise<UniversalReply> {
         return exchange(async () => {
             const rid = nextReqId()
             const inner = buildRequest(verb, nextSeq(), arg)
-            await writeFrame(buildUniversal(namespace, rid, inner, target))
-
-            let assembled = new Uint8Array(0)
-            let inChain = false
-            let expIdx = 0 // next expected frag index in the active chain (§4.2)
-            let chainCnt = 0 // frag_count from FRAG_FIRST; 0 = legacy (no seq)
-            // One deadline for the whole wait: a skipped frame (stale, another
-            // class) never extends it. Only a fragment of this reply's chain
-            // does, to the inter-fragment wait.
-            let waitMs = baseTimeout
-            let deadline = Date.now() + waitMs
-            // eslint-disable-next-line no-constant-condition
-            while (true) {
-                const left = deadline - Date.now()
-                if (left <= 0) {
-                    throw new TransportError(`Remappr RPC timeout after ${waitMs}ms`)
-                }
-                const frame = await nextFrame(left)
-                if (frame[0] !== UNIVERSAL_TAG) continue // ignore stray legacy frame
-                // A direct sealed reply never answers a plaintext request: it is
-                // a late one to an earlier sealed call. Its byte 1 is not a UCH.
-                if (frame[1] === SEALED_TAG) continue
-                const uch = parseUch(frame, 1)
-                if (uch.requestId !== rid) continue // a reply to an earlier request
-                if (!(uch.flags & UchFlag.RESP)) {
-                    throw new TransportError('universal reply missing RESP flag')
-                }
-                const chunk = frame.subarray(1 + UCH_LEN)
-                const fragBits = uch.flags & (UchFlag.FRAG_FIRST | UchFlag.FRAG_MORE)
-                if (!inChain && fragBits === 0) {
-                    if (uch.fragCount > 0 && uch.fragIndex !== 0) {
-                        // Seq present, no chain, no FRAG flags: FRAG_FIRST was lost.
-                        throw new FragmentLostError(
-                            `FRAG chain start lost (got fragment ${uch.fragIndex} of ${uch.fragCount})`,
-                        )
-                    }
-                    assembled = chunk.slice() // single-frame reply
-                    break
-                }
-                if (uch.flags & UchFlag.FRAG_FIRST) {
-                    assembled = new Uint8Array(0) // (re)start; chunk appended below
-                    inChain = true
-                    expIdx = 0
-                    chainCnt = uch.fragCount
-                    waitMs = Math.max(baseTimeout, FRAG_INTER_TIMEOUT_MS)
-                } else if (!inChain) {
-                    continue // stray FRAG_MORE without a FRAG_FIRST
-                }
-                // Per-fragment seq (§4.2): a hole in the index means a fragment was
-                // dropped in transit — surface it so an idempotent read re-requests
-                // instead of reassembling a silently truncated body.
-                if (chainCnt > 0) {
-                    if (uch.fragIndex !== expIdx) {
-                        throw new FragmentLostError(
-                            `FRAG gap: expected fragment ${expIdx}, got ${uch.fragIndex} of ${chainCnt}`,
-                        )
-                    }
-                    expIdx++
-                }
-                const merged = new Uint8Array(assembled.length + chunk.length)
-                merged.set(assembled, 0)
-                merged.set(chunk, assembled.length)
-                assembled = merged
-                if (assembled.length > FRAG_REASSEMBLY_CAP) {
-                    throw new TransportError('universal reply exceeds reassembly cap')
-                }
-                if (uch.flags & UchFlag.FRAG_MORE) {
-                    deadline = Date.now() + waitMs // wait for the next fragment
-                    continue
-                }
-                if (chainCnt > 0 && expIdx !== chainCnt) {
-                    throw new FragmentLostError(
-                        `FRAG chain ended early: ${expIdx} of ${chainCnt} fragments`,
-                    )
-                }
-                break // FRAG_MORE clear → last fragment
+            if (member === undefined) {
+                await writeFrame(buildUniversal(namespace, rid, inner, target))
+                const resp = parseResponse(await readChain(rid, baseTimeout, nextFrame))
+                return { status: resp.status, data: resp.data }
             }
-            const resp = parseResponse(assembled)
-            return { status: resp.status, data: resp.data }
+            const relayRid = nextReqId()
+            const memberFrame = buildUniversal(namespace, rid, inner, member)
+            await writeFrame(buildClusterRelay(relayRid, nextSeq(), memberFrame, target))
+            let failed: UniversalReply | undefined
+            const memberFrames = async (timeoutMs: number): Promise<Uint8Array> => {
+                const relay = parseResponse(await readChain(relayRid, timeoutMs, nextFrame))
+                if (relay.status === Status.OK) return relay.data
+                failed = { status: relay.status, data: relay.data }
+                throw failed
+            }
+            try {
+                const resp = parseResponse(await readChain(rid, baseTimeout, memberFrames))
+                return { status: resp.status, data: resp.data }
+            } catch (e) {
+                if (e === failed && failed) return failed
+                throw e
+            }
         })
     }
 
@@ -599,7 +644,7 @@ export function createRemapprRpc(transport: Transport): RemapprRpc {
         namespace: number,
         verb: number,
         arg: Uint8Array = new Uint8Array(),
-        opts: { targetNode?: number; timeoutMs?: number; retries?: number } = {},
+        opts: CallOpts = {},
     ): Promise<UniversalReply> {
         const target = opts.targetNode ?? 0
         // Retry only the transient §10 ERR_STATE / dropped-packet timeout, and only
@@ -607,9 +652,15 @@ export function createRemapprRpc(transport: Transport): RemapprRpc {
         // read fast-fails (RELAY_READ_TIMEOUT_MS) so a dropped packet costs ~0.5 s,
         // not the dongle's 1 s ERR_STATE; the handshake/direct keep the long wait.
         const wantsRetry = (opts.retries ?? 0) > 0
+        // A member's reply waits on its relay's own timeout (500 ms) first.
+        const relayed = target > 0 || opts.member !== undefined
         const baseTimeout =
             opts.timeoutMs ??
-            (wantsRetry && target > 0 ? RELAY_READ_TIMEOUT_MS : DEFAULT_TIMEOUT_MS)
+            (opts.member !== undefined
+                ? MEMBER_TIMEOUT_MS
+                : wantsRetry && relayed
+                  ? RELAY_READ_TIMEOUT_MS
+                  : DEFAULT_TIMEOUT_MS)
         const maxAttempts = wantsRetry ? (opts.retries as number) + 1 : 1
         for (let attempt = 1; ; attempt++) {
             try {
@@ -619,6 +670,7 @@ export function createRemapprRpc(transport: Transport): RemapprRpc {
                     arg,
                     target,
                     baseTimeout,
+                    opts.member,
                 )
                 if (reply.status !== Status.ERR_STATE || attempt >= maxAttempts) {
                     return reply
