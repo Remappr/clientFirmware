@@ -18,6 +18,7 @@ import {
     parseLimits,
     parseUch,
     SEALED_TAG,
+    Status,
     UCH_LEN,
     UchFlag,
     UNIVERSAL_TAG,
@@ -226,6 +227,56 @@ describe('createRemapprRpc — universal (0xE2)', () => {
         expect(reply.status).toBe(0)
         expect(reply.data.length).toBe(100)
         expect(Array.from(reply.data)).toEqual(Array.from(big))
+        await rpc.close({ abortTransport: true })
+    })
+})
+
+describe('createRemapprRpc — a cluster member (CLUSTER.RELAY)', () => {
+    // The coordinator: unwraps the member frame, answers with one relay reply
+    // per member reply frame (here a two-fragment chain), each relay reply on
+    // the outer request id. `relayStatus` set: the relay fails instead.
+    const coordinator = (relayStatus = 0, seen: Uint8Array[] = []) =>
+        makeTransport((frame, enqueue) => {
+            const outer = parseUch(frame, 1)
+            expect(outer.namespace).toBe(Namespace.CLUSTER)
+            expect(frame[1 + UCH_LEN]).toBe(0x07) // RELAY
+            const argLen = frame[1 + UCH_LEN + 2] | (frame[1 + UCH_LEN + 3] << 8)
+            const member = frame.slice(1 + UCH_LEN + 4, 1 + UCH_LEN + 4 + argLen)
+            seen.push(member)
+            const relayReply = (data: Uint8Array): Uint8Array =>
+                uniFrame(Namespace.CLUSTER, outer.requestId, 0, respFrame(0x07, 0, relayStatus, data))
+            if (relayStatus) return enqueue(relayReply(new Uint8Array()))
+            const mu = parseUch(member, 1)
+            const memberFrame = (flags: number, chunk: Uint8Array): Uint8Array => {
+                const uch = buildUch(mu.namespace, mu.requestId, 0, UchFlag.RESP | flags)
+                return Uint8Array.from([UNIVERSAL_TAG, ...uch, ...chunk])
+            }
+            const inner = respFrame(member[1 + UCH_LEN], 0, 0, Uint8Array.from({ length: 30 }, (_, i) => i))
+            enqueue(relayReply(memberFrame(UchFlag.FRAG_FIRST | UchFlag.FRAG_MORE, inner.subarray(0, 20))))
+            enqueue(relayReply(memberFrame(0, inner.subarray(20))))
+        })
+
+    it('nests the frame for the member and joins its fragmented reply', async () => {
+        const seen: Uint8Array[] = []
+        const rpc = createRemapprRpc(coordinator(0, seen))
+        const reply = await rpc.callUniversalPlain(Namespace.COMMON, CommonVerb.GET_MANIFEST, undefined, {
+            member: 2,
+        })
+        expect(reply.status).toBe(0)
+        expect(Array.from(reply.data)).toEqual(Array.from({ length: 30 }, (_, i) => i))
+        // The member frame: universal, addressed to the member's short-id.
+        expect(seen[0][0]).toBe(UNIVERSAL_TAG)
+        expect(parseUch(seen[0], 1).targetNode).toBe(2)
+        expect(seen[0][1 + UCH_LEN]).toBe(CommonVerb.GET_MANIFEST)
+        await rpc.close({ abortTransport: true })
+    })
+
+    it('answers with the relay status when the member never did', async () => {
+        const rpc = createRemapprRpc(coordinator(Status.ERR_STATE))
+        const reply = await rpc.callUniversalPlain(Namespace.COMMON, CommonVerb.GET_MANIFEST, undefined, {
+            member: 2,
+        })
+        expect(reply.status).toBe(Status.ERR_STATE)
         await rpc.close({ abortTransport: true })
     })
 })

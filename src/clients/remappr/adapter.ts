@@ -36,6 +36,7 @@ import {
 } from './deviceIdentity'
 import { KIND_BY_NODE_PERSONALITY } from './nodeView'
 import { warmRemapprIdentity } from './identity'
+import { buildMembersApi } from './clusterMembers'
 import { buildNodesApi } from './nodeView'
 import { buildKeyboardService } from './keyboardBuild'
 import {
@@ -175,6 +176,7 @@ function buildDongleService(
         kind: 'dongle',
         device,
         nodes: buildNodesApi(rpc),
+        members: buildMembersApi(rpc, { viaNodes: true }),
     })
 }
 
@@ -290,6 +292,7 @@ function listedNode(n: IdentityNode): ListedNode {
         ...(kind ? { kind } : {}),
         online: (n.state & (1 << NodeState.ONLINE)) !== 0,
         secured: (n.state & (1 << NodeState.SECURED)) !== 0,
+        ...((n.state & (1 << NodeState.MEMBER)) !== 0 ? { member: true } : {}),
     }
 }
 
@@ -390,6 +393,8 @@ export const remapprAdapter: FirmwareAdapter = {
                 // A dongle relays to bonded nodes; a direct keyboard returns an
                 // empty roster.
                 nodes: buildNodesApi(rpc),
+                // Its cluster members, reached through its CLUSTER.RELAY.
+                members: buildMembersApi(rpc),
             })
         } catch (err) {
             await rpc.close({ abortTransport: true }).catch(() => undefined)

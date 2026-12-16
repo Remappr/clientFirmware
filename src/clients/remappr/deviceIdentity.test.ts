@@ -137,6 +137,20 @@ describe('dongle nodes (field 0x09)', () => {
             ],
         })
     })
+
+    it('marks a cluster member (state bit 2)', () => {
+        const report = block([
+            0x01, 1, 1,
+            0x04, 8, 0xd0, 0, 0, 0, 0, 0, 0, 1,
+            0x09, 10, 5, 5, 5, 5, 5, 5, 5, 5, 1, 0b111,
+        ])
+        expect(remapprAdapter.identify?.(report)).toEqual({
+            uid: 'd000000000000001',
+            nodes: [
+                { uid: '0505050505050505', kind: 'keyboard', online: true, secured: true, member: true },
+            ],
+        })
+    })
 })
 
 describe('dongle node short-id', () => {

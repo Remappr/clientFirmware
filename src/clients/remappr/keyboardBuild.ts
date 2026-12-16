@@ -1,7 +1,7 @@
 // Pattern check: no GoF pattern (-) — rejected — the keyboard service assembly
 // moved out of adapter.connect so a keyboard behind the dongle (nodeView, over
 // relayRpc) gets the same service as one on its own transport; one function.
-import type { KeyboardService, NodesApi } from '../../service'
+import type { KeyboardService, MembersApi, NodesApi } from '../../service'
 import type { DeviceInfo } from '../../types'
 import { discoverCapabilities } from './capabilities'
 import { buildClusterApi } from './clusterView'
@@ -25,6 +25,8 @@ export interface KeyboardBuild {
     readOnlyReason?: string
     /** The nodes it relays to (a dongle-capable image); none for a node. */
     nodes?: NodesApi
+    /** Its cluster members (a coordinator); none for a member view. */
+    members?: MembersApi
     /** The RPC belongs to someone else (the dongle's): never close it. */
     sharesTransport?: boolean
 }
@@ -81,6 +83,7 @@ export async function buildKeyboardService(
             ? { hostValues: buildHostValuesApi(rpc), screens: buildScreensApi(sensor) }
             : {}),
         ...(b.nodes ? { nodes: b.nodes } : {}),
+        ...(b.members ? { members: b.members } : {}),
         // Cluster diagnostics only where the firmware wired a source and said so.
         cluster: has(Cap.CLUSTER_DIAG) ? buildClusterApi(rpc) : undefined,
         // §5.2-E: only where the firmware wired unicode ops and said so.

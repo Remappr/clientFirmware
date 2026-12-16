@@ -27,9 +27,13 @@ const NODE_MIN_LEN = 10
 export const NodeState = {
     ONLINE: 0,
     SECURED: 1,
+    /** A cluster member, reached through a coordinator's CLUSTER.RELAY: the
+     *  listing device's own, or (on a dongle) one of its nodes'. */
+    MEMBER: 2,
 } as const
 
-/** A node a relaying device (a dongle) has bonded, from its identity. */
+/** A node a relaying device reaches, from its identity: a dongle's bonded
+ *  node, or a cluster member (NodeState.MEMBER). */
 export interface IdentityNode {
     uid: Uint8Array
     personality: number

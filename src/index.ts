@@ -58,6 +58,8 @@ export type {
     MacroApi,
     MotionConfig,
     MouseMotionApi,
+    MembersApi,
+    MemberView,
     NodesApi,
     NodeButtonLayer,
     NodeButtonMapApi,

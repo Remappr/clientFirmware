@@ -16,9 +16,12 @@ import {
     type UniversalReply,
 } from './rpc'
 
-/** A view of `rpc` (the dongle's) that sends every call to node `targetNode`.
- *  Closing it leaves the dongle's RPC open. */
-export function relayRpc(rpc: RemapprRpc, targetNode: number): RemapprRpc {
+/** A view of `rpc` (the dongle's) that sends every call to node `targetNode`;
+ *  with `member`, to that cluster member through the coordinator at
+ *  `targetNode` (0: the device on this transport), nested in CLUSTER.RELAY
+ *  (universal device model §7.3/§7.4). Closing it leaves `rpc` open. */
+export function relayRpc(rpc: RemapprRpc, targetNode: number, member?: number): RemapprRpc {
+    const to = member === undefined ? { targetNode } : { targetNode, member }
     const legacy = async (
         cmd: number,
         arg: Uint8Array | undefined,
@@ -28,12 +31,12 @@ export function relayRpc(rpc: RemapprRpc, targetNode: number): RemapprRpc {
             Namespace.COMMON,
             cmd,
             arg,
-            { ...opts, targetNode },
+            { ...opts, ...to },
         )
         return { cmd, seq: 0, status: r.status, data: r.data }
     }
     const noSession = (): never => {
-        throw new ProtocolError('No sealed session to a node behind the dongle')
+        throw new ProtocolError('No sealed session to a relayed node')
     }
 
     return {
@@ -46,14 +49,17 @@ export function relayRpc(rpc: RemapprRpc, targetNode: number): RemapprRpc {
         // Mutations: sent once, a repeat could run them twice.
         callWrite: (cmd, arg) => legacy(cmd, arg, {}),
         callMutation: (namespace, verb, arg, target) =>
-            rpc.callUniversalPlain(namespace, verb, arg, { ...target, targetNode }),
+            rpc.callUniversalPlain(namespace, verb, arg, { ...target, ...to }),
         callUniversalPlain: (namespace, verb, arg, opts) =>
-            rpc.callUniversalPlain(namespace, verb, arg, { ...opts, targetNode }),
+            rpc.callUniversalPlain(namespace, verb, arg, { ...opts, ...to }),
+        // A sealed frame does not fit the cluster relay's room (51 bytes).
         callSealedRelay: (session, namespace, verb, arg, opts) =>
-            rpc.callSealedRelay(session, namespace, verb, arg, {
-                ...opts,
-                targetNode,
-            }),
+            member === undefined
+                ? rpc.callSealedRelay(session, namespace, verb, arg, {
+                      ...opts,
+                      targetNode,
+                  })
+                : noSession(),
         // The dongle does not forward a node's live events.
         subscribeInput: () => () => undefined,
         subscribeRole: async () => async () => undefined,
