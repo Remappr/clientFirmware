@@ -104,6 +104,23 @@ describe('controller facts', () => {
         }
     })
 
+    it('refuses a pin the controller reserves unless board.allowReservedPins lists it (plan G14)', () => {
+        const c = clone(golden('tkl87'))
+        c.board!.matrix!.rows![0] = 'P0.1'
+        expect(diags(c, 'error').join()).toContain('pin &gpio0 1 is reserved for 32.768 kHz crystal XL2 on this controller')
+        c.board = { ...c.board, allowReservedPins: [...(c.board?.allowReservedPins ?? []), 'P0.1'] }
+        expect(diags(c, 'error')).toEqual([])
+    })
+
+    it('drops the fields nothing read, and still loads a file that has them (plan G14)', () => {
+        const json = JSON.parse(JSON.stringify(golden('tkl87')))
+        json.board.split = true
+        json.communication = { wireless: { role: 'receiver', protocols: ['esb'] }, split: { link: 'esb', main: 'left' } }
+        const c = parseKeymap(JSON.stringify(json))
+        expect(c.board).not.toHaveProperty('split')
+        expect(c.communication).toEqual({ wireless: { protocols: ['esb'] }, split: { link: 'esb' } })
+    })
+
     it('refuses a USB id that is not a 16-bit hex string', () => {
         const c = clone(golden('remappr_bench14'))
         const json = JSON.parse(JSON.stringify(c))
