@@ -92,7 +92,7 @@ describe('parseKeyboardDef', () => {
     })
 })
 
-// A real Vial definition (Aftermarket Keycult TKL, Wolffyx/remappr#187-190):
+// A real Vial definition (Aftermarket Keycult TKL, Remappr/remappr#187-190):
 // 6×17 matrix, 87 keys, one knob written as the two-key Vial form —
 // "0,0…e" (counter-clockwise) and "0,1…e" (clockwise).
 

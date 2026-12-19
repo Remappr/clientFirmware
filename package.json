@@ -6,7 +6,7 @@
   "author": "Wolffyx <wolffyx@wolffyx.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Wolffyx/remapprClientFirmware.git"
+    "url": "git+https://github.com/Remappr/clientFirmware.git"
   },
   "type": "module",
   "comment:sideEffects": "Intentionally side-effectful: importing a firmware barrel or the config module registers its adapter/compiler in the global registries. Do not set sideEffects:false.",
