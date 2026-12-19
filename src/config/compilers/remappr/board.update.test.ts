@@ -160,6 +160,38 @@ describe('the memory map follows the preset (json-config-coverage-plan G1)', () 
     })
 })
 
+describe('the radio snippets (json-config-coverage-plan phase 3)', () => {
+    const snippets = (c: ConfigKeymap, buildFacts?: BuildFacts) =>
+        JSON.parse(
+            String(getCompiler('remappr-board').compile(c, { buildFacts }).files.find((f) => f.filename === 'build.json')?.content),
+        ).images[0].snippets
+    const withProtocols = (protocols: ('esb' | 'ble')[]) => {
+        const c = clone(golden('radio_nrf'))
+        c.communication = { ...c.communication, wireless: { ...c.communication?.wireless, protocols } }
+        return c
+    }
+
+    it('takes the on-chip radio for esb and the BLE snippet for ble', () => {
+        expect(snippets(withProtocols(['esb']))).toEqual(['remappr-radio-local'])
+        expect(snippets(withProtocols(['esb', 'ble']))).toEqual(['remappr-radio-local', 'remappr-ble'])
+        expect(snippets(golden('radio_nrf'))).toEqual([])
+    })
+
+    it('reads communication from the device.json text (parseKeymap kept board, dropped communication)', () => {
+        const parsed = parseKeymap(JSON.stringify(withProtocols(['esb'])))
+        expect(parsed.communication).toEqual({ wireless: { protocols: ['esb'] } })
+        expect(snippets(parsed)).toEqual(['remappr-radio-local'])
+    })
+
+    it('refuses a snippet the firmware does not have', () => {
+        const old: BuildFacts = { format: 1, configBytes: { default: 1024, keyboard: 8192 }, snippets: ['remappr-ble'] }
+        const r = getCompiler('remappr-board').compile(withProtocols(['esb']), { buildFacts: old })
+        expect(r.diagnostics.filter((d) => d.level === 'error').map((d) => d.message).join()).toContain(
+            'the firmware has no snippet "remappr-radio-local"',
+        )
+    })
+})
+
 describe('hardware hash', () => {
     const base = golden('remappr_bench14')
 

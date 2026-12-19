@@ -10,6 +10,8 @@ export interface BuildFacts {
      *  memory map must hold it (asserted in the firmware's device_config.c).
      *  Keys: a preset, `keyboard+node-bus`, and `default` for the rest. */
     configBytes: Record<string, number>
+    /** The firmware's snippets (snippets/<name>/snippet.yml). */
+    snippets?: string[]
 }
 
 export const BUILTIN_BUILD_FACTS = builtin as BuildFacts

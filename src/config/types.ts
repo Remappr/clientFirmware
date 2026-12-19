@@ -1281,9 +1281,10 @@ export interface BoardNodeBusPort {
 /** A same-image split's port: a node-bus port with no fixed direction. */
 export type BoardClusterPort = Omit<BoardNodeBusPort, 'direction'> & { transport?: 'uart' }
 
-/** A same-image split's BLE peer link (§8.5): half to half over BLE, no bus. */
+/** A same-image split's radio peer link: half to half over BLE (§8.5) or ESB
+ *  (§8.4), no bus. */
 export interface BoardBlePeerPort {
-    transport: 'ble-peer'
+    transport: 'ble-peer' | 'esb-peer'
     /** Side strap pin, fixed by the PCB (§5.2): asserted = right. */
     sideStrap?: string
     /** The strap reads low on the right half (default high). */
