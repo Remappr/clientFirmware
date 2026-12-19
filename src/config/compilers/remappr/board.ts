@@ -489,6 +489,7 @@ function emitShield(
     const target = boardTarget(config, diag, place.catalog)
     const book = new PinBook(target, diag)
     book.reserve(config.board?.reservedPins ?? [])
+    book.reserveController(target.controller?.data.reservedPins ?? [], config.board?.allowReservedPins ?? [])
 
     // The matrix nodes take the keys before the off-matrix buttons; both lay
     // out from one origin so the drawn board lines up.

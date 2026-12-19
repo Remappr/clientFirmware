@@ -1127,7 +1127,6 @@ export const BoardSchema = z
                 debounceReleaseMs: z.number().int().nonnegative().optional(),
             })
             .optional(),
-        split: z.boolean().optional(),
         storage: z.enum(['zms', 'nvs']).optional(),
         maxLayers: z
             .number()
@@ -2485,7 +2484,6 @@ export const CommunicationSchema = z
             .describe('The wired node bus: a main hosts followers, a follower forwards to its main.'),
         wireless: z
             .strictObject({
-                role: z.enum(['receiver']).optional(),
                 protocols: z.array(z.enum(['esb', 'ble'])).optional(),
                 coproc: z
                     .strictObject({
@@ -2500,7 +2498,7 @@ export const CommunicationSchema = z
             })
             .optional(),
         split: z
-            .strictObject({ link: LinkTransport, main: z.enum(['left', 'right']).optional() })
+            .strictObject({ link: LinkTransport })
             .optional()
             .describe('How a split board\'s halves link.'),
     })
@@ -2960,7 +2958,28 @@ export const ACTION_TYPES = [
  * document passes through untouched.
  */
 export function migrate(raw: unknown): unknown {
-    return migrateToV1(raw)
+    return dropRetiredFields(migrateToV1(raw))
+}
+
+/** Fields board-gen never read, taken out of the schema (json-config-coverage
+ *  plan G14): an older file that has them still loads, without them. */
+function dropRetiredFields(raw: unknown): unknown {
+    const obj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+    const without = (o: Record<string, unknown>, key: string) => {
+        const { [key]: _gone, ...rest } = o
+        return rest
+    }
+    if (!obj(raw)) return raw
+    const out = { ...raw }
+    if (obj(out.board) && 'split' in out.board) out.board = without(out.board, 'split')
+    const comm = out.communication
+    if (obj(comm)) {
+        const c = { ...comm }
+        if (obj(c.wireless) && 'role' in c.wireless) c.wireless = without(c.wireless, 'role')
+        if (obj(c.split) && 'main' in c.split) c.split = without(c.split, 'main')
+        out.communication = c
+    }
+    return out
 }
 
 /** Parse + validate JSON source into a validated SURFACE doc. Throws on invalid. */

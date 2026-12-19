@@ -258,6 +258,23 @@ export class PinBook {
         })
     }
 
+    /** Record the controller's reserved pins (crystal, debug console, status
+     *  LED…) except those `board.allowReservedPins` lists; call before any
+     *  `spec`. A pin that does not resolve on this board is skipped: the
+     *  catalog's data, not the user's. */
+    reserveController(pins: readonly { pin: string; use: string }[], allowed: readonly string[]): void {
+        const quiet = (s: string) => (s.trim().startsWith('&') ? null : resolvePinCore(s.trim(), this.target))
+        const allow = new Set(allowed.map(quiet).filter((c): c is string => c !== null).map(identity))
+        for (const r of pins) {
+            const core = quiet(r.pin)
+            if (!core || allow.has(identity(core))) continue
+            this.claims.set(identity(core), {
+                path: ['board', 'controller'],
+                reservedFor: `${r.use} on this controller; list it in board.allowReservedPins to use it anyway`,
+            })
+        }
+    }
+
     /** Record a pin the shield uses without writing it (the WS2812 data pin,
      *  which the SPI pinctrl carries). Unresolved labels are skipped. */
     claim(raw: string, path: DiagnosticPath): void {

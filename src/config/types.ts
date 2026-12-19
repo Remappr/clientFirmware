@@ -1057,7 +1057,6 @@ export interface ConfigBoard {
         debouncePressMs?: number
         debounceReleaseMs?: number
     }
-    split?: boolean
     /** The settings backend. The one storage field: `firmware.remappr.storage`
      *  is moved here on load and never saved (`migrateBoardFields`). */
     storage?: 'zms' | 'nvs'
@@ -1177,7 +1176,6 @@ export interface ConfigCommunication {
     }
     /** 2.4 GHz / Bluetooth, on the SoC or on a coprocessor radio MCU. */
     wireless?: {
-        role?: 'receiver'
         protocols?: ('esb' | 'ble')[]
         /** A companion radio MCU on this board, on SPI: a second image. */
         coproc?: {
@@ -1192,7 +1190,7 @@ export interface ConfigCommunication {
         }
     }
     /** A split board's halves link. */
-    split?: { link: 'esb' | 'usart' | 'uart' | 'ble' | 'i2c' | 'spi'; main?: 'left' | 'right' }
+    split?: { link: 'esb' | 'usart' | 'uart' | 'ble' | 'i2c' | 'spi' }
 }
 
 /** A motion sensor on SPI for the board generator. Pins are friendly labels

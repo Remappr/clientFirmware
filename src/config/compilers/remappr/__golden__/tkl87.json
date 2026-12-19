@@ -871,6 +871,10 @@
         "pin": "P0.8",
         "use": "console UART RX"
       }
+    ],
+    "statusLeds": [],
+    "allowReservedPins": [
+      "P0.13"
     ]
   }
 }
