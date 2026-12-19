@@ -116,6 +116,19 @@ describe('controller facts', () => {
         expect(diags(m, 'error').join()).toContain('a mouse image needs its mouse USB interface')
     })
 
+    it('knows the mouse and joystick presets\' keys, media and system interfaces', () => {
+        const m = clone(golden('pointer'))
+        m.board = { ...m.board, usb: { interfaces: ['mouse', 'control'] } }
+        expect(diags(m, 'error')).toEqual([])
+        for (const label of ['hid_kbd', 'hid_consumer', 'hid_sysctrl'])
+            expect(overlay(m)).toContain(`&${label} {\n\tstatus = "disabled";\n};`)
+        const j = clone(golden('pointer'))
+        j.node = { ...j.node, personality: 'joystick' }
+        j.board = { ...j.board, usb: { interfaces: ['gamepad', 'keyboard', 'control'] } }
+        expect(diags(j, 'error')).toEqual([])
+        expect(overlay(j)).toContain('&hid_consumer {\n\tstatus = "disabled";\n};')
+    })
+
     it.skipIf(!TC)('builds with dtc on a U575', () => {
         const c = clone(golden('remappr_bench14'))
         c.board = { ...c.board, controller: 'nucleo_u575zi_q' }
