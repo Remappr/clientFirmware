@@ -86,7 +86,7 @@ describe('a split board (board.sides)', () => {
             'boards/shields/split_right/Kconfig.defconfig',
             'build.json',
             'flashmap/nucleo_u5a5zj_q.overlay',
-            'flashmap/nrf52840dk.overlay',
+            'flashmap/nrf52840dk_store.overlay',
         ])
         expect(file(r, 'boards/shields/split_right/Kconfig.shield')).toContain('config SHIELD_SPLIT_RIGHT')
     })

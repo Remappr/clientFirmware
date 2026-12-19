@@ -54,6 +54,7 @@ import { emitBattery, emitPowerOff, emitStatusLeds } from './boardPower'
 import { emitSideParts, sameImageView, sideSuffix, sideViews } from './boardSides'
 import { dtComment } from './dtText'
 import { emitIdentity, emitUpdate, type FlashmapFile, hardwareHash, updateRecipe } from './boardUpdate'
+import type { BuildFacts } from './buildFacts'
 import { emitBattery as emitPartBattery, emitScreen } from '../zephyrParts'
 
 /** HID Usage Page 0x07 (Keyboard/Keypad) — the only page a `&key` action emits. */
@@ -631,7 +632,7 @@ function emitBoard(raw: ConfigKeymap, diag: DiagnosticBag, opts?: CompileOptions
     const slug = shieldSlug(config)
     const origin = layoutOrigin(config.keyboard.keys)
     const place = { origin, hash, sourceClass, catalog }
-    const recipe = { hash, catalog }
+    const recipe = { hash, catalog, facts: opts?.buildFacts }
     const same = sameImageView(config, diag)
     if (same)
         return withRecipe(
@@ -668,24 +669,25 @@ function withRecipe(
     shields: readonly (readonly [ConfigKeymap, string, string])[],
     files: ExportedFile[],
     config: ConfigKeymap,
-    opts: { hash: string; catalog: Catalog },
+    opts: { hash: string; catalog: Catalog; facts?: BuildFacts },
     diag: DiagnosticBag,
 ): ExportedFile[] {
     const maps = new Map<string, FlashmapFile>()
-    const recipeOf = (c: ConfigKeymap, name: string) => {
+    const recipeOf = (c: ConfigKeymap, name: string, preset: string) => {
         // The shield already reported what is wrong with the controller.
         const target = boardTarget(c, new DiagnosticBag(), opts.catalog)
-        const { file, ...r } = updateRecipe(c, target, diag, { name, ...opts })
+        const { file, ...r } = updateRecipe(c, target, diag, { name, preset, ...opts })
         if (file) maps.set(file.filename, file)
         return { board: target.board ?? '', ...r }
     }
     const images: Record<string, unknown>[] = shields.map(([c, shield, name]) => {
-        const { board, ...r } = recipeOf(c, name)
+        const preset = c.node?.personality ?? 'keyboard'
+        const { board, ...r } = recipeOf(c, name, preset)
         return {
             name,
             app: 'app/remappr',
             board,
-            preset: c.node?.personality ?? 'keyboard',
+            preset,
             shield,
             snippets: c.board?.radioLink ? ['remappr-radio-spi'] : [],
             extraConf: [],
@@ -699,7 +701,7 @@ function withRecipe(
             board: { controller: coproc.controller, ...(config.board?.hwId ? { hwId: config.board.hwId } : {}) },
             communication: undefined,
         }
-        const { board, ...r } = recipeOf(c, 'coproc')
+        const { board, ...r } = recipeOf(c, 'coproc', 'coproc')
         images.push({ name: 'coproc', app: 'app/remappr', board, preset: 'coproc', snippets: [], extraConf: [], ...r })
     }
     if (images.some((i) => !i.board)) {

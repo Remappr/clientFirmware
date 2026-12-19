@@ -8,6 +8,7 @@
 import type { ExportedFile } from '../types'
 import type { Catalog, SourceClass } from './boards/types'
 import { DiagnosticBag, type Diagnostic } from './diagnostics'
+import type { BuildFacts } from './compilers/remappr/buildFacts'
 import type { ConfigKeymap, Target } from './types'
 
 export interface CompileResult {
@@ -22,6 +23,9 @@ export interface CompileOptions {
     /** The board catalog the remappr-board compiler reads controllers, SoCs
      *  and memory maps from (boards plan §4.4). Default: the built-in one. */
     catalog?: Catalog
+    /** The firmware's app/remappr/build-facts.json for the firmware the bundle
+     *  is built with. Default: the copy in this package. */
+    buildFacts?: BuildFacts
 }
 
 export interface KeymapCompiler {

@@ -10,6 +10,7 @@ import { DiagnosticBag } from '../../diagnostics'
 import type { ConfigKeymap } from '../../types'
 import type { PeripheralFragment } from './boardHardware'
 import type { BoardTarget, PinBook } from './boardPins'
+import { BUILTIN_BUILD_FACTS, type BuildFacts, configBytesFor, configSlotBytes } from './buildFacts'
 import { dtLabel } from './dtText'
 
 /** The firmware's bootloader catalog (dts/remappr/fw-update/<name>.dtsi); the
@@ -88,45 +89,64 @@ export interface FlashmapFile {
 }
 
 /** The memory map (J4): board.update.flashmap names one of the controller's
- *  maps or is a path in the bundle; unset, the controller's `default`. A
- *  named map is copied into the bundle as flashmap/<controller>[_<map>].overlay. */
+ *  maps or is a path in the bundle. Unset, the controller's `default` if its
+ *  config slot holds `need` bytes (the largest config the image accepts),
+ *  else the first of its other maps that does. A named map is copied into the
+ *  bundle as flashmap/<controller>[_<map>].overlay. */
 function flashmapOf(
     config: ConfigKeymap,
     target: BoardTarget,
     catalog: Catalog | undefined,
+    need: number,
     diag: DiagnosticBag,
-): { flashmap?: string; file?: FlashmapFile } {
+): { name?: string; flashmap?: string; file?: FlashmapFile } {
     const set = config.board?.update?.flashmap
     const ctl = target.controller
     const maps = ctl?.data.update?.flashmaps ?? {}
-    const name = set ?? (maps.default ? 'default' : undefined)
-    if (name === undefined) return {}
-    if (!ctl || !Object.hasOwn(maps, name)) {
+    const path = ['board', 'update', 'flashmap']
+    if (set !== undefined && (!ctl || !Object.hasOwn(maps, set))) {
         // A path the author puts in the bundle (a custom board's own map).
-        if (set !== undefined && !set.includes('/') && !set.endsWith('.overlay'))
+        if (!set.includes('/') && !set.endsWith('.overlay'))
             diag.error(
                 `board.update.flashmap "${set}" is not one of ${ctl ? `${ctl.data.id}'s maps (${Object.keys(maps).join(', ') || 'none'})` : 'a catalog controller\'s maps'}, nor a path`,
-                ['board', 'update', 'flashmap'],
+                path,
             )
         return { flashmap: set }
     }
-    const filename = `flashmap/${ctl.data.id}${name === 'default' ? '' : `_${name}`}.overlay`
-    let content: string | undefined
-    try {
-        content = catalog?.text(ctl.sourceId, `${ctl.dir}/${maps[name]}`)
-    } catch (e) {
-        diag.error(`memory map "${name}" of ${ctl.data.id}: ${(e as Error).message}`, ['board', 'update', 'flashmap'])
-        return {}
+    if (!ctl) return {}
+    const text = (name: string): string | undefined => {
+        try {
+            return catalog?.text(ctl.sourceId, `${ctl.dir}/${maps[name]}`)
+        } catch {
+            return undefined
+        }
     }
+    const slot = (name: string) => {
+        const t = text(name)
+        return t === undefined ? undefined : configSlotBytes(t)
+    }
+    const fits = (name: string) => (slot(name) ?? need) >= need
+    const names = Object.keys(maps).sort((x, y) => Number(y === 'default') - Number(x === 'default'))
+    const name = set ?? names.find(fits) ?? (names.includes('default') ? 'default' : names[0])
+    if (name === undefined) return {}
+    if (!fits(name))
+        diag.error(
+            `memory map "${name}" of ${ctl.data.id} has a ${slot(name)! / 1024} KiB config slot; this image ` +
+                `accepts configs up to ${need / 1024} KiB (CONFIG_REMAPPR_DEVICE_CONFIG_MAX_BYTES)` +
+                (set === undefined ? ` and no other map of ${ctl.data.id} holds that` : ''),
+            path,
+        )
+    const content = text(name)
     if (content === undefined) {
         diag.error(
             `memory map "${name}" of ${ctl.data.id} is not loaded from source "${ctl.sourceId}" ` +
                 `(preloadControllerFiles before compiling)`,
-            ['board', 'update', 'flashmap'],
+            path,
         )
         return {}
     }
-    return { flashmap: filename, file: { filename, content } }
+    const filename = `flashmap/${ctl.data.id}${name === 'default' ? '' : `_${name}`}.overlay`
+    return { name, flashmap: filename, file: { filename, content } }
 }
 
 /** Hardware identity ids are strict ASCII (firmware SB_CONFIG_REMAPPR_HW_ID). */
@@ -141,16 +161,27 @@ export function updateRecipe(
     config: ConfigKeymap,
     target: BoardTarget,
     diag: DiagnosticBag,
-    image: { name: string; hash?: string; catalog?: Catalog } = { name: 'main' },
+    image: { name: string; hash?: string; catalog?: Catalog; preset?: string; facts?: BuildFacts } = { name: 'main' },
 ): { sysbuild: Record<string, string>; flashmap?: string; file?: FlashmapFile } {
     const u = config.board?.update
     const sysbuild: Record<string, string> = {}
     const loader = bootloaderOf(config, target, new DiagnosticBag())
-    const map = flashmapOf(config, target, image.catalog, diag)
+    // A node-bus port or cluster port turns REMAPPR_NODE_BUS on (boardLink).
+    const nodeBus = !!(config.board?.nodeBus?.length || config.board?.clusterPorts?.length)
+    const need = configBytesFor(image.facts ?? BUILTIN_BUILD_FACTS, image.preset ?? 'keyboard', nodeBus)
+    const { name: mapName, ...map } = flashmapOf(config, target, image.catalog, need, diag)
     const ctl = target.controller?.data.update
     // A catalog controller with no memory map has no MCUboot slots.
     const noMap = target.controller && !map.flashmap ? false : undefined
-    const mcuboot = u?.mcuboot ?? ctl?.mcuboot ?? (loader && STAYS_FIRST.includes(loader) ? false : noMap)
+    const mapMcuboot = mapName === undefined ? undefined : ctl?.flashmapMcuboot?.[mapName]
+    if (u?.mcuboot === true && mapMcuboot === false)
+        diag.error(`memory map "${mapName}" has no MCUboot slots; board.update.mcuboot must not be true with it`, [
+            'board',
+            'update',
+            'mcuboot',
+        ])
+    const mcuboot =
+        u?.mcuboot ?? mapMcuboot ?? ctl?.mcuboot ?? (loader && STAYS_FIRST.includes(loader) ? false : noMap)
     if (mcuboot !== undefined) sysbuild.REMAPPR_MCUBOOT = mcuboot ? 'y' : 'n'
     const dfu = u?.mcubootDfu
     if (dfu !== undefined && dfu !== 'none' && dfu !== 'usb') {

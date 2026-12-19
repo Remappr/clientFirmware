@@ -1,0 +1,58 @@
+/*
+ * Remappr memory map, nRF52840 Dongle (the stick), for a keyboard built on it
+ * (a small pad). The keyboard preset keeps configs up to 8 KiB (16 KiB on the
+ * node bus; CONFIG_REMAPPR_DEVICE_CONFIG_MAX_BYTES, asserted in
+ * device_config.c), more than the default map's 4 KiB slots, so this map puts
+ * two 16 KiB slots in the free space above them. Otherwise the default map:
+ * no MCUboot (controller.json), the app links from 0x1000 and updates over
+ * `nordic-dfu`.
+ *
+ *   0x00000  (Nordic MBR, 4 KiB, not a partition here)
+ *   0x01000  boot_partition   60 KiB  unused without MCUboot
+ *   0x10000  slot0_partition 224 KiB  running image
+ *   0x48000  slot1_partition 224 KiB  update image
+ *   0x80000  storage_partition 8 KiB  settings (bonds)
+ *   0x84000  config_a / config_b  16 KiB each (device-config store, A/B)
+ *   0x8c000  free up to 0xe0000; the Open Bootloader and its pages above
+ *
+ * Nothing may sit in 0xe0000-0x100000: the bootloader protects it.
+ */
+
+/delete-node/ &boot_partition;
+/delete-node/ &slot0_partition;
+/delete-node/ &slot1_partition;
+/delete-node/ &storage_partition;
+
+&flash0 {
+	partitions {
+		boot_partition: partition@1000 {
+			label = "mcuboot";
+			reg = <0x01000 DT_SIZE_K(60)>;
+		};
+
+		slot0_partition: partition@10000 {
+			label = "image-0";
+			reg = <0x10000 DT_SIZE_K(224)>;
+		};
+
+		slot1_partition: partition@48000 {
+			label = "image-1";
+			reg = <0x48000 DT_SIZE_K(224)>;
+		};
+
+		storage_partition: partition@80000 {
+			label = "storage";
+			reg = <0x80000 DT_SIZE_K(8)>;
+		};
+
+		config_a_partition: partition@84000 {
+			label = "config-a";
+			reg = <0x84000 DT_SIZE_K(16)>;
+		};
+
+		config_b_partition: partition@88000 {
+			label = "config-b";
+			reg = <0x88000 DT_SIZE_K(16)>;
+		};
+	};
+};
