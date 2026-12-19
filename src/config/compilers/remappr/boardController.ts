@@ -34,17 +34,21 @@ export function emitControllerFacts(config: ConfigKeymap, book: PinBook, diag: D
     return nodes.length ? { includes: [], nodes, kconfig: [] } : EMPTY
 }
 
-/** The shield's .conf lines setting the USB ids the board JSON names. An
- *  assignment, not a Kconfig default: the image presets' own PID defaults are
- *  read before a shield's Kconfig.defconfig and would win. Empty: the firmware
- *  keeps its development ids (and warns at build time). */
+/** The shield's .conf lines setting the USB ids and names the board JSON
+ *  names. An assignment, not a Kconfig default: the image presets' own
+ *  defaults are read before a shield's Kconfig.defconfig and would win. Only
+ *  what is set: an image without USB refuses the assignment. Empty: the
+ *  firmware keeps its development ids (and warns at build time) and names. */
 export function usbIdsConf(config: ConfigKeymap): string[] {
     const usb = config.board?.usb
     const lines = [
         ...(usb?.vendorId ? [`CONFIG_REMAPPR_USBD_VID=${usb.vendorId.toLowerCase()}`] : []),
         ...(usb?.productId ? [`CONFIG_REMAPPR_USBD_PID=${usb.productId.toLowerCase()}`] : []),
+        // The schema keeps both to Kconfig-safe ASCII. The BLE name follows the product.
+        ...(usb?.manufacturer ? [`CONFIG_REMAPPR_USBD_MANUFACTURER="${usb.manufacturer}"`] : []),
+        ...(usb?.product ? [`CONFIG_REMAPPR_USBD_PRODUCT="${usb.product}"`] : []),
     ]
-    return lines.length ? ['# USB ids the board maker owns (board.usb).', ...lines, ''] : []
+    return lines.length ? ['# USB ids and names the board maker owns (board.usb).', ...lines, ''] : []
 }
 
 interface HidInterface {

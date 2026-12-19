@@ -424,6 +424,16 @@ function maxLayers(config: ConfigKeymap, diag: DiagnosticBag): number {
     return Math.max(set, authored)
 }
 
+/** A mouse or joystick sizes its button keymap from Kconfig, not max-layers:
+ *  board.maxLayers goes to the shield's .conf. Only when set, as the node
+ *  engine (and the symbol) may be off in the image. */
+function engineLayersConf(config: ConfigKeymap): string[] {
+    const set = config.board?.maxLayers
+    const p = config.node?.personality
+    if (set === undefined || (p !== 'mouse' && p !== 'joystick')) return []
+    return ['# Button keymap layers (board.maxLayers).', `CONFIG_REMAPPR_NODE_ENGINE_LAYERS=${set}`, '']
+}
+
 /** The `remappr,keymap` node: placement, layer capacity and the default
  *  layers, scanning the matrix node. */
 /** How the keymap node's positions are read: from the kbd_matrix scan, or
@@ -584,7 +594,7 @@ function emitShield(
     ].join('\n')
 
     const dir = `boards/shields/${slug}`
-    const conf = usbIdsConf(config)
+    const conf = [...usbIdsConf(config), ...engineLayersConf(config)]
     return [
         { filename: `${dir}/${slug}.overlay`, mime: 'text/plain', content: overlay.join('\n') },
         { filename: `${dir}/Kconfig.shield`, mime: 'text/plain', content: kconfigShield },

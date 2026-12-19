@@ -233,6 +233,9 @@ function radioPeerPort(
     }
 }
 
+/** The longest name a legacy scan response holds (31 bytes less the AD header). */
+const BLE_NAME_MAX = 29
+
 /** The firmware snippets (snippets/) the image takes: a dongle's receiver,
  *  the radio coprocessor link, the on-chip radio for
  *  communication.wireless.protocols, the node bus's failover, and a radio
@@ -253,6 +256,13 @@ export function radioSnippets(config: ConfigKeymap, snippets: readonly string[] 
         if (port.transport === 'esb-peer') add('remappr-radio-local', 'remappr-esb-peer')
         if (port.transport === 'ble-peer') add('remappr-ble', 'remappr-ble-peer')
     }
+    // The firmware advertises the USB product name in a legacy scan response.
+    const product = config.board?.usb?.product
+    if (out.includes('remappr-ble') && product && product.length > BLE_NAME_MAX)
+        diag.error(
+            `board.usb.product "${product}" is ${product.length} characters: a BLE device advertises it, ${BLE_NAME_MAX} at most`,
+            ['board', 'usb', 'product'],
+        )
     if (out.includes('remappr-radio-spi') && out.includes('remappr-ble'))
         diag.error('a radio coprocessor runs one personality: not BLE with board.radioLink', ['board', 'radioLink'])
     if (snippets)
