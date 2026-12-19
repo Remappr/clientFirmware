@@ -1,0 +1,2 @@
+config SHIELD_JOYSTICK_NRF
+	def_bool $(shields_list_contains,joystick_nrf)

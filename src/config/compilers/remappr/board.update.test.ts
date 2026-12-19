@@ -192,6 +192,22 @@ describe('the radio snippets (json-config-coverage-plan phase 3)', () => {
     })
 })
 
+describe('a joystick from JSON (json-config-coverage-plan G6, G7)', () => {
+    const o = overlay(golden('joystick_nrf'))
+
+    it('writes its analog axes on the ADC channels, unscaled', () => {
+        expect(o).toContain('compatible = "analog-axis";')
+        expect(o).toMatch(/axis_1 \{\n\t\t\tio-channels = <&adc 2>;[^}]*zephyr,axis = <INPUT_ABS_Y>;/)
+        expect(o).toContain('out-max = <4095>;')
+    })
+
+    it('writes its input layout in 1/100 key-unit', () => {
+        expect(o).toContain('form = <INPUT_FORM_GAMEPAD>;')
+        expect(o).toMatch(/class = <INPUT_CLASS_STICK>;\n\t\t\tshape = <INPUT_SHAPE_STICK>;\n\t\t\trect = <115 233 170 170>;/)
+        expect(o).toContain('label = "Left stick";')
+    })
+})
+
 describe('hardware hash', () => {
     const base = golden('remappr_bench14')
 

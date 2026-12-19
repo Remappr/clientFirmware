@@ -173,3 +173,57 @@ export function emitSliders(config: ConfigKeymap, adc: AdcBook): PeripheralFragm
     nodes.push(`};`)
     return { includes: [], nodes, kconfig: [] }
 }
+
+/** Zephyr analog-axis from board.analogAxes: a joystick's sticks and
+ *  triggers, one ADC channel each. The reading is passed through unscaled
+ *  (out = in range), as the firmware's joystick normalises it. */
+export function emitAnalogAxes(config: ConfigKeymap, adc: AdcBook): PeripheralFragment {
+    const a = config.board?.analogAxes
+    if (!a) return EMPTY
+    const nodes: string[] = [`/ {`, `\tanalog_axis {`, `\t\tcompatible = "analog-axis";`]
+    if (a.pollMs !== undefined) nodes.push(`\t\tpoll-period-ms = <${a.pollMs}>;`)
+    a.axes.forEach((x, i) => {
+        const path = ['board', 'analogAxes', 'axes', i]
+        nodes.push(
+            `\t\taxis_${i} {`,
+            `\t\t\tio-channels = <${adc.use(x.adc, [...path, 'adc'])}>;`,
+            `\t\t\tin-min = <${dtInt(x.inMin)}>;`,
+            `\t\t\tin-max = <${dtInt(x.inMax)}>;`,
+            `\t\t\tout-min = <${dtInt(x.inMin)}>;`,
+            `\t\t\tout-max = <${dtInt(x.inMax)}>;`,
+            ...(x.deadzone !== undefined ? [`\t\t\tin-deadzone = <${x.deadzone}>;`] : []),
+            ...(x.invert ? [`\t\t\tinvert-input;`] : []),
+            `\t\t\tzephyr,axis = <INPUT_ABS_${x.axis.toUpperCase()}>;`,
+            `\t\t};`,
+        )
+    })
+    nodes.push(`\t};`, `};`)
+    return { includes: [], nodes, kconfig: [] }
+}
+
+const dtInt = (n: number): string => (n < 0 ? `(${n})` : `${n}`)
+const units = (u: number): number => Math.round(u * 100)
+const macro = (s: string): string => s.toUpperCase().replace(/-/g, '_')
+
+/** remappr,input-layout from board.inputLayout: where a mouse's or joystick's
+ *  inputs sit, for the app to draw (1/100 key-unit in the devicetree). */
+export function emitInputLayout(config: ConfigKeymap): PeripheralFragment {
+    const l = config.board?.inputLayout
+    if (!l) return EMPTY
+    const nodes: string[] = [`/ {`, `\tinput_layout {`, `\t\tcompatible = "remappr,input-layout";`]
+    if (l.form) nodes.push(`\t\tform = <INPUT_FORM_${macro(l.form)}>;`)
+    l.controls.forEach((c, i) => {
+        nodes.push(
+            `\t\tinput_${i} {`,
+            `\t\t\tclass = <INPUT_CLASS_${macro(c.class)}>;`,
+            ...(c.shape ? [`\t\t\tshape = <INPUT_SHAPE_${macro(c.shape)}>;`] : []),
+            `\t\t\trect = <${[c.x, c.y, c.w, c.h].map((v) => dtInt(units(v))).join(' ')}>;`,
+            ...(c.r ? [`\t\t\trot = <${dtInt(units(c.r))}>;`] : []),
+            ...(c.position !== undefined ? [`\t\t\tposition = <${c.position}>;`] : []),
+            ...(c.label ? [`\t\t\tlabel = "${c.label.replace(/["\\]/g, '')}";`] : []),
+            `\t\t};`,
+        )
+    })
+    nodes.push(`\t};`, `};`)
+    return { includes: ['#include <dt-bindings/remappr/input_layout.h>'], nodes, kconfig: [] }
+}

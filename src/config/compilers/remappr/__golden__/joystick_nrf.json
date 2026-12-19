@@ -1,0 +1,219 @@
+{
+  "schemaVersion": 1,
+  "kind": "remappr.keymap",
+  "meta": {
+    "name": "Joystick NRF",
+    "target": "zmk"
+  },
+  "keyboard": {
+    "id": "joystick_nrf",
+    "name": "Joystick NRF",
+    "keys": [
+      {
+        "x": 0,
+        "y": 0
+      },
+      {
+        "x": 1,
+        "y": 0
+      },
+      {
+        "x": 2,
+        "y": 0
+      },
+      {
+        "x": 3,
+        "y": 0
+      },
+      {
+        "x": 4,
+        "y": 0
+      },
+      {
+        "x": 5,
+        "y": 0
+      },
+      {
+        "x": 6,
+        "y": 0
+      },
+      {
+        "x": 7,
+        "y": 0
+      },
+      {
+        "x": 8,
+        "y": 0
+      }
+    ]
+  },
+  "layers": [
+    {
+      "name": "base",
+      "bindings": [
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A",
+        "A"
+      ]
+    }
+  ],
+  "node": {
+    "personality": "joystick"
+  },
+  "board": {
+    "controller": "nrf52840dk/nrf52840",
+    "buttons": [
+      {
+        "key": 0,
+        "pin": "P0.11",
+        "code": "INPUT_BTN_SOUTH"
+      },
+      {
+        "key": 1,
+        "pin": "P0.12",
+        "code": "INPUT_BTN_EAST"
+      },
+      {
+        "key": 2,
+        "pin": "P0.24",
+        "code": "INPUT_BTN_NORTH"
+      },
+      {
+        "key": 3,
+        "pin": "P0.25",
+        "code": "INPUT_BTN_WEST"
+      },
+      {
+        "key": 4,
+        "pin": "P1.03",
+        "code": "INPUT_BTN_THUMBL"
+      },
+      {
+        "key": 5,
+        "pin": "P1.04",
+        "code": "INPUT_BTN_DPAD_UP"
+      },
+      {
+        "key": 6,
+        "pin": "P1.05",
+        "code": "INPUT_BTN_DPAD_DOWN"
+      },
+      {
+        "key": 7,
+        "pin": "P1.06",
+        "code": "INPUT_BTN_DPAD_LEFT"
+      },
+      {
+        "key": 8,
+        "pin": "P1.07",
+        "code": "INPUT_BTN_DPAD_RIGHT"
+      }
+    ],
+    "analogAxes": {
+      "pollMs": 5,
+      "axes": [
+        {
+          "adc": {
+            "adc": "adc",
+            "channel": 1,
+            "setup": {
+              "gain": "ADC_GAIN_1_4",
+              "reference": "ADC_REF_VDD_1_4",
+              "resolution": 12,
+              "inputPositive": "NRF_SAADC_AIN1"
+            }
+          },
+          "axis": "x",
+          "inMin": 0,
+          "inMax": 4095
+        },
+        {
+          "adc": {
+            "adc": "adc",
+            "channel": 2,
+            "setup": {
+              "gain": "ADC_GAIN_1_4",
+              "reference": "ADC_REF_VDD_1_4",
+              "resolution": 12,
+              "inputPositive": "NRF_SAADC_AIN2"
+            }
+          },
+          "axis": "y",
+          "inMin": 0,
+          "inMax": 4095
+        }
+      ]
+    },
+    "inputLayout": {
+      "form": "gamepad",
+      "controls": [
+        {
+          "class": "stick",
+          "shape": "stick",
+          "x": 1.15,
+          "y": 2.33,
+          "w": 1.7,
+          "h": 1.7,
+          "position": 4,
+          "label": "Left stick"
+        },
+        {
+          "class": "hat",
+          "shape": "dpad",
+          "x": 2.73,
+          "y": 4.15,
+          "w": 1.8,
+          "h": 1.8,
+          "position": 5,
+          "label": "D-pad"
+        },
+        {
+          "class": "button",
+          "shape": "round",
+          "x": 8.13,
+          "y": 1.98,
+          "w": 0.75,
+          "h": 0.75,
+          "position": 3,
+          "label": "Y"
+        },
+        {
+          "class": "button",
+          "shape": "round",
+          "x": 7.33,
+          "y": 2.78,
+          "w": 0.75,
+          "h": 0.75,
+          "position": 2,
+          "label": "X"
+        },
+        {
+          "class": "button",
+          "shape": "round",
+          "x": 8.93,
+          "y": 2.78,
+          "w": 0.75,
+          "h": 0.75,
+          "position": 1,
+          "label": "B"
+        },
+        {
+          "class": "button",
+          "shape": "round",
+          "x": 8.13,
+          "y": 3.58,
+          "w": 0.75,
+          "h": 0.75,
+          "position": 0,
+          "label": "A"
+        }
+      ]
+    }
+  }
+}
