@@ -565,6 +565,7 @@ export function toSurfaceObject(km: ConfigKeymap): Record<string, unknown> {
         ...(km.node ? { node: structuredClone(km.node) } : {}),
         ...(km.firmware ? { firmware: structuredClone(km.firmware) } : {}),
         ...(km.board ? { board: structuredClone(km.board) } : {}),
+        ...(km.communication ? { communication: structuredClone(km.communication) } : {}),
     }
 }
 

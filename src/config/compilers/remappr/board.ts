@@ -40,7 +40,7 @@ import {
 } from './boardMatrix'
 import { emitControllerFacts, emitUsbInterfaces, lowerCommunication, usbIdsConf } from './boardController'
 import { boardTarget, PinBook } from './boardPins'
-import { emitClusterPorts, emitNodeBus, emitRadioConfig, emitRadioLink } from './boardLink'
+import { emitClusterPorts, emitNodeBus, emitRadioConfig, emitRadioLink, radioSnippets } from './boardLink'
 import {
     buttonCodes,
     emitButtonPositions,
@@ -54,7 +54,7 @@ import { emitBattery, emitPowerOff, emitStatusLeds } from './boardPower'
 import { emitSideParts, sameImageView, sideSuffix, sideViews } from './boardSides'
 import { dtComment } from './dtText'
 import { emitIdentity, emitUpdate, type FlashmapFile, hardwareHash, updateRecipe } from './boardUpdate'
-import type { BuildFacts } from './buildFacts'
+import { BUILTIN_BUILD_FACTS, type BuildFacts } from './buildFacts'
 import { emitBattery as emitPartBattery, emitScreen } from '../zephyrParts'
 
 /** HID Usage Page 0x07 (Keyboard/Keypad) — the only page a `&key` action emits. */
@@ -689,7 +689,7 @@ function withRecipe(
             board,
             preset,
             shield,
-            snippets: c.board?.radioLink ? ['remappr-radio-spi'] : [],
+            snippets: radioSnippets(c, (opts.facts ?? BUILTIN_BUILD_FACTS).snippets, diag),
             extraConf: [],
             ...r,
         }

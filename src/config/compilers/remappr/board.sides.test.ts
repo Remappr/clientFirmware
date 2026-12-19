@@ -345,13 +345,23 @@ describe('a same-image split over a BLE peer link', () => {
         expect(o).not.toMatch(/bus = </)
     })
 
-    it('takes Bluetooth and the BLE peer as the peer link', () => {
-        expect(kc).toMatch(/config BT\n\tdefault y/)
-        expect(kc).toMatch(/choice REMAPPR_CLUSTER_PEER_LINK\n\tdefault REMAPPR_CLUSTER_BLE_PEER\nendchoice/)
+    it('takes Bluetooth and the BLE peer from the firmware\'s snippets, not from Kconfig here', () => {
+        expect(kc).not.toMatch(/config BT\b|REMAPPR_CLUSTER_PEER_LINK/)
+        expect(JSON.parse(file(r, 'build.json')).images[0].snippets).toEqual(['remappr-ble', 'remappr-ble-peer'])
     })
 
     it('is refused on a half that is not a single-chip nRF', () => {
         expect(errors(compile(blePeer('nucleo_u5a5zj_q'))).some((e) => /single-chip nRF/.test(e))).toBe(true)
+    })
+})
+
+describe('a same-image split over an ESB peer link (§8.4)', () => {
+    const r = compile(blePeer().replace('"transport":"ble-peer"', '"transport":"esb-peer"'))
+
+    it('emits an esb-peer cluster port and takes the on-chip radio and the ESB peer snippets', () => {
+        expect(errors(r)).toEqual([])
+        expect(file(r, 'boards/shields/same/same.overlay')).toContain('transport = "esb-peer";')
+        expect(JSON.parse(file(r, 'build.json')).images[0].snippets).toEqual(['remappr-radio-local', 'remappr-esb-peer'])
     })
 })
 

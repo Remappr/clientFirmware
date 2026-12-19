@@ -182,8 +182,8 @@ export function emitClusterPorts(
         ])
     if (ports.length > 1 || (config.board?.nodeBus ?? []).length > 0)
         diag.error(`an auto cluster port must be the node's only port`, ['board', 'clusterPorts'])
-    const ble = ports.find((p): p is BoardBlePeerPort => p.transport === 'ble-peer')
-    if (ble) return blePeerPort(config, ble, book, diag)
+    const peer = ports.find((p): p is BoardBlePeerPort => p.transport === 'ble-peer' || p.transport === 'esb-peer')
+    if (peer) return radioPeerPort(config, peer, book, diag)
     const head = (i: number, uart: string): string[] => [
         `\tcluster_port_${i}: cluster_port_${i} {`,
         `\t\tcompatible = "remappr,cluster-port";`,
@@ -197,9 +197,11 @@ export function emitClusterPorts(
     }
 }
 
-/** A BLE peer cluster port (§8.5): no bus; the image takes Bluetooth and the
- *  BLE peer as its peer link. Single-chip nRF only (ruling 6). */
-function blePeerPort(
+/** A radio peer cluster port (BLE §8.5, ESB §8.4): no bus. The image takes the
+ *  peer link from its snippets (remappr-ble-peer / remappr-esb-peer, chosen
+ *  in build.json by radioSnippets), not from Kconfig here. Single-chip nRF
+ *  only (ruling 6). */
+function radioPeerPort(
     config: ConfigKeymap,
     port: BoardBlePeerPort,
     book: PinBook,
@@ -207,14 +209,14 @@ function blePeerPort(
 ): PeripheralFragment {
     const path = ['board', 'clusterPorts', 0]
     if (book.target.soc !== 'nrf')
-        diag.error(`a ble-peer cluster port needs a single-chip nRF half (§8.5)`, [...path, 'transport'])
+        diag.error(`a ${port.transport} cluster port needs a single-chip nRF half`, [...path, 'transport'])
     return {
         includes: [],
         nodes: [
             `/ {`,
             `	cluster_port_0: cluster_port_0 {`,
             `		compatible = "remappr,cluster-port";`,
-            `		transport = "ble-peer";`,
+            `		transport = "${port.transport}";`,
             `		direction = "auto";`,
             ...(port.sideStrap
                 ? [`		side-gpios = <${book.spec(port.sideStrap, strapFlags(port), [...path, 'sideStrap'])}>;`]
@@ -224,18 +226,31 @@ function blePeerPort(
             `	};`,
             `};`,
         ],
-        kconfig: [
-            ``,
-            `# The BLE peer cluster port from board.clusterPorts (§8.5).`,
-            `config REMAPPR_NODE_BUS`,
-            `\tdefault y`,
-            `config BT`,
-            `\tdefault y`,
-            `choice REMAPPR_CLUSTER_PEER_LINK`,
-            `\tdefault REMAPPR_CLUSTER_BLE_PEER`,
-            `endchoice`,
-        ],
+        kconfig: [],
     }
+}
+
+/** The snippets that carry the image's radio (firmware snippets/): the radio
+ *  coprocessor link, the on-chip radio for communication.wireless.protocols,
+ *  and a radio peer port's link. Each must be in the firmware's build facts. */
+export function radioSnippets(config: ConfigKeymap, snippets: readonly string[] | undefined, diag: DiagnosticBag): string[] {
+    const out: string[] = []
+    const add = (...names: string[]) => names.forEach((n) => out.includes(n) || out.push(n))
+    if (config.board?.radioLink) add('remappr-radio-spi')
+    else
+        for (const p of config.communication?.wireless?.protocols ?? [])
+            add(p === 'esb' ? 'remappr-radio-local' : 'remappr-ble')
+    for (const port of config.board?.clusterPorts ?? []) {
+        if (port.transport === 'esb-peer') add('remappr-radio-local', 'remappr-esb-peer')
+        if (port.transport === 'ble-peer') add('remappr-ble', 'remappr-ble-peer')
+    }
+    if (out.includes('remappr-radio-spi') && out.includes('remappr-ble'))
+        diag.error('a radio coprocessor runs one personality: not BLE with board.radioLink', ['board', 'radioLink'])
+    if (snippets)
+        for (const n of out)
+            if (!snippets.includes(n))
+                diag.error(`the firmware has no snippet "${n}" (build-facts.json): build a newer firmware`, ['board'])
+    return out
 }
 
 /** remappr,spi-link from board.radioLink: the radio chip on SPI. */

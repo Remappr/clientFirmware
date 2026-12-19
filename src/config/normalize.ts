@@ -740,6 +740,7 @@ function canonKeymap(km: SurfaceKeymap): ConfigKeymap {
         ...(km.node ? { node: cloneJson(km.node) } : {}),
         ...(km.firmware ? { firmware: cloneJson(km.firmware) } : {}),
         ...(km.board ? { board: cloneJson(km.board) } : {}),
+        ...(km.communication ? { communication: cloneJson(km.communication) } : {}),
     }
 }
 

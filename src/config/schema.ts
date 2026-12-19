@@ -1902,7 +1902,9 @@ export const BoardUartClusterPortSchema = BoardNodeBusPortSchema.omit({ directio
 
 export const BoardBlePeerPortSchema = z
     .object({
-        transport: z.literal('ble-peer'),
+        transport: z
+            .enum(['ble-peer', 'esb-peer'])
+            .describe('The radio the halves talk over: BLE (§8.5) or ESB (§8.4).'),
         sideStrap: z
             .string()
             .min(1)
@@ -1915,8 +1917,8 @@ export const BoardBlePeerPortSchema = z
         label: z.string().min(1).max(16).optional().describe('Port name for logs.'),
     })
     .describe(
-        "A same-image split's BLE peer link (remappr,cluster-port, §8.5): half to half " +
-            'over BLE, single-chip nRF only. Pairing adds at least 7.5 ms: not for gaming.',
+        "A same-image split's radio peer link (remappr,cluster-port): half to half over BLE " +
+            '(§8.5; adds at least 7.5 ms, not for gaming) or ESB (§8.4), single-chip nRF only.',
     )
 
 export const BoardClusterPortSchema = z.union([BoardBlePeerPortSchema, BoardUartClusterPortSchema])
