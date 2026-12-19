@@ -199,6 +199,15 @@ describe('the radio snippets (json-config-coverage-plan phase 3)', () => {
         expect(snippets(c)).toEqual(['remappr-failover-election'])
     })
 
+    it('refuses a BLE device whose product name does not fit the scan response', () => {
+        const c = withProtocols(['ble'])
+        c.board = { ...c.board, usb: { product: 'x'.repeat(29) } }
+        const errors = () => getCompiler('remappr-board').compile(c).diagnostics.filter((d) => d.level === 'error').map((d) => d.message)
+        expect(errors()).toEqual([])
+        c.board.usb!.product = 'x'.repeat(30)
+        expect(errors().join()).toContain('a BLE device advertises it, 29 at most')
+    })
+
     it('refuses a snippet the firmware does not have', () => {
         const old: BuildFacts = { format: 1, configBytes: { default: 1024, keyboard: 8192 }, snippets: ['remappr-ble'] }
         const r = getCompiler('remappr-board').compile(withProtocols(['esb']), { buildFacts: old })

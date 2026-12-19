@@ -83,6 +83,27 @@ describe('controller facts', () => {
         expect(String(confOf(c))).not.toContain('USBD_VID')
     })
 
+    it('writes the USB names and a mouse\'s layer count into the shield .conf (plan G9, G12)', () => {
+        const confOf = (c: ConfigKeymap) => String(compile(c).files.find((f) => f.filename.endsWith('.conf'))?.content)
+        const c = clone(golden('remappr_bench14'))
+        c.board = { ...c.board, usb: { manufacturer: 'Acme Labs', product: 'Acme Pad 9' }, maxLayers: 6 }
+        const conf = confOf(c)
+        expect(conf).toContain('CONFIG_REMAPPR_USBD_MANUFACTURER="Acme Labs"')
+        expect(conf).toContain('CONFIG_REMAPPR_USBD_PRODUCT="Acme Pad 9"')
+        // A keyboard sizes its layers from max-layers in the devicetree, not Kconfig.
+        expect(conf).not.toContain('NODE_ENGINE_LAYERS')
+        c.node = { ...c.node, personality: 'mouse' }
+        expect(confOf(c)).toContain('CONFIG_REMAPPR_NODE_ENGINE_LAYERS=6')
+    })
+
+    it('refuses a USB name Kconfig cannot quote', () => {
+        const json = JSON.parse(JSON.stringify(golden('remappr_bench14')))
+        for (const product of ['Say "hi"', 'back\\slash', 'Ünï', '', 'x'.repeat(127)]) {
+            json.board = { ...json.board, usb: { product } }
+            expect(() => parseKeymap(JSON.stringify(json)), product).toThrow()
+        }
+    })
+
     it('refuses a USB id that is not a 16-bit hex string', () => {
         const c = clone(golden('remappr_bench14'))
         const json = JSON.parse(JSON.stringify(c))

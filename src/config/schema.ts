@@ -1093,6 +1093,11 @@ const PartSideSchema = z
     .optional()
     .describe('A same-image split: the half this part is on; the other leaves it off.')
 
+/** A USB string descriptor: printable ASCII (the firmware sends ASCII as
+ *  UTF-16), no quote or backslash (a Kconfig string), at most 126 characters. */
+const USB_STRING = /^[\x20\x21\x23-\x5b\x5d-\x7e]{1,126}$/
+const USB_STRING_MESSAGE = '1 to 126 printable ASCII characters, no " or \\'
+
 export const BoardSchema = z
     .strictObject({
         controller: BoardControllerSchema.optional(),
@@ -1286,6 +1291,19 @@ export const BoardSchema = z
                     .regex(/^0x[0-9a-fA-F]{1,4}$/)
                     .optional()
                     .describe('USB product id under that vendor id, hex e.g. "0x0001". Default: the firmware\'s development PID for the image.'),
+                manufacturer: z
+                    .string()
+                    .regex(USB_STRING, USB_STRING_MESSAGE)
+                    .optional()
+                    .describe('USB manufacturer string. Default: the firmware\'s ("Remappr").'),
+                product: z
+                    .string()
+                    .regex(USB_STRING, USB_STRING_MESSAGE)
+                    .optional()
+                    .describe(
+                        'USB product string; a BLE device advertises it as its name too (29 bytes at ' +
+                            'most then). Default: the firmware\'s for the image ("Remappr Keyboard"…).',
+                    ),
                 dfuProductId: z
                     .string()
                     .regex(/^0x[0-9a-fA-F]{1,4}$/)

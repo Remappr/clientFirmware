@@ -1146,6 +1146,10 @@ export interface ConfigBoard {
         productId?: string
         /** MCUboot's USB DFU product id under vendorId (default 0x0005). */
         dfuProductId?: string
+        /** USB manufacturer string. */
+        manufacturer?: string
+        /** USB product string; a BLE device advertises it as its name. */
+        product?: string
         maximumSpeed?: 'full' | 'high'
         interfaces?: (string | { name: string; enabled?: boolean; in?: number; out?: number })[]
     }
