@@ -230,13 +230,15 @@ function radioPeerPort(
     }
 }
 
-/** The snippets that carry the image's radio (firmware snippets/): the radio
- *  coprocessor link, the on-chip radio for communication.wireless.protocols,
- *  and a radio peer port's link. Each must be in the firmware's build facts. */
+/** The snippets that carry the image's radio (firmware snippets/): a dongle's
+ *  receiver, the radio coprocessor link, the on-chip radio for
+ *  communication.wireless.protocols, and a radio peer port's link. Each must be in the firmware's build facts. */
 export function radioSnippets(config: ConfigKeymap, snippets: readonly string[] | undefined, diag: DiagnosticBag): string[] {
     const out: string[] = []
     const add = (...names: string[]) => names.forEach((n) => out.includes(n) || out.push(n))
-    if (config.board?.radioLink) add('remappr-radio-spi')
+    // A dongle is a 2.4 GHz receiver: its radio family and the hub's crypto.
+    if (config.node?.personality === 'dongle') add('remappr-dongle-radio')
+    else if (config.board?.radioLink) add('remappr-radio-spi')
     else
         for (const p of config.communication?.wireless?.protocols ?? [])
             add(p === 'esb' ? 'remappr-radio-local' : 'remappr-ble')

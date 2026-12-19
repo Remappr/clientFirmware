@@ -183,6 +183,12 @@ describe('the radio snippets (json-config-coverage-plan phase 3)', () => {
         expect(snippets(parsed)).toEqual(['remappr-radio-local'])
     })
 
+    it('gives a dongle its receiver radio', () => {
+        const c = clone(golden('custom_dongle'))
+        c.node = { ...c.node, personality: 'dongle' }
+        expect(snippets(c)).toEqual(['remappr-dongle-radio'])
+    })
+
     it('refuses a snippet the firmware does not have', () => {
         const old: BuildFacts = { format: 1, configBytes: { default: 1024, keyboard: 8192 }, snippets: ['remappr-ble'] }
         const r = getCompiler('remappr-board').compile(withProtocols(['esb']), { buildFacts: old })
