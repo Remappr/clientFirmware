@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { getBuiltinCatalog, getCompiler, parseKeymap } from '../../index'
 import type { ConfigKeymap } from '../../types'
 import { FW_UPDATE_BUILD_ROUTES, FW_UPDATE_CATALOG, hardwareHash } from './boardUpdate'
+import { type BuildFacts, configBytesFor, configSlotBytes, parseBuildFacts } from './buildFacts'
 import { EMITTED_COMPATIBLES } from './compatibles'
 import { dtcToolchain } from './dtcHarness'
 
@@ -109,6 +110,53 @@ describe('board.update in build.json', () => {
         const c = clone(golden('promicro_uf2'))
         c.board = { ...c.board, update: { mcubootDfu: 'usb' } }
         expect(errors(c).join()).toContain('needs MCUboot')
+    })
+})
+
+describe('the memory map follows the preset (json-config-coverage-plan G1)', () => {
+    const compile = (c: ConfigKeymap, buildFacts?: BuildFacts) => getCompiler('remappr-board').compile(c, { buildFacts })
+    const image = (c: ConfigKeymap, buildFacts?: BuildFacts) =>
+        JSON.parse(String(compile(c, buildFacts).files.find((f) => f.filename === 'build.json')?.content)).images[0]
+
+    it('gives a keyboard the map whose config slot holds its configs, with MCUboot as that map says', () => {
+        const r = image(golden('radio_nrf'))
+        expect(r.flashmap).toBe('flashmap/nrf52840dk_store.overlay')
+        expect(r.sysbuild).toEqual({ REMAPPR_MCUBOOT: 'n' })
+    })
+
+    it('keeps the default map where it fits: a mouse on the DK', () => {
+        const r = image(golden('pointer'))
+        expect(r.flashmap).toBe('flashmap/nrf52840dk.overlay')
+        expect(r.sysbuild).toEqual({})
+    })
+
+    it('reads the sizes from the firmware\'s build facts', () => {
+        const small: BuildFacts = { format: 1, configBytes: { default: 1024, keyboard: 4096 } }
+        expect(image(golden('radio_nrf'), small).flashmap).toBe('flashmap/nrf52840dk.overlay')
+    })
+
+    it('refuses a named map whose config slot is too small', () => {
+        const c = clone(golden('radio_nrf'))
+        c.board = { ...c.board, update: { flashmap: 'default' } }
+        expect(errors(c).join()).toContain('memory map "default" of nrf52840dk has a 4 KiB config slot; this image accepts configs up to 8 KiB')
+    })
+
+    it('refuses MCUboot with a map that has no MCUboot slots', () => {
+        const c = clone(golden('radio_nrf'))
+        c.board = { ...c.board, update: { mcuboot: true } }
+        expect(errors(c).join()).toContain('memory map "store" has no MCUboot slots')
+    })
+
+    it('measures config_a in either form a map writes it', () => {
+        expect(configSlotBytes('config_a_partition: partition@fc000 {\n\treg = <0xfc000 DT_SIZE_K(4)>;\n};')).toBe(4096)
+        expect(configSlotBytes('config_a_partition: partition@dc000 {\n\treg = <0x000dc000 0x00002000>;\n};')).toBe(8192)
+        expect(configSlotBytes('/* no slots */')).toBeUndefined()
+    })
+
+    it('takes node-bus sizes and refuses facts of another format', () => {
+        const f: BuildFacts = { format: 1, configBytes: { default: 1, keyboard: 2, 'keyboard+node-bus': 3 } }
+        expect([configBytesFor(f, 'keyboard', true), configBytesFor(f, 'keyboard', false), configBytesFor(f, 'mouse', true)]).toEqual([3, 2, 1])
+        expect(() => parseBuildFacts('{"format": 2}')).toThrow('format 2, this board-gen reads 1')
     })
 })
 

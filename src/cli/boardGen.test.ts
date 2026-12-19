@@ -78,6 +78,20 @@ describe('remappr-board-gen arguments', () => {
         expect(readFileSync(join(TMP, 's', 'build.json'), 'utf8')).toContain('"flashmap": "flashmap/nrf52840dk.overlay"')
     })
 
+    it('reads the build facts of the firmware tree given by --fw', async () => {
+        const fw = join(TMP, 'fw', 'app', 'remappr')
+        mkdirSync(fw, { recursive: true })
+        writeFileSync(join(fw, 'build-facts.json'), JSON.stringify({ format: 1, configBytes: { default: 1024, keyboard: 4096 } }))
+        const r = await run([join(GOLDEN, 'tkl87.json'), '--out', join(TMP, 'fwok'), '--fw', join(TMP, 'fw')])
+        expect(r.code).toBe(0)
+        // 4 KiB fits the DK's default map, so it is kept.
+        expect(readFileSync(join(TMP, 'fwok', 'build.json'), 'utf8')).toContain('"flashmap": "flashmap/nrf52840dk.overlay"')
+        writeFileSync(join(fw, 'build-facts.json'), JSON.stringify({ format: 2 }))
+        const bad = await run([join(GOLDEN, 'tkl87.json'), '--out', join(TMP, 'fwbad'), '--fw', join(TMP, 'fw')])
+        expect(bad.code).toBe(1)
+        expect(bad.error.join()).toContain('format 2, this board-gen reads 1')
+    })
+
     it('fails when a source\'s controller file is missing', async () => {
         const a = source('broken', { controllers: [dk] })
         const r = await run([join(GOLDEN, 'tkl87.json'), '--out', join(TMP, 'b'), '--source', a])

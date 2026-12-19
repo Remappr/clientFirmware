@@ -9,8 +9,10 @@
       "shield": "power_nrf",
       "snippets": [],
       "extraConf": [],
-      "sysbuild": {},
-      "flashmap": "flashmap/nrf52840dk.overlay"
+      "sysbuild": {
+        "REMAPPR_MCUBOOT": "n"
+      },
+      "flashmap": "flashmap/nrf52840dk_store.overlay"
     }
   ]
 }

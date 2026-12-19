@@ -1,6 +1,6 @@
 // pattern-check: skip — thin CLI over the remappr-board compiler, no abstraction
 //
-// remappr-board-gen <device.json> --out <dir> [--source <dir>]...
+// remappr-board-gen <device.json> --out <dir> [--source <dir>]... [--fw <dir>]
 //
 // Board-gen without the app (boards plan J7): the files the `remappr-board`
 // compiler writes (boards/shields/<slug>/…, build.json), byte for byte, so
@@ -17,9 +17,11 @@ import {
     parseKeymap,
     type SourceClass,
 } from '../config/index'
+import { type BuildFacts, parseBuildFacts } from '../config/compilers/remappr/buildFacts'
 import { createFolderBoardSource } from './folderSource'
 
-const USAGE = 'usage: remappr-board-gen <device.json> --out <dir> [--source <dir>]... [--source-class official|private|local]'
+const USAGE =
+    'usage: remappr-board-gen <device.json> --out <dir> [--source <dir>]... [--source-class official|private|local] [--fw <firmware dir>]'
 
 export interface BoardGenIo {
     log: (line: string) => void
@@ -37,15 +39,17 @@ export async function boardGen(argv: readonly string[], io: BoardGenIo = STD_IO)
     let out: string | undefined
     const sources: string[] = []
     let sourceClass: SourceClass | undefined
+    let fw: string | undefined
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i]
-        if (a === '--out' || a === '--source' || a === '--source-class') {
+        if (a === '--out' || a === '--source' || a === '--source-class' || a === '--fw') {
             const v = argv[++i]
             if (!v) {
                 io.error(`${a} needs a value\n${USAGE}`)
                 return 2
             }
             if (a === '--out') out = v
+            else if (a === '--fw') fw = v
             else if (a === '--source') sources.push(v)
             else if (v === 'official' || v === 'private' || v === 'local') sourceClass = v
             else {
@@ -74,9 +78,25 @@ export async function boardGen(argv: readonly string[], io: BoardGenIo = STD_IO)
         catalog = loaded.catalog
     }
 
+    // The firmware's own facts when its tree is at hand, else this package's copy.
+    let buildFacts: BuildFacts | undefined
+    if (fw) {
+        const path = join(fw, 'app', 'remappr', 'build-facts.json')
+        try {
+            buildFacts = parseBuildFacts(readFileSync(path, 'utf8'))
+        } catch (e) {
+            io.error(`${path}: ${(e as Error).message}`)
+            return 1
+        }
+    }
+
     let res
     try {
-        res = getCompiler('remappr-board').compile(parseKeymap(readFileSync(input, 'utf8')), { catalog, sourceClass })
+        res = getCompiler('remappr-board').compile(parseKeymap(readFileSync(input, 'utf8')), {
+            catalog,
+            sourceClass,
+            buildFacts,
+        })
     } catch (e) {
         io.error(`${input}: ${(e as Error).message}`)
         return 1

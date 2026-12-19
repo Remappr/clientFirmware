@@ -63,6 +63,8 @@ const controllerUpdate = z.looseObject({
     entryResetPin: z.string().optional(),
     confirmChecks: z.array(z.enum(['usb', 'app'])).optional(),
     flashmaps: z.record(z.string(), safePath).optional(),
+    /** Per memory map: whether the build has MCUboot with it. Unset: `mcuboot`. */
+    flashmapMcuboot: z.record(z.string(), z.boolean()).optional(),
 })
 
 const controllerFacts = {
