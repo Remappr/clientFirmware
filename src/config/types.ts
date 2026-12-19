@@ -1015,6 +1015,33 @@ export interface BoardSlider {
     side?: PartSide
 }
 
+export interface BoardAnalogAxes {
+    pollMs?: number
+    axes: {
+        adc: BoardAdcChannel
+        axis: 'x' | 'y' | 'z' | 'rx' | 'ry' | 'rz'
+        inMin: number
+        inMax: number
+        deadzone?: number
+        invert?: boolean
+    }[]
+}
+
+export interface BoardInputLayout {
+    form?: 'keyboard' | 'macropad' | 'mouse' | 'gamepad' | 'flightstick'
+    controls: {
+        class: 'key' | 'button' | 'encoder' | 'wheel' | 'sensor' | 'stick' | 'trigger' | 'hat' | 'axis' | 'slider' | 'display'
+        shape?: string
+        x: number
+        y: number
+        w: number
+        h: number
+        r?: number
+        position?: number
+        label?: string
+    }[]
+}
+
 export interface ConfigBoard {
     controller?: ConfigBoardController
     matrix?: {
@@ -1067,6 +1094,10 @@ export interface ConfigBoard {
     buttons?: BoardButton[]
     /** Analog sliders (remappr,slider). */
     sliders?: BoardSlider[]
+    /** A joystick's analog axes (Zephyr analog-axis). */
+    analogAxes?: BoardAnalogAxes
+    /** Where a mouse's or joystick's inputs sit (remappr,input-layout). */
+    inputLayout?: BoardInputLayout
     /** A haptic actuator on PWM (remappr,haptic). */
     haptic?: BoardHaptic
     /** LED strip slices per lighting role (remappr,led-zone). */
@@ -1134,6 +1165,11 @@ export interface ConfigCommunication {
         transport: 'usart' | 'uart' | 'esb' | 'ble' | 'i2c' | 'spi'
         /** The peripheral's node label ("usart2", "uart0"). */
         bus?: string
+        /** This node's static node-bus id (the main is 0). */
+        nodeId?: number
+        /** When the main is lost: none, degrade (followers go standalone),
+         *  election (scored, authenticated election of a new main). */
+        failover?: 'none' | 'degrade' | 'election'
     }
     /** 2.4 GHz / Bluetooth, on the SoC or on a coprocessor radio MCU. */
     wireless?: {

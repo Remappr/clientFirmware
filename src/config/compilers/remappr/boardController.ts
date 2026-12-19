@@ -68,8 +68,23 @@ const PRESET_HID: Record<string, readonly HidInterface[]> = {
         hid('mouse', 'hid_mouse', true),
         hid('control', 'hid_ctrl'),
     ],
-    mouse: [hid('mouse', 'hid_mouse'), hid('control', 'hid_ctrl')],
-    joystick: [hid('gamepad', 'hid_gamepad'), hid('control', 'hid_ctrl')],
+    // The keys, media and system outputs a mouse or joystick's behaviors bind
+    // (firmware mouse-hid.dtsi / joystick-hid.dtsi); the first to go when the
+    // SoC's endpoints run short.
+    mouse: [
+        hid('mouse', 'hid_mouse'),
+        hid('keyboard', 'hid_kbd', true),
+        hid('consumer', 'hid_consumer', true),
+        hid('system', 'hid_sysctrl', true),
+        hid('control', 'hid_ctrl'),
+    ],
+    joystick: [
+        hid('gamepad', 'hid_gamepad'),
+        hid('keyboard', 'hid_kbd', true),
+        hid('consumer', 'hid_consumer', true),
+        hid('system', 'hid_sysctrl', true),
+        hid('control', 'hid_ctrl'),
+    ],
 }
 
 /** The interfaces board.usb.interfaces keeps, else every one that fits the

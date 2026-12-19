@@ -14,6 +14,8 @@ export const EMITTED_COMPATIBLES = [
     'remappr,extra-input',
     'gpio-keys',
     'remappr,slider',
+    'analog-axis',
+    'remappr,input-layout',
     'gpio-qdec',
     'worldsemi,ws2812-spi',
     'remappr,led-zone',

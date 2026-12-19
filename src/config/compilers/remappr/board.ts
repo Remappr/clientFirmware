@@ -46,6 +46,8 @@ import {
     emitButtonPositions,
     emitButtons,
     emitSliders,
+    emitAnalogAxes,
+    emitInputLayout,
     matrixKeyCount,
 } from './boardInputs'
 import { emitDisplays, emitHaptic, emitLedZones } from './boardOutput'
@@ -516,6 +518,8 @@ function emitShield(
         emitButtons(config, codes, book),
         ...(buttonsOnly ? [] : [emitButtonPositions(config, codes, origin, diag)]),
         emitSliders(config, adc),
+        emitAnalogAxes(config, adc),
+        emitInputLayout(config),
         emitHaptic(config, diag),
         emitLedZones(config, diag),
         emitDisplays(config, diag),

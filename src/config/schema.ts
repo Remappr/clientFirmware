@@ -1191,6 +1191,8 @@ export const BoardSchema = z
         radio: z.lazy(() => BoardRadioSchema).optional(),
         buttons: z.array(z.lazy(() => BoardButtonSchema)).optional(),
         sliders: z.array(z.lazy(() => BoardSliderSchema)).optional(),
+        analogAxes: z.lazy(() => BoardAnalogAxesSchema).optional(),
+        inputLayout: z.lazy(() => BoardInputLayoutSchema).optional(),
         haptic: z.lazy(() => BoardHapticSchema).optional(),
         ledZones: z.array(z.lazy(() => BoardLedZoneSchema)).optional(),
         displays: z.array(z.lazy(() => BoardDisplaySchema)).optional(),
@@ -1666,6 +1668,59 @@ export const BoardSliderSchema = z
         side: PartSideSchema,
     })
     .describe('An analog slider on an ADC channel (remappr,slider).')
+
+export const AXES = ['x', 'y', 'z', 'rx', 'ry', 'rz'] as const
+
+export const BoardAnalogAxesSchema = z
+    .object({
+        pollMs: z.number().int().positive().optional().describe('How often the axes are read (default 15 ms).'),
+        axes: z
+            .array(
+                z.object({
+                    adc: z.lazy(() => BoardAdcChannelSchema),
+                    axis: z.enum(AXES).describe('The joystick axis it drives (INPUT_ABS_*).'),
+                    inMin: z.number().int().describe('Raw ADC reading at one end.'),
+                    inMax: z.number().int().describe('Raw ADC reading at the other end.'),
+                    deadzone: z.number().int().min(0).optional().describe('Raw counts around the centre that read as centred.'),
+                    invert: z.boolean().optional(),
+                }),
+            )
+            .min(1),
+    })
+    .describe("A joystick's analog axes, one ADC channel each (Zephyr analog-axis).")
+
+export const INPUT_FORMS = ['keyboard', 'macropad', 'mouse', 'gamepad', 'flightstick'] as const
+export const INPUT_CLASSES = [
+    'key', 'button', 'encoder', 'wheel', 'sensor', 'stick', 'trigger', 'hat', 'axis', 'slider', 'display',
+] as const
+export const INPUT_SHAPES = [
+    'auto', 'key', 'round', 'pill', 'stick', 'dpad', 'hat', 'trigger', 'trigger-side', 'wheel', 'ring', 'knob',
+    'sensor', 'mouse-left', 'mouse-right', 'screen',
+] as const
+
+export const BoardInputLayoutSchema = z
+    .object({
+        form: z.enum(INPUT_FORMS).optional().describe('The physical form; default: from the personality.'),
+        controls: z
+            .array(
+                z.object({
+                    class: z.enum(INPUT_CLASSES),
+                    shape: z.enum(INPUT_SHAPES).optional(),
+                    x: z.number(),
+                    y: z.number(),
+                    w: z.number().positive(),
+                    h: z.number().positive(),
+                    r: z.number().optional().describe('Rotation in degrees, clockwise.'),
+                    position: z.number().int().min(0).optional().describe('Binding position (a button\'s index).'),
+                    label: z.string().min(1).max(32).optional(),
+                }),
+            )
+            .min(1),
+    })
+    .describe(
+        'Where every input of a mouse or joystick sits, for the app to draw it (remappr,input-layout). ' +
+            'Key units, top-left corner, like keyboard.keys. A keyboard needs none.',
+    )
 
 // pattern-check: skip declarative zod schemas mirroring the firmware power bindings
 /** A devicetree macro token (`ADC_GAIN_1_6`, `NRF_SAADC_AIN4`) or a number. */
@@ -2393,6 +2448,20 @@ export const CommunicationSchema = z
                 role: z.enum(['main', 'follower']),
                 transport: LinkTransport.describe('usart runs on a plain UART where the SoC has no USART.'),
                 bus: z.string().min(1).optional().describe('The peripheral\'s node label ("usart2", "uart0").'),
+                nodeId: z
+                    .number()
+                    .int()
+                    .min(0)
+                    .max(65534)
+                    .optional()
+                    .describe('This node\'s static node-bus id (the main is 0); a fixed member sets its own.'),
+                failover: z
+                    .enum(['none', 'degrade', 'election'])
+                    .optional()
+                    .describe(
+                        'When the main is lost: none; degrade (followers go standalone); election ' +
+                            '(a scored, authenticated election picks a new main).',
+                    ),
             })
             .optional()
             .describe('The wired node bus: a main hosts followers, a follower forwards to its main.'),

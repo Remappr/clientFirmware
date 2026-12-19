@@ -183,12 +183,44 @@ describe('the radio snippets (json-config-coverage-plan phase 3)', () => {
         expect(snippets(parsed)).toEqual(['remappr-radio-local'])
     })
 
+    it('gives a dongle its receiver radio', () => {
+        const c = clone(golden('custom_dongle'))
+        c.node = { ...c.node, personality: 'dongle' }
+        expect(snippets(c)).toEqual(['remappr-dongle-radio'])
+    })
+
+    it('takes the node bus\'s failover and writes a member\'s node id', () => {
+        const c = clone(golden('tkl87'))
+        c.communication = { nodeBus: { role: 'follower', transport: 'usart', bus: 'uart1', nodeId: 2, failover: 'degrade' } }
+        expect(snippets(c)).toEqual(['remappr-failover-degrade'])
+        const kc = String(getCompiler('remappr-board').compile(c).files.find((f) => f.filename.endsWith('Kconfig.defconfig'))?.content)
+        expect(kc).toMatch(/config REMAPPR_NODE_BUS_NODE_ID\n\tdefault 2/)
+        c.communication.nodeBus!.failover = 'election'
+        expect(snippets(c)).toEqual(['remappr-failover-election'])
+    })
+
     it('refuses a snippet the firmware does not have', () => {
         const old: BuildFacts = { format: 1, configBytes: { default: 1024, keyboard: 8192 }, snippets: ['remappr-ble'] }
         const r = getCompiler('remappr-board').compile(withProtocols(['esb']), { buildFacts: old })
         expect(r.diagnostics.filter((d) => d.level === 'error').map((d) => d.message).join()).toContain(
             'the firmware has no snippet "remappr-radio-local"',
         )
+    })
+})
+
+describe('a joystick from JSON (json-config-coverage-plan G6, G7)', () => {
+    const o = overlay(golden('joystick_nrf'))
+
+    it('writes its analog axes on the ADC channels, unscaled', () => {
+        expect(o).toContain('compatible = "analog-axis";')
+        expect(o).toMatch(/axis_1 \{\n\t\t\tio-channels = <&adc 2>;[^}]*zephyr,axis = <INPUT_ABS_Y>;/)
+        expect(o).toContain('out-max = <4095>;')
+    })
+
+    it('writes its input layout in 1/100 key-unit', () => {
+        expect(o).toContain('form = <INPUT_FORM_GAMEPAD>;')
+        expect(o).toMatch(/class = <INPUT_CLASS_STICK>;\n\t\t\tshape = <INPUT_SHAPE_STICK>;\n\t\t\trect = <115 233 170 170>;/)
+        expect(o).toContain('label = "Left stick";')
     })
 })
 
