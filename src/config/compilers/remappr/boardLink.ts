@@ -160,6 +160,9 @@ export function emitNodeBus(
             ...(config.node?.role === 'coordinator'
                 ? [`config REMAPPR_NODE_BUS_MAIN`, `\tdefault y`]
                 : []),
+            ...(config.communication?.nodeBus?.nodeId !== undefined
+                ? [`config REMAPPR_NODE_BUS_NODE_ID`, `\tdefault ${config.communication.nodeBus.nodeId}`]
+                : []),
         ],
     }
 }
@@ -230,9 +233,10 @@ function radioPeerPort(
     }
 }
 
-/** The snippets that carry the image's radio (firmware snippets/): a dongle's
- *  receiver, the radio coprocessor link, the on-chip radio for
- *  communication.wireless.protocols, and a radio peer port's link. Each must be in the firmware's build facts. */
+/** The firmware snippets (snippets/) the image takes: a dongle's receiver,
+ *  the radio coprocessor link, the on-chip radio for
+ *  communication.wireless.protocols, the node bus's failover, and a radio
+ *  peer port's link. Each must be in the firmware's build facts. */
 export function radioSnippets(config: ConfigKeymap, snippets: readonly string[] | undefined, diag: DiagnosticBag): string[] {
     const out: string[] = []
     const add = (...names: string[]) => names.forEach((n) => out.includes(n) || out.push(n))
@@ -242,6 +246,9 @@ export function radioSnippets(config: ConfigKeymap, snippets: readonly string[] 
     else
         for (const p of config.communication?.wireless?.protocols ?? [])
             add(p === 'esb' ? 'remappr-radio-local' : 'remappr-ble')
+    const failover = config.communication?.nodeBus?.failover
+    if (failover === 'degrade') add('remappr-failover-degrade')
+    if (failover === 'election') add('remappr-failover-election')
     for (const port of config.board?.clusterPorts ?? []) {
         if (port.transport === 'esb-peer') add('remappr-radio-local', 'remappr-esb-peer')
         if (port.transport === 'ble-peer') add('remappr-ble', 'remappr-ble-peer')

@@ -1165,6 +1165,11 @@ export interface ConfigCommunication {
         transport: 'usart' | 'uart' | 'esb' | 'ble' | 'i2c' | 'spi'
         /** The peripheral's node label ("usart2", "uart0"). */
         bus?: string
+        /** This node's static node-bus id (the main is 0). */
+        nodeId?: number
+        /** When the main is lost: none, degrade (followers go standalone),
+         *  election (scored, authenticated election of a new main). */
+        failover?: 'none' | 'degrade' | 'election'
     }
     /** 2.4 GHz / Bluetooth, on the SoC or on a coprocessor radio MCU. */
     wireless?: {

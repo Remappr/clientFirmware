@@ -189,6 +189,16 @@ describe('the radio snippets (json-config-coverage-plan phase 3)', () => {
         expect(snippets(c)).toEqual(['remappr-dongle-radio'])
     })
 
+    it('takes the node bus\'s failover and writes a member\'s node id', () => {
+        const c = clone(golden('tkl87'))
+        c.communication = { nodeBus: { role: 'follower', transport: 'usart', bus: 'uart1', nodeId: 2, failover: 'degrade' } }
+        expect(snippets(c)).toEqual(['remappr-failover-degrade'])
+        const kc = String(getCompiler('remappr-board').compile(c).files.find((f) => f.filename.endsWith('Kconfig.defconfig'))?.content)
+        expect(kc).toMatch(/config REMAPPR_NODE_BUS_NODE_ID\n\tdefault 2/)
+        c.communication.nodeBus!.failover = 'election'
+        expect(snippets(c)).toEqual(['remappr-failover-election'])
+    })
+
     it('refuses a snippet the firmware does not have', () => {
         const old: BuildFacts = { format: 1, configBytes: { default: 1024, keyboard: 8192 }, snippets: ['remappr-ble'] }
         const r = getCompiler('remappr-board').compile(withProtocols(['esb']), { buildFacts: old })

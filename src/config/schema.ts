@@ -2448,6 +2448,20 @@ export const CommunicationSchema = z
                 role: z.enum(['main', 'follower']),
                 transport: LinkTransport.describe('usart runs on a plain UART where the SoC has no USART.'),
                 bus: z.string().min(1).optional().describe('The peripheral\'s node label ("usart2", "uart0").'),
+                nodeId: z
+                    .number()
+                    .int()
+                    .min(0)
+                    .max(65534)
+                    .optional()
+                    .describe('This node\'s static node-bus id (the main is 0); a fixed member sets its own.'),
+                failover: z
+                    .enum(['none', 'degrade', 'election'])
+                    .optional()
+                    .describe(
+                        'When the main is lost: none; degrade (followers go standalone); election ' +
+                            '(a scored, authenticated election picks a new main).',
+                    ),
             })
             .optional()
             .describe('The wired node bus: a main hosts followers, a follower forwards to its main.'),
