@@ -57,5 +57,10 @@
       "esbuild",
       "protobufjs"
     ]
+  },
+  "peerDependenciesMeta": {
+    "@zmkfirmware/zmk-studio-ts-client": {
+      "optional": true
+    }
   }
 }
