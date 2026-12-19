@@ -12,7 +12,7 @@ export const MOCK_KIND_LAYER_TAP = 'mock:lt'
 // Command-style behaviors (bluetooth / RGB underglow / mouse). Unlike the six
 // kinds above these carry an enum "command" param (and &bt a gated profile),
 // mirroring how real ZMK reports &bt / &rgb_ug / &mkp / &mmv — so the demo can
-// exercise the param-legend rendering (Wolffyx/remappr#147) without hardware.
+// exercise the param-legend rendering (Remappr/remappr#147) without hardware.
 // They are runtime-only: the config bridge does not round-trip them (a placed
 // command raises to the prior config binding), which is fine for a visual demo.
 export const MOCK_KIND_BLUETOOTH = 'mock:bt'

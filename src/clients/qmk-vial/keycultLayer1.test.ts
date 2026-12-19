@@ -1,6 +1,6 @@
 // Pattern check: no GoF pattern (-) — rejected — regression fixture; decodes a real keymap's layer through both QMK-family label paths.
 //
-// Wolffyx/remappr#190: the second layer of the Aftermarket Keycult TKL
+// Remappr/remappr#190: the second layer of the Aftermarket Keycult TKL
 // (qmk/qmk_firmware#26409, keymaps/default/keymap.c) is dynamic-macro, RGB
 // matrix and mouse-wheel keys. The VIA client labelled them from the catalog;
 // the Vial client skipped the codec and showed raw hex for every one.
