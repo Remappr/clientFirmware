@@ -1171,7 +1171,16 @@ export const ClusterVerb = {
      *  removes a member. Listed only when the image makes its own key
      *  (CLUSTER_KEY_DEVICE); ERR_STATE off the coordinator (F7-Q7). */
     REKEY: 0x0a,
+    /** Sealed, `u16 short_id` LE: the coordinator drops a member from its
+     *  roster; CLUSTER_FORGET_PEER (0xFFFF) names the peer link's member,
+     *  linked or not. Listed only when the image has a peer link. ERR_STATE =
+     *  not the coordinator, or a wired / multi-hop member still online (the
+     *  app says to disconnect it first); ERR_ARG = no such member. */
+    FORGET: 0x0b,
 } as const
+
+/** FORGET's short_id for "the peer link's member, linked or not" (F-g2). */
+export const CLUSTER_FORGET_PEER = 0xffff
 
 /** Member link in GET_MEMBERS / GET_LATENCY (REMAPPR_CLUSTER_LINK_*,
  *  cluster_ns.h): how the answering node reaches the member. */

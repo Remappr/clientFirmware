@@ -59,6 +59,7 @@ export type {
     MotionConfig,
     MouseMotionApi,
     MembersApi,
+    MemberLink,
     MemberView,
     NodesApi,
     NodeButtonLayer,

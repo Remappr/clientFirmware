@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { buildMembersApi, listMembers } from './clusterMembers'
 import { relayRpc } from './relayRpc'
-import { ClusterVerb, Cmd, Namespace, Status } from './protocol'
+import { CLUSTER_FORGET_PEER, ClusterVerb, Cmd, CommonVerb, Namespace, Status } from './protocol'
 import type { RemapprRpc } from './rpc'
 
 const le16 = (v: number): number[] => [v & 0xff, v >> 8]
@@ -19,8 +19,17 @@ const record = (shortId: number, uidTag: number, link: number, fn: number): numb
     ...le16(0xffff), // base
 ]
 
-/** A coordinator answering GET_MEMBERS (2 per page) for `targetNode`. */
-function coordinator(members: Record<number, number[][]>) {
+/** A GET_MANIFEST reply listing CLUSTER with `verbs`. */
+const manifestReply = (verbs: number[]): number[] => {
+    const ns = [Namespace.CLUSTER, 1, ...le16(verbs.length), ...verbs.flatMap((v) => [v, 0, 0, 0])]
+    return [...le16(1), ...le16(ns.length), ...ns]
+}
+/** A personality map listing COMMON with GET_MANIFEST in its verb mask. */
+const personalityReply = [0, 0, 2, 1, Namespace.COMMON, ...le16(1 << CommonVerb.GET_MANIFEST), 0, 0, 0, 0]
+
+/** A coordinator answering GET_MEMBERS (2 per page) for `targetNode`, and
+ *  GET_MANIFEST with the CLUSTER verbs in `clusterVerbs` (none: no manifest). */
+function coordinator(members: Record<number, number[][]>, clusterVerbs: Record<number, number[]> = {}) {
     const calls: { ns: number; verb: number; opts: unknown }[] = []
     const rpc = {
         callUniversalPlain: vi.fn(
@@ -28,6 +37,12 @@ function coordinator(members: Record<number, number[][]>) {
                 calls.push({ ns, verb, opts })
                 if (ns === Namespace.DONGLE)
                     return { status: Status.OK, data: new Uint8Array() } // no nodes
+                if (ns === Namespace.COMMON) {
+                    const verbs = clusterVerbs[opts?.targetNode ?? 0]
+                    if (!verbs) return { status: Status.ERR_CMD, data: new Uint8Array() }
+                    const reply = verb === CommonVerb.GET_MANIFEST ? manifestReply(verbs) : personalityReply
+                    return { status: Status.OK, data: Uint8Array.from(reply) }
+                }
                 const all = members[opts?.targetNode ?? 0]
                 if (!all) return { status: Status.ERR_CMD, data: new Uint8Array() }
                 const start = arg?.[0] ?? 0
@@ -70,8 +85,41 @@ describe('buildMembersApi', () => {
                 kind: 'mouse',
                 side: 1,
                 firmwareVersion: '1.2.3',
+                link: 'wired',
+                rekeyable: false,
+                forgettable: false,
             },
         ])
+    })
+
+    it('flags REKEY / FORGET from one manifest read per coordinator, and names the link', async () => {
+        const { rpc, calls } = coordinator(
+            { 0: [record(0, 0xc0, 0, 0x07), record(2, 0xa2, 2, 0x07), record(3, 0xa3, 3, 0x08), record(4, 0xa4, 9, 0)] },
+            { 0: [ClusterVerb.GET_MEMBERS, ClusterVerb.REKEY, ClusterVerb.FORGET] },
+        )
+        const api = buildMembersApi(rpc)
+        const views = await api.list()
+        expect(views.map((v) => [v.link, v.rekeyable, v.forgettable])).toEqual([
+            ['esb', true, true],
+            ['ble', true, true],
+            [undefined, true, true],
+        ])
+        expect(calls.filter((c) => c.verb === CommonVerb.GET_MANIFEST && c.ns === Namespace.COMMON)).toHaveLength(1)
+        expect(await api.capabilities()).toEqual({ rekey: true, forget: true })
+    })
+
+    it('takes the attached device\'s manifest from discovery when given', async () => {
+        const { rpc, calls } = coordinator({ 0: [record(0, 0xc0, 0, 0x07), record(2, 0xa2, 2, 0x07)] })
+        const manifest = { namespaces: [{ namespace: Namespace.CLUSTER, nsVersion: 1, verbs: [{ verb: ClusterVerb.REKEY, flags: 0, minArg: 0 }] }] }
+        const api = buildMembersApi(rpc, { manifest })
+        expect((await api.list())[0]).toMatchObject({ rekeyable: true, forgettable: false })
+        expect(await api.capabilities()).toEqual({ rekey: true, forget: false })
+        expect(calls.some((c) => c.ns === Namespace.COMMON)).toBe(false)
+    })
+
+    it('says no capability where the coordinator has no manifest', async () => {
+        const { rpc } = coordinator({ 0: [] })
+        expect(await buildMembersApi(rpc).capabilities(7)).toEqual({ rekey: false, forget: false })
     })
 
     it('refuses to open a member it does not list', async () => {
@@ -95,6 +143,37 @@ describe('buildMembersApi', () => {
         })
         callMutation.mockResolvedValueOnce({ status: Status.ERR_STATE, data: new Uint8Array() })
         await expect(api.rekey()).rejects.toThrow(/CLUSTER.REKEY/)
+    })
+
+    it('forgets a member with CLUSTER.FORGET (sealed, u16 short_id LE)', async () => {
+        const callMutation = vi.fn(
+            async (..._a: unknown[]): Promise<{ status: number; data: Uint8Array }> => ({
+                status: Status.OK,
+                data: new Uint8Array(),
+            }),
+        )
+        const api = buildMembersApi({ callMutation } as unknown as RemapprRpc)
+        await api.forget(0x0102)
+        expect(callMutation).toHaveBeenLastCalledWith(
+            Namespace.CLUSTER,
+            ClusterVerb.FORGET,
+            Uint8Array.of(0x02, 0x01),
+            undefined,
+        )
+        await api.forget(CLUSTER_FORGET_PEER, 5)
+        expect(callMutation).toHaveBeenLastCalledWith(
+            Namespace.CLUSTER,
+            ClusterVerb.FORGET,
+            Uint8Array.of(0xff, 0xff),
+            { targetNode: 5 },
+        )
+        await expect(api.forget(0x10000)).rejects.toThrow(/out of range/)
+        callMutation.mockResolvedValueOnce({ status: Status.ERR_STATE, data: new Uint8Array() })
+        await expect(api.forget(2)).rejects.toThrow(/disconnect it first/)
+        callMutation.mockResolvedValueOnce({ status: Status.ERR_ARG, data: new Uint8Array() })
+        await expect(api.forget(2)).rejects.toThrow(/no such member/)
+        callMutation.mockResolvedValueOnce({ status: Status.ERR_CMD, data: new Uint8Array() })
+        await expect(api.forget(2)).rejects.toThrow(/CLUSTER.FORGET → ERR_CMD/)
     })
 })
 
