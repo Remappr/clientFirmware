@@ -595,7 +595,7 @@ function emitShield(
     ].join('\n')
 
     const dir = `boards/shields/${slug}`
-    const conf = [...usbIdsConf(config), ...engineLayersConf(config)]
+    const conf = [...usbIdsConf(config, !!target.socEntry?.usb), ...engineLayersConf(config)]
     return [
         { filename: `${dir}/${slug}.overlay`, mime: 'text/plain', content: overlay.join('\n') },
         { filename: `${dir}/Kconfig.shield`, mime: 'text/plain', content: kconfigShield },

@@ -20,6 +20,7 @@ import {
     formatDeviceJson,
     isDeviceJson,
     serializeDeviceJson,
+    withoutDerived,
 } from '../deviceJson'
 import { serializeKeymap } from '../serialize'
 import type { ConfigKeymap } from '../types'
@@ -64,8 +65,8 @@ describe.each(FIXTURES)('device JSON v2 round trip: %s', (_name, path) => {
         expect(isDeviceJson(JSON.parse(text))).toBe(true)
     })
 
-    it('loads back to the same document', () => {
-        expect(serializeKeymap(v2)).toBe(serializeKeymap(v1))
+    it('loads back to the same document (derived facts in their one place)', () => {
+        expect(serializeKeymap(v2)).toBe(serializeKeymap(withoutDerived(v1)))
     })
 
     it('gives every compiler the same output', () => {
@@ -144,7 +145,7 @@ describe('file forms', () => {
         const raw = JSON.parse(text)
         expect(raw.keys[0]).toEqual({ x: 0, y: 0, row: 0, col: 0 })
         expect(detectDeviceJsonStyle(raw)).toEqual({ keys: 'object', names: 'long' })
-        expect(serializeKeymap(parseKeymap(text))).toBe(serializeKeymap(v1))
+        expect(serializeKeymap(parseKeymap(text))).toBe(serializeKeymap(withoutDerived(v1)))
     })
 
     it('leaves keys out on a full matrix grid, and reads the grid back', () => {

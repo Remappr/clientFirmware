@@ -1096,7 +1096,7 @@ const PartSideSchema = z
 
 /** A USB string descriptor: printable ASCII (the firmware sends ASCII as
  *  UTF-16), no quote or backslash (a Kconfig string), at most 126 characters. */
-const USB_STRING = /^[\x20\x21\x23-\x5b\x5d-\x7e]{1,126}$/
+export const USB_STRING = /^[\x20\x21\x23-\x5b\x5d-\x7e]{1,126}$/
 const USB_STRING_MESSAGE = '1 to 126 printable ASCII characters, no " or \\'
 
 export const BoardSchema = z

@@ -17,6 +17,7 @@
 import type { DiagnosticBag } from '../../diagnostics'
 import { ROLE_FLAGS } from '../../pinmaps'
 import type { BoardBlePeerPort, BoardClusterPort, BoardNodeBusPort, ConfigKeymap } from '../../types'
+import { BLE_NAME_MAX } from './boardController'
 import type { PeripheralFragment } from './boardHardware'
 import type { PinBook } from './boardPins'
 import { dtDmasOk, dtLabel, dtPhandleOk, dtString } from './dtText'
@@ -234,7 +235,6 @@ function radioPeerPort(
 }
 
 /** The longest name a legacy scan response holds (31 bytes less the AD header). */
-const BLE_NAME_MAX = 29
 
 /** The firmware snippets (snippets/) the image takes: a dongle's receiver,
  *  the radio coprocessor link, the on-chip radio for

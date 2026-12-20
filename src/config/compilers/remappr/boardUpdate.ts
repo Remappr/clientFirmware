@@ -3,10 +3,11 @@
 // and what it was built from.
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
-import { boardWithDefaults, pruneEmpty } from '../../canonicalize'
+import { boardWithDefaults, pruneEmpty, withoutNameProduct } from '../../canonicalize'
 import type { Catalog, SourceClass } from '../../boards/types'
 import { migrateBoardFields, resolveController } from '../../controller'
 import { DiagnosticBag } from '../../diagnostics'
+import { liftTransform } from '../../matrix'
 import type { ConfigKeymap } from '../../types'
 import type { PeripheralFragment } from './boardHardware'
 import type { BoardTarget, PinBook } from './boardPins'
@@ -230,12 +231,13 @@ function pick<T extends object>(o: T | undefined, keys: readonly string[]): Reco
  *  layer count stays) and the names (slug, comment). A keymap edit is a config
  *  push, never a rebuild, so it must not change the hash. */
 export function hardwareView(config: ConfigKeymap): unknown {
-    const c = migrateBoardFields(config)
+    // A key's matrix cell on the key or in the transform is one fact (v2 R4).
+    const c = liftTransform(migrateBoardFields(config))
     const k = c.keyboard
     // The board target once, as resolved (J1): moving it between fields is no
     // change. A custom board stays whole: its soc is part of the target.
     const controller = c.board?.controller || resolveController(c).board
-    const board = boardWithDefaults(c)
+    const board = withoutNameProduct(boardWithDefaults(c), c)
     // Defaults and empty containers are no change (canonicalizeDeviceJson): the
     // diode direction is always written out and the optional blocks drop empties; keys, displays and layerCount stay as they were.
     return {

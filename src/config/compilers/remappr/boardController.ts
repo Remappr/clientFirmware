@@ -8,6 +8,7 @@
 // and how `communication` lowers onto the board fields the emitters already
 // read (lowerCommunication): the node-bus port, the coprocessor's SPI link.
 import type { DiagnosticBag, DiagnosticPath } from '../../diagnostics'
+import { USB_STRING } from '../../schema'
 import type { ConfigKeymap } from '../../types'
 import type { PeripheralFragment } from './boardHardware'
 import type { BoardTarget, PinBook } from './boardPins'
@@ -39,16 +40,27 @@ export function emitControllerFacts(config: ConfigKeymap, book: PinBook, diag: D
  *  defaults are read before a shield's Kconfig.defconfig and would win. Only
  *  what is set: an image without USB refuses the assignment. Empty: the
  *  firmware keeps its development ids (and warns at build time) and names. */
-export function usbIdsConf(config: ConfigKeymap): string[] {
+export function usbIdsConf(config: ConfigKeymap, hasUsb: boolean): string[] {
     const usb = config.board?.usb
+    const product = usb?.product ?? (hasUsb ? nameAsProduct(config) : undefined)
     const lines = [
         ...(usb?.vendorId ? [`CONFIG_REMAPPR_USBD_VID=${usb.vendorId.toLowerCase()}`] : []),
         ...(usb?.productId ? [`CONFIG_REMAPPR_USBD_PID=${usb.productId.toLowerCase()}`] : []),
         // The schema keeps both to Kconfig-safe ASCII. The BLE name follows the product.
         ...(usb?.manufacturer ? [`CONFIG_REMAPPR_USBD_MANUFACTURER="${usb.manufacturer}"`] : []),
-        ...(usb?.product ? [`CONFIG_REMAPPR_USBD_PRODUCT="${usb.product}"`] : []),
+        ...(product ? [`CONFIG_REMAPPR_USBD_PRODUCT="${product}"`] : []),
     ]
     return lines.length ? ['# USB ids and names the board maker owns (board.usb).', ...lines, ''] : []
+}
+
+/** Bytes of a name a BLE device advertises (legacy scan response). */
+export const BLE_NAME_MAX = 29
+
+/** The device name as its USB product (and BLE) name, the default board.usb.product
+ *  (device JSON v2 rule 11): when it is a valid USB string a BLE name can hold. */
+export function nameAsProduct(config: ConfigKeymap): string | undefined {
+    const name = config.meta.name.trim()
+    return USB_STRING.test(name) && name.length <= BLE_NAME_MAX ? name : undefined
 }
 
 interface HidInterface {

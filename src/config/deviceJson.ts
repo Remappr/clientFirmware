@@ -24,7 +24,10 @@
 // short or long name: {"mo": "fn"} = {"momentary": "fn"}.
 
 import { HID_USAGE_BY_CANONICAL } from '../catalog/entries'
+import { boardWithoutDefaults } from './canonicalize'
 import { resolveKeycode, resolveModifier, type Modifier } from './keycodes'
+import { liftTransform } from './matrix'
+import { withoutNameProduct } from './canonicalize'
 import { migrateAction, migrateMacroStep } from './migrate'
 import { FRIENDLY_MOD, toSurfaceObject } from './serialize'
 import type { ConfigKeymap } from './types'
@@ -494,7 +497,8 @@ function boardFromV2(b: Obj, km: Obj): Obj {
     }
     if (b.ws2812 !== undefined) {
         const kb = km.keyboard as Obj
-        kb.hardware = { ...(isObj(kb.hardware) ? kb.hardware : {}), ws2812: b.ws2812 }
+        const ws = isObj(b.ws2812) && b.ws2812.chainLength === undefined ? { ...b.ws2812, chainLength: zonesLength(b) } : b.ws2812
+        kb.hardware = { ...(isObj(kb.hardware) ? kb.hardware : {}), ws2812: ws }
     }
     const comm = (km.communication ?? {}) as Obj
     if (b.wireless !== undefined || b.coproc !== undefined) {
@@ -519,11 +523,22 @@ function boardToV2(board: Obj | undefined, km: Obj): Obj | undefined {
         if (Array.isArray(il.controls) && il.controls.length > 0) out.controls = il.controls
     }
     const hw = isObj(km.keyboard) && isObj((km.keyboard as Obj).hardware) ? ((km.keyboard as Obj).hardware as Obj) : undefined
-    if (hw?.ws2812 !== undefined) out.ws2812 = hw.ws2812
+    if (hw?.ws2812 !== undefined) {
+        const ws = hw.ws2812 as Obj
+        out.ws2812 = ws.chainLength === zonesLength(out) ? omit(ws, ['chainLength']) : ws
+    }
     const w = isObj(km.communication) && isObj((km.communication as Obj).wireless) ? ((km.communication as Obj).wireless as Obj) : undefined
     if (w?.protocols !== undefined) out.wireless = w.protocols
     if (w?.coproc !== undefined) out.coproc = w.coproc
     return nonEmpty(out)
+}
+
+/** The LEDs the board's zones cover: a ws2812 chain length the file need not
+ *  write (plan rule 11). Undefined without zones. */
+function zonesLength(board: Obj): number | undefined {
+    const zones = Array.isArray(board.ledZones) ? (board.ledZones as Obj[]) : []
+    if (!zones.length) return undefined
+    return Math.max(...zones.map((z) => Number(z.offset ?? 0) + Number(z.length ?? 0)))
 }
 
 /** v1 `node` keys that become top-level v2 sections. */
@@ -939,5 +954,13 @@ export function formatDeviceJson(doc: Obj, width = 100): string {
 /** Serialize a keymap as a formatted device JSON v2 file. Pass the style of the
  *  file it was loaded from (detectDeviceJsonStyle) to keep its forms. */
 export function serializeDeviceJson(km: ConfigKeymap, style: DeviceJsonStyle = {}): string {
-    return formatDeviceJson(toDeviceJson(toSurfaceObject(km), style))
+    return formatDeviceJson(toDeviceJson(toSurfaceObject(withoutDerived(km)), style))
+}
+
+/** What a v2 file never writes because the build derives it (plan rules 10, 11):
+ *  a transform the keys' cells spell (R4), the default diode direction, a USB
+ *  product equal to the name. */
+export function withoutDerived(km: ConfigKeymap): ConfigKeymap {
+    const lifted = liftTransform(km)
+    return { ...lifted, board: withoutNameProduct(boardWithoutDefaults(lifted), km) }
 }

@@ -143,8 +143,8 @@
 / {
 	build-identity {
 		compatible = "remappr,build-identity";
-		hw-hash = [ad 89 2d 30 46 f4 3b 65 b0 74 89 c6 90 b0 1f 7b
-			   9c 9b 7f 83 f1 51 dd 32 f7 70 12 d4 d0 1b 64 8a];
+		hw-hash = [97 3d 0f c3 53 7b 98 af f8 5b 57 b4 2a 02 51 cf
+			   d3 c9 ee be 51 5e 69 83 ca 3d 28 d3 03 02 79 b6];
 		source = "local";
 	};
 };

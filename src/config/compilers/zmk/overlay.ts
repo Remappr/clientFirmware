@@ -9,7 +9,7 @@
 import type { ExportedFile } from '../../../types'
 import type { DiagnosticBag } from '../../diagnostics'
 import { resolveController, zmkSplitShields } from '../../controller'
-import { deriveMatrix, matrixDiodeDirection, matrixSplit } from '../../matrix'
+import { deriveMatrix, keyTransform, matrixDiodeDirection, matrixSplit } from '../../matrix'
 import type { ConfigKeymap } from '../../types'
 import {
     physicalLayoutNode,
@@ -54,7 +54,7 @@ interface MatrixCells {
 // the connection) — so it is warned. Either way the map order matches the keymap
 // binding order (physical-layout key order), which is what ZMK requires.
 function matrixCells(config: ConfigKeymap, diag: DiagnosticBag): MatrixCells {
-    const real = config.keyboard.hardware?.transform
+    const real = keyTransform(config)
     if (real) {
         return {
             cells: real.map.map(([row, col]) => ({ row, col })),
