@@ -205,6 +205,7 @@ function allRemapprActionTypes(maxLayers: number, blePeer: boolean): ActionType[
             displayName: 'Factory Reset',
             description: 'Wipe the config, bonds and cluster settings, then reboot',
             slots: [],
+            destructive: true,
         },
     ]
 }
@@ -367,7 +368,7 @@ function labelFor(
             primary: 'Factory Reset',
             bindingPrefix: 'factoryreset',
             paramText: 'Reset',
-            paramParts: [{ text: 'Reset' }],
+            paramParts: [{ icon: 'reset', text: 'Reset' }],
             description: 'Wipe the config, bonds and cluster settings, then reboot',
         }
     }

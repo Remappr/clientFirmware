@@ -23,6 +23,7 @@ import {
     ClusterLink,
     Cmd,
     ClusterVerb,
+    CLUSTER_FORGET_PEER,
     type ClusterMember,
     type Manifest,
     Namespace,
@@ -192,6 +193,18 @@ export function buildMembersApi(
         return out
     }
 
+    async function forget(shortId: number, via = 0): Promise<void> {
+        if (!Number.isInteger(shortId) || shortId < 0 || shortId > 0xffff)
+            throw new Error(`member short-id ${shortId} out of range`)
+        const r = await rpc.callMutation(
+            Namespace.CLUSTER,
+            ClusterVerb.FORGET,
+            Uint8Array.of(shortId & 0xff, shortId >> 8),
+            via ? { targetNode: via } : undefined,
+        )
+        if (r.status !== Status.OK) throw forgetError(r.status)
+    }
+
     return {
         list,
         async open(uid: string): Promise<KeyboardService> {
@@ -208,17 +221,8 @@ export function buildMembersApi(
             )
             if (r.status !== Status.OK) throw new Error(`CLUSTER.REKEY → ${statusName(r.status)}`)
         },
-        async forget(shortId: number, via = 0): Promise<void> {
-            if (!Number.isInteger(shortId) || shortId < 0 || shortId > 0xffff)
-                throw new Error(`member short-id ${shortId} out of range`)
-            const r = await rpc.callMutation(
-                Namespace.CLUSTER,
-                ClusterVerb.FORGET,
-                Uint8Array.of(shortId & 0xff, shortId >> 8),
-                via ? { targetNode: via } : undefined,
-            )
-            if (r.status !== Status.OK) throw forgetError(r.status)
-        },
+        forget,
+        forgetPeer: (via = 0): Promise<void> => forget(CLUSTER_FORGET_PEER, via),
         capabilities,
     }
 }

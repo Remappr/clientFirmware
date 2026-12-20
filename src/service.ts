@@ -574,6 +574,10 @@ export interface MembersApi {
      *  peer link's member, linked or not. Rejects with a message to show when
      *  the member is still online over a wire or several hops, or is unknown. */
     forget(shortId: number, via?: number): Promise<void>
+    /** Forget the coordinator's peer-link member whether it is on or off
+     *  (FORGET of CLUSTER_FORGET_PEER): the way to remove a peer GET_MEMBERS
+     *  does not list. */
+    forgetPeer(via?: number): Promise<void>
     /** Which of REKEY / FORGET the coordinator (`via`, 0 = this device) serves,
      *  from its manifest: an Advanced menu shows them with no member listed. */
     capabilities(via?: number): Promise<{ rekey: boolean; forget: boolean }>

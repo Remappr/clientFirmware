@@ -82,6 +82,7 @@ describe('config bridge: factory reset', () => {
         expect(diagnostics).toHaveLength(0)
         expect(layers[0].keys[0].kind).toBe(REMAPPR_KIND_FACTORY_RESET)
         expect(layers[0].keys[0].label.primary).toBe('Factory Reset')
+        expect(layers[0].keys[0].label.paramParts?.[0]?.icon).toBe('reset')
         const raised = raiseNeutralToConfig(layers, FR)
         expect(raised.layers[0].bindings[0]).toEqual({ type: 'factory_reset' })
     })

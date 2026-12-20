@@ -173,6 +173,9 @@ export interface ActionType {
      *  metadata derivation yields zero sets: the device then rejects EVERY
      *  setLayerBinding for it (INVALID_PARAMETERS). Undefined = settable. */
     settable?: boolean
+    /** Pressing a key bound to it wipes the device (a factory reset): the
+     *  editor asks before binding it. Undefined = harmless. */
+    destructive?: boolean
 }
 
 // Pattern check: no GoF pattern (-) — rejected — plain data ref {kind, params}

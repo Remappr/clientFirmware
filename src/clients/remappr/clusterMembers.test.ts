@@ -167,6 +167,13 @@ describe('buildMembersApi', () => {
             Uint8Array.of(0xff, 0xff),
             { targetNode: 5 },
         )
+        await api.forgetPeer(6)
+        expect(callMutation).toHaveBeenLastCalledWith(
+            Namespace.CLUSTER,
+            ClusterVerb.FORGET,
+            Uint8Array.of(0xff, 0xff),
+            { targetNode: 6 },
+        )
         await expect(api.forget(0x10000)).rejects.toThrow(/out of range/)
         callMutation.mockResolvedValueOnce({ status: Status.ERR_STATE, data: new Uint8Array() })
         await expect(api.forget(2)).rejects.toThrow(/disconnect it first/)
