@@ -13,7 +13,7 @@
 //   board    v1 board + ws2812, wireless, coproc, axes, form, controls
 //   keys     [x, y, row, col, {extra}?] | [x, y, "pin", {extra}?] | objects; omitted = matrix grid
 //   layout   keyboard leftovers: encoders/sliders geometry, parts, options, legacy pins
-//   defaults, layers {name: keys | {keys, encoders, sliders, description}}
+//   defaults, layers {name: keys | {keys, encoders, sliders, rgb, description}}
 //   holdTaps / tapDances / modMorphs / macros (dicts), combos, conditionalLayers,
 //   keyOverrides, leaderSequences, autocorrect (map), altRepeat (key pairs),
 //   actionBindings, lighting, mouse, radio, power, displays, parts, joystick, dongle
@@ -597,7 +597,7 @@ export function fromDeviceJson(raw: unknown): unknown {
 
     if (v.defaults !== undefined) km.defaults = v.defaults
 
-    // layers: {name: keys | {keys, encoders, sliders, description}} or a list.
+    // layers: {name: keys | {keys, encoders, sliders, rgb, description}} or a list.
     const layerEntries: [string, unknown][] = Array.isArray(v.layers)
         ? v.layers.map((l) => [String(isObj(l) ? l.name : ''), l])
         : isObj(v.layers)
@@ -616,6 +616,7 @@ export function fromDeviceJson(raw: unknown): unknown {
             )
         }
         if (body.sliders !== undefined) layer.sliders = body.sliders
+        if (body.rgb !== undefined) layer.rgb = body.rgb
         return layer
     })
     if ((km.layers as unknown[]).length === 0) km.layers = [{ name: 'base', bindings: [] }]
@@ -751,6 +752,7 @@ export function toDeviceJson(s: Obj, style: DeviceJsonStyle = {}): Obj {
             })
         }
         if (l.sliders !== undefined) extra.sliders = l.sliders
+        if (l.rgb !== undefined) extra.rgb = l.rgb
         return [String(l.name), Object.keys(extra).length > 0 ? { keys: cells, ...extra } : cells] as const
     })
     if (needsLayerList(lifted.map(([nm]) => nm))) {

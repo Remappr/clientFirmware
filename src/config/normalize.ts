@@ -583,6 +583,7 @@ function canonKeymap(km: SurfaceKeymap): ConfigKeymap {
                       ),
                   }
                 : {}),
+            ...(l.rgb && Object.keys(l.rgb).length ? { rgb: { ...l.rgb } } : {}),
         })),
         ...(km.combos
             ? {

@@ -2207,39 +2207,47 @@ function encodeBlob(
     )
     if (partTable.length > 0) builder.sensorTable(partTable)
     // TBL_RGB (§4c): per-key static colors from keyboard.lighting.perKey, emitted
-    // as a flat (non-per-layer) RGB888 map over every physical position; unset
-    // positions stay black (0,0,0). The firmware LED sink renders it locally.
+    // as a flat RGB888 map over every physical position; unset positions stay
+    // black (0,0,0). A layer with its own `rgb` makes it one map per layer, each
+    // the flat map with that layer's colors over it. The firmware LED sink
+    // renders it locally.
     const perKey = config.keyboard.lighting?.perKey
-    if (perKey && Object.keys(perKey).length > 0) {
-        const colors = new Uint8Array(numPositions * 3)
-        for (const [posStr, hex] of Object.entries(perKey)) {
-            const pos = Number(posStr)
-            if (!Number.isInteger(pos) || pos < 0 || pos >= numPositions) {
-                diag.warn(`per-key RGB position ${posStr} is out of range`, [
-                    'keyboard',
-                    'lighting',
-                    'perKey',
-                ])
-                continue
+    // One layer's own colors are just the flat map.
+    const perLayer = config.layers.length > 1 && config.layers.some((l) => l.rgb && Object.keys(l.rgb).length > 0)
+    if ((perKey && Object.keys(perKey).length > 0) || perLayer) {
+        const maps = perLayer ? config.layers.map((l) => ({ ...perKey, ...l.rgb })) : [{ ...perKey, ...config.layers[0]?.rgb }]
+        const colors = new Uint8Array(maps.length * numPositions * 3)
+        maps.forEach((map, layer) => {
+            for (const [posStr, hex] of Object.entries(map)) {
+                const pos = Number(posStr)
+                if (!Number.isInteger(pos) || pos < 0 || pos >= numPositions) {
+                    diag.warn(`per-key RGB position ${posStr} is out of range`, [
+                        'keyboard',
+                        'lighting',
+                        'perKey',
+                    ])
+                    continue
+                }
+                const m = /^#?([0-9a-fA-F]{6})$/.exec(hex)
+                if (!m) {
+                    diag.warn(`per-key RGB color '${hex}' is not #rrggbb`, [
+                        'keyboard',
+                        'lighting',
+                        'perKey',
+                    ])
+                    continue
+                }
+                const n = parseInt(m[1], 16)
+                const at = (layer * numPositions + pos) * 3
+                colors[at] = (n >> 16) & 0xff
+                colors[at + 1] = (n >> 8) & 0xff
+                colors[at + 2] = n & 0xff
             }
-            const m = /^#?([0-9a-fA-F]{6})$/.exec(hex)
-            if (!m) {
-                diag.warn(`per-key RGB color '${hex}' is not #rrggbb`, [
-                    'keyboard',
-                    'lighting',
-                    'perKey',
-                ])
-                continue
-            }
-            const n = parseInt(m[1], 16)
-            colors[pos * 3] = (n >> 16) & 0xff
-            colors[pos * 3 + 1] = (n >> 8) & 0xff
-            colors[pos * 3 + 2] = n & 0xff
-        }
+        })
         builder.rgbTable({
             mode: 1, // REMAPPR_RGB_MODE_PER_KEY
-            perLayer: false,
-            numLayers: 1,
+            perLayer,
+            numLayers: maps.length,
             numPositions,
             colors,
         })

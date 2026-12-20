@@ -421,6 +421,7 @@ export function toSurfaceObject(km: ConfigKeymap): Record<string, unknown> {
                       ),
                   }
                 : {}),
+            ...(l.rgb && Object.keys(l.rgb).length ? { rgb: { ...l.rgb } } : {}),
         })),
         ...(km.combos
             ? {

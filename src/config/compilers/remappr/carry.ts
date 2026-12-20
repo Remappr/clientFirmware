@@ -53,16 +53,11 @@ const MODELED_TABLES: ReadonlySet<number> = new Set([
     TableId.DefDir,
 ])
 
-/** TBL_RGB flags bit 0: one color map per layer. The config models only a
- *  single map, so the decoder leaves a per-layer table out of it. */
-const RGB_FLAG_PER_LAYER = 0x01
-
 /** Whether the config leaves this table of `blob` out, so it must be carried. */
 export function isCarriedTable(blob: Uint8Array, t: TableFrame): boolean {
     if (!MODELED_TABLES.has(t.id)) return true
     if (t.id === TableId.Display) return !isShownDisplay(blob, t)
-    if (t.id === TableId.Slider) return !sliderTableReadable(blob, t)
-    return t.id === TableId.Rgb && t.end - t.start >= 2 && isPerLayerRgb(blob, t)
+    return t.id === TableId.Slider && !sliderTableReadable(blob, t)
 }
 
 /** A TBL_DISPLAY the decoder read into `node.displays`; any other (a newer
@@ -72,10 +67,6 @@ function isShownDisplay(blob: Uint8Array, t: TableFrame): boolean {
     if (t.version !== 1) return false
     const shown = readDisplayTable(blob, t.start, t.end)
     return typeof shown === 'object' && shown.length > 0
-}
-
-function isPerLayerRgb(blob: Uint8Array, t: TableFrame): boolean {
-    return (blob[t.start + 1] & RGB_FLAG_PER_LAYER) !== 0
 }
 
 const payload = (blob: Uint8Array, t: TableFrame): Uint8Array =>

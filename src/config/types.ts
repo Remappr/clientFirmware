@@ -337,6 +337,9 @@ export interface CanonLayer {
      *  `keyboard.sliders[]`. `null` = as on the base layer (on the base layer:
      *  nothing set). */
     sliders?: (CanonSliderBinding | null)[]
+    /** Per-key colors on this layer over `keyboard.lighting.perKey`, by key
+     *  position (TBL_RGB per-layer map). */
+    rgb?: Record<number, string>
 }
 
 export interface CanonCombo {

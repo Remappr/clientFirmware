@@ -72,10 +72,21 @@ describe('carry unmodeled tables on re-encode (L3.7)', () => {
         expect(decodeRemapprBlob(out.blob).code).toBe(DecodeCode.OK)
     })
 
-    it('keeps a per-layer RGB table instead of flattening it to layer 0', () => {
+    it('reads a per-layer RGB table into the layers and writes it back the same', () => {
         const device = assembleBlob([...keymapCore(), PER_LAYER_RGB])
-        const out = resave(device)
-        expect(tableOf(out.blob, TableId.Rgb)).toEqual(PER_LAYER_RGB)
+        // One layer: its map is the flat map (the per-layer bit means nothing).
+        expect(tableOf(resave(device).blob, TableId.Rgb)!.payload.slice(2)).toEqual(PER_LAYER_RGB.payload.slice(2))
+        const c = decodeRemapprBlob(device).config!
+        const two: ConfigKeymap = {
+            ...c,
+            keyboard: { ...c.keyboard, lighting: { perKey: { 0: '#102030' } } },
+            layers: [c.layers[0], { ...c.layers[0], name: 'fn', rgb: { 1: '#ff0000' } }],
+        }
+        const blob = buildRemapprBlob(two, { configVersion: 2 }).blob
+        const back = decodeRemapprBlob(blob).config!
+        expect(back.keyboard.lighting?.perKey).toEqual({ 0: '#102030' })
+        expect(back.layers[1].rgb).toEqual({ 1: '#ff0000' })
+        expect(tableOf(buildRemapprBlob(back, { configVersion: 2 }).blob, TableId.Rgb)).toEqual(tableOf(blob, TableId.Rgb))
     })
 
     it('lets a table the compile writes from an edit win over the carried one', () => {

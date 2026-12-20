@@ -563,6 +563,12 @@ export const LayerSchema = z.object({
         ),
     /** Older per-key slider bindings; moved into `sliders` on load. */
     sliderBindings: z.record(z.string(), SliderBindingSchema).optional(),
+    rgb: z
+        .record(z.string(), z.string().regex(/^#[0-9a-fA-F]{6}$/, 'per-key color must be #rrggbb'))
+        .optional()
+        .describe(
+            'Per-key colors while this layer is the top one, by key position, over keyboard.lighting.perKey (TBL_RGB per-layer map).',
+        ),
 })
 
 export const ComboSchema = z.object({
