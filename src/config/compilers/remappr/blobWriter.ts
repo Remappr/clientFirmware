@@ -593,6 +593,8 @@ export interface MouseTable {
     v2?: { scrollDivisor: number; buttonMap: number[] }
     /** Version-3 tail (DPI stages; needs v2); absent = no stages. */
     v3?: { stages: number[]; stage: number }
+    /** Version-4 tail (needs v2 and v3): the starting report rate, Hz. */
+    v4?: { reportRateHz: number }
 }
 
 /** TBL_MOUSE v2 flag bits (firmware mouse.h REMAPPR_MOUSE_FLAG_*). */
@@ -608,6 +610,7 @@ export const MOUSE_BUTTON_OFF = 0xff
 export const MOUSE_TBL_HDR_LEN = 6
 export const MOUSE_TBL_V2_TAIL_LEN = 10
 export const MOUSE_TBL_V3_TAIL_LEN = 12
+export const MOUSE_TBL_V4_TAIL_LEN = 2
 export const MOUSE_DPI_STAGES_MAX = 5
 
 /** Action kind DEVICE and its codes (firmware action.h enum
@@ -929,11 +932,12 @@ export class BlobBuilder {
     /** TBL_MOUSE (id 8, §4b): u16 cpi, u16 auto_layer_timeout_ms,
      *  u8 accel_point_count, u8 flags, then N × { u16 speed_in, u16 mult_x100 };
      *  version 2 appends u8 scroll_divisor, u8 reserved, u8 button_map[8];
-     *  version 3 then u8 stage_count, u8 stage, u16 stages[5] — matching
+     *  version 3 then u8 stage_count, u8 stage, u16 stages[5]; version 4 then
+     *  u16 report_rate_hz — matching
      *  firmware decode_mouse.c. Flags are written from version 2 (version 1
      *  reserves the byte). */
     mouseTable(m: MouseTable): this {
-        this.tableBegin(TableId.Mouse, m.v3 ? 3 : m.v2 ? 2 : 1)
+        this.tableBegin(TableId.Mouse, m.v4 ? 4 : m.v3 ? 3 : m.v2 ? 2 : 1)
         this.w.u16(m.cpi)
         this.w.u16(m.autoLayerTimeoutMs)
         this.w.u8(m.accel.length)
@@ -954,6 +958,7 @@ export class BlobBuilder {
                 this.w.u16(m.v3.stages[i] ?? 0)
             }
         }
+        if (m.v2 && m.v3 && m.v4) this.w.u16(m.v4.reportRateHz)
         this.tableEnd()
         return this
     }

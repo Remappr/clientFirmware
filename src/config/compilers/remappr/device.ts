@@ -316,7 +316,7 @@ function decodeMouseTables(
     const out: DeviceTables = {}
     const mt = table(TableId.Mouse)
     if (mt) {
-        if (mt.version < 1 || mt.version > 3) return DecodeCode.TABLE_VER
+        if (mt.version < 1 || mt.version > 4) return DecodeCode.TABLE_VER
         const m = readMouseTable(bytes, mt.start, mt.end, mt.version)
         if (typeof m === 'string') return DecodeCode.TABLE_FRAME
         out.mouse = m

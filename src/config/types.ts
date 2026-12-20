@@ -1380,7 +1380,8 @@ export interface ConfigNodeSensor {
 export interface ConfigMouse {
     /** Sensor resolution, counts/inch. Omit to keep the firmware default. */
     cpi?: number
-    /** Auto-layer hold after pointer activity, ms. Omit / 0 = disabled. */
+    /** How long the pointer stays idle before &autolayer pops its layer, ms.
+     *  Omit / 0 = the firmware default (500 ms). */
     autoLayerTimeoutMs?: number
     /** Acceleration curve: each point is [speedIn, multX100], the multiplier
      *  scaled ×100 (so 100 = 1.0×). */
@@ -1405,6 +1406,10 @@ export interface ConfigMouse {
     dpiStages?: number[]
     /** The stage the mouse starts on, an index into dpiStages (default 0). */
     dpiStage?: number
+    /* TBL_MOUSE version 4 (device JSON v2 F3). */
+    /** The report rate the mouse starts at, Hz; omit / 0 = unpaced. A rate set
+     *  on the device (SET_REPORT_RATE) wins over it. */
+    reportRateHz?: number
     /** Mouse image only (TBL_ACTION_BINDING): eight entries, what physical
      *  button i does instead of what buttonMap says; null = the button map. */
     buttonActions?: Array<MouseButtonAction | null>
