@@ -25,7 +25,7 @@ function stable(blob: Uint8Array): void {
 }
 
 describe('firmware-produced golden blobs (L3.28)', () => {
-    it('reads the plain keymap: one layer, all-default v3 LAYER tail', () => {
+    it('reads the plain keymap: one layer, all-default v4 LAYER tail', () => {
         const blob = fixture('fw_keymap_plain')
         const ids = readBlobFrames(blob).frames.map((f) => f.id)
         expect(ids).toEqual([TableId.Layer, TableId.Behavior, TableId.Binding])
@@ -47,7 +47,7 @@ describe('firmware-produced golden blobs (L3.28)', () => {
         stable(blob)
     })
 
-    it('reads the rich keymap: v3 tail, v2 MACRO with a private macro, SUBS, POSHOLD, NAMES', () => {
+    it('reads the rich keymap: v3 + v4 tail, v2 MACRO with a private macro, SUBS, POSHOLD, NAMES', () => {
         const blob = fixture('fw_keymap_rich')
         const frames = readBlobFrames(blob).frames
         expect(frames.find((f) => f.id === TableId.Macro)?.version).toBe(2)
@@ -76,7 +76,10 @@ describe('firmware-produced golden blobs (L3.28)', () => {
             macroDefaultWaitMs: 10,
             macroDefaultTapMs: 5,
             matrixPollPeriodMs: 2,
+            mouseKeyStep: 12,
+            scrollStep: 2,
         })
+        expect(cfg.host).toEqual({ unicode: 'linux' })
         const [base, fn] = cfg.layers.map((l) => l.bindings)
         expect(base[0]).toEqual({ type: 'key_press', key: 'key.keyboard_a' })
         expect(base[1]).toMatchObject({

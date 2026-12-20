@@ -250,8 +250,6 @@ describe('the full v2 examples (firmware docs/plans/json-v2-examples)', () => {
     // null: the example has no phase 3 fields left and loads unchanged.
     const PHASE3: Record<string, ((raw: Record<string, any>) => void) | null> = {
         pad15: (r) => {
-            delete r.host
-            delete r.defaults.mouseKeyStep
             delete r.export.zmk
             r.parts = {}
         },

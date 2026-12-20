@@ -800,6 +800,10 @@ export class BlobBuilder {
             macroDefaultWaitMs?: number
             macroDefaultTapMs?: number
             matrixPollPeriodMs?: number
+            // v4 tail (firmware dlen >= 30).
+            mouseKeyStep?: number
+            scrollStep?: number
+            unicodeMode?: number
         },
     ): this {
         // pattern-check: skip extends the existing fluent tableBegin/tableEnd
@@ -826,7 +830,13 @@ export class BlobBuilder {
         const macroWait = timing?.macroDefaultWaitMs ?? 0
         const macroTap = timing?.macroDefaultTapMs ?? 0
         const matrixPoll = timing?.matrixPollPeriodMs ?? 0
-        const hasV3 = capsIdle || stickyRel || macroWait || macroTap || matrixPoll
+        const moveStep = timing?.mouseKeyStep ?? 0
+        const scrollStep = timing?.scrollStep ?? 0
+        const unicode = timing?.unicodeMode ?? 0
+        // v4 (dlen >= 30): mouse-key move/scroll step, unicode mode, reserved
+        //                  [24..29]; like v3 it forces the earlier slots.
+        const hasV4 = moveStep || scrollStep || unicode
+        const hasV3 = hasV4 || capsIdle || stickyRel || macroWait || macroTap || matrixPoll
         if (press || mPress || mRelease || hasV3) {
             this.w.u16(press)
             this.w.u16(mPress)
@@ -837,6 +847,12 @@ export class BlobBuilder {
                 this.w.u16(macroWait)
                 this.w.u16(macroTap)
                 this.w.u16(matrixPoll)
+            }
+            if (hasV4) {
+                this.w.u16(moveStep)
+                this.w.u16(scrollStep)
+                this.w.u8(unicode)
+                this.w.u8(0) // reserved
             }
         }
         this.tableEnd()
