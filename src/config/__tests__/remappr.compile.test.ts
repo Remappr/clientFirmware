@@ -457,6 +457,23 @@ describe('remappr system behaviors (BH_SYSTEM)', () => {
         expect(b[beh[0] + 2]).toBe(16) // System
         expect(u16(b, beh[0] + 2 + 4)).toBe(12) // REMAPPR_SYS_PEER_PAIR
     })
+
+    it('lowers factory_reset to BH_SYSTEM action 13', () => {
+        const { files, diagnostics } = getCompiler('remappr').compile(
+            parseKeymap(`{
+                "schemaVersion": 1, "kind": "remappr.keymap",
+                "meta": { "name": "FR", "target": "remappr" },
+                "keyboard": { "id": "fr", "name": "FR",
+                    "keys": [{"x":0,"y":0}] },
+                "layers": [{ "name": "base", "bindings": [{ "type": "factory_reset" }] }]
+            }`),
+        )
+        expect(diagnostics.filter((d) => d.level === 'error')).toHaveLength(0)
+        const b = files[0].content as Uint8Array
+        const beh = findTable(b, 4)!
+        expect(b[beh[0] + 2]).toBe(16) // System
+        expect(u16(b, beh[0] + 2 + 4)).toBe(13) // REMAPPR_SYS_FACTORY_RESET
+    })
 })
 
 // Mouse behaviors (§44.3): mouse_key/move/scroll lower to BH_MOUSE (type 17)

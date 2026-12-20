@@ -136,6 +136,7 @@ const KEYWORDS: readonly (readonly [string, string, string])[] = [
     ['softoff', 'softOff', 'soft_off'],
     ['battery', 'batteryShow', 'battery_show'],
     ['peerpair', 'peerPair', 'peer_pair'],
+    ['factoryreset', 'factoryReset', 'factory_reset'],
     ['graveescape', 'graveEscape', 'grave_escape'],
     ['layerlock', 'layerLock', 'layer_lock'],
     ['studiounlock', 'studioUnlock', 'studio_unlock'],

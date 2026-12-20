@@ -1166,6 +1166,11 @@ export const ClusterVerb = {
     /** Sealed: pair the two halves of an ESB peer link for `u8 seconds`
      *  (0 ends it); only an image with the peer link lists it (§8.4). */
     PEER_PAIR: 0x09,
+    /** Sealed, no args: the coordinator makes a new cluster key (epoch + 1)
+     *  and sends it to the members left. The app sends it after the user
+     *  removes a member. Listed only when the image makes its own key
+     *  (CLUSTER_KEY_DEVICE); ERR_STATE off the coordinator (F7-Q7). */
+    REKEY: 0x0a,
 } as const
 
 /** Member link in GET_MEMBERS / GET_LATENCY (REMAPPR_CLUSTER_LINK_*,

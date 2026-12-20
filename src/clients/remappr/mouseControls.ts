@@ -88,6 +88,7 @@ const DEV_LABELS: Readonly<
     batteryShow: () => SYSTEM_ACTIONS.batteryShow.label,
     unpair: () => SYSTEM_ACTIONS.unpair.label,
     peerPair: () => SYSTEM_ACTIONS.peerPair.label,
+    factoryReset: () => SYSTEM_ACTIONS.factoryReset.label,
 }
 const STEPS: readonly MouseButtonAction[] = [
     { action: 'dpiCycle' },

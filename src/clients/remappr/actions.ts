@@ -24,6 +24,9 @@ export const REMAPPR_KIND_MOD_MORPH = 'remappr:mm'
 export const REMAPPR_KIND_BATTERY_SHOW = 'remappr:battery'
 // &peerpair (system action 12): no params; the halves pair over their peer link.
 export const REMAPPR_KIND_PEER_PAIR = 'remappr:peerpair'
+// &factoryreset (system action 13): no params; wipes the config, bonds and
+// cluster settings, then reboots.
+export const REMAPPR_KIND_FACTORY_RESET = 'remappr:factoryreset'
 // A binding the editor cannot show, kept as read from the device (its record
 // rides along as `_wire`). Never offered in the picker: picking any action,
 // Transparent included, replaces it.
@@ -197,6 +200,12 @@ function allRemapprActionTypes(maxLayers: number, blePeer: boolean): ActionType[
                 : 'Pair the two halves over their wireless peer link',
             slots: [],
         },
+        {
+            id: REMAPPR_KIND_FACTORY_RESET,
+            displayName: 'Factory Reset',
+            description: 'Wipe the config, bonds and cluster settings, then reboot',
+            slots: [],
+        },
     ]
 }
 
@@ -351,6 +360,15 @@ function labelFor(
             paramText: 'Pair',
             paramParts: [{ text: 'Pair' }],
             description: 'Pair the two halves over their peer link',
+        }
+    }
+    if (kind === REMAPPR_KIND_FACTORY_RESET) {
+        return {
+            primary: 'Factory Reset',
+            bindingPrefix: 'factoryreset',
+            paramText: 'Reset',
+            paramParts: [{ text: 'Reset' }],
+            description: 'Wipe the config, bonds and cluster settings, then reboot',
         }
     }
     if (kind === REMAPPR_KIND_KEPT) {

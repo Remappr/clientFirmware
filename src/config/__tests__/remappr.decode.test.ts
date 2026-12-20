@@ -521,6 +521,14 @@ describe('remappr round-trip (encode → decode → re-encode is byte-stable)', 
         }`)
     })
 
+    it('factory_reset round-trips (BH_SYSTEM 13)', () => {
+        roundTrips(`{
+            "schemaVersion": 1, "kind": "remappr.keymap",
+            "meta": { "name": "FR", "target": "remappr" }, ${kb(1)},
+            "layers": [{ "name": "base", "bindings": [{ "type": "factory_reset" }] }]
+        }`)
+    })
+
     // pattern-check: skip — round-trip test data for the §5.2 vocabulary
     it('round-trips the §5.2 vocabulary (behavior_type 20..36)', () => {
         const json = `{

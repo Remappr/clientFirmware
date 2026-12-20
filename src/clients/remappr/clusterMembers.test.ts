@@ -78,6 +78,24 @@ describe('buildMembersApi', () => {
         const { rpc } = coordinator({ 0: [] })
         await expect(buildMembersApi(rpc).open('00')).rejects.toThrow(/No cluster member/)
     })
+
+    it('re-keys through the coordinator with CLUSTER.REKEY (sealed, no args)', async () => {
+        const callMutation = vi.fn(
+            async (..._a: unknown[]): Promise<{ status: number; data: Uint8Array }> => ({
+                status: Status.OK,
+                data: new Uint8Array(),
+            }),
+        )
+        const api = buildMembersApi({ callMutation } as unknown as RemapprRpc)
+        await api.rekey()
+        expect(callMutation).toHaveBeenLastCalledWith(Namespace.CLUSTER, ClusterVerb.REKEY, undefined, undefined)
+        await api.rekey(5)
+        expect(callMutation).toHaveBeenLastCalledWith(Namespace.CLUSTER, ClusterVerb.REKEY, undefined, {
+            targetNode: 5,
+        })
+        callMutation.mockResolvedValueOnce({ status: Status.ERR_STATE, data: new Uint8Array() })
+        await expect(api.rekey()).rejects.toThrow(/CLUSTER.REKEY/)
+    })
 })
 
 describe('relayRpc to a cluster member', () => {

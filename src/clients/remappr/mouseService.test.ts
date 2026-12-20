@@ -338,6 +338,14 @@ describe('RemapprMouseService', () => {
         expect(bound.mouse?.buttonActions?.[3]).toEqual({ action: 'peerPair' })
     })
 
+    it('offers factory reset on every image and binds it as a SYSTEM verb', async () => {
+        const ids = async (hwCaps?: number) =>
+            (await make({ hwCaps }, DOC).svc.controls.getCatalog()).actions.map((a) => a.id)
+        expect(await ids(HwCap.USB)).toContain('sys:factoryreset')
+        const bound = applyMouseBinding(DOC, 'back', { a: 'sys:factoryreset' })
+        expect(bound.mouse?.buttonActions?.[3]).toEqual({ action: 'factoryReset' })
+    })
+
     it('binds show-battery to a button and gives the button back', () => {
         const doc = applyMouseBinding(DOC, 'back', { a: 'sys:battery' })
         expect(doc.mouse?.buttonActions?.[3]).toEqual({ action: 'batteryShow' })

@@ -1171,6 +1171,7 @@ function lowerCanonAction(
         case 'soft_off':
         case 'battery_show':
         case 'peer_pair':
+        case 'factory_reset':
             // Device action fired on press via the engine's system callback;
             // the action code rides in `tap`.
             return rec({
