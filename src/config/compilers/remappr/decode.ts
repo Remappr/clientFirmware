@@ -28,6 +28,7 @@ import {
 } from './defDir'
 import { MODIFIERS, type Modifier } from '../../keycodes'
 import type {
+    ConfigHost,
     CanonAction,
     CanonActionBinding,
     CanonAltRepeatPair,
@@ -115,6 +116,7 @@ import { readUpdate } from './update'
 import { needsWire, recordToWire } from './wire'
 import { readRadio } from './radio'
 import { readMouseTable } from './mouse'
+import { UNICODE_MODE_NAMES } from '../../../clients/remappr/protocol'
 import { matrixDefaultsFromParts } from './matrix'
 import { readPartEntries } from './sensor'
 import { readDisplayTable, withDisplaySettings } from './display'
@@ -910,6 +912,16 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
         macroDefaultTapMs = lr.u16()
         matrixPollPeriodMs = lr.u16()
     }
+    // v4 tail (dlen >= 30): mouse-key steps, unicode mode, reserved.
+    let mouseKeyStep = 0
+    let scrollStep = 0
+    let unicodeMode: ConfigHost['unicode']
+    if (layerT.end - layerT.start >= 30) {
+        mouseKeyStep = lr.u16()
+        scrollStep = lr.u16()
+        const mode = lr.u8()
+        if (mode) unicodeMode = UNICODE_MODE_NAMES[mode]
+    }
     if (numLayers === 0 || numPositions === 0) return fail(DecodeCode.BOUNDS)
     // Matrix timing a MATRIX part holds (TBL_PART) wins over the tail, as on
     // the device (compilers/remappr/matrix.ts).
@@ -1213,7 +1225,10 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
             ...(macroDefaultWaitMs ? { macroDefaultWaitMs } : {}),
             ...(macroDefaultTapMs ? { macroDefaultTapMs } : {}),
             ...(matrixPollPeriodMs ? { matrixPollPeriodMs } : {}),
+            ...(mouseKeyStep ? { mouseKeyStep } : {}),
+            ...(scrollStep ? { scrollStep } : {}),
         },
+        ...(unicodeMode ? { host: { unicode: unicodeMode } } : {}),
         keyboard: {
             id: 'decoded',
             name: 'Decoded',

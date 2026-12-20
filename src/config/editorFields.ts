@@ -156,6 +156,22 @@ export const TIMING_FIELDS = [
         max: 100,
         feature: 'matrixPollPeriod',
     },
+    {
+        key: 'mouseKeyStep',
+        label: 'Mouse-key step',
+        description: 'Pointer counts per tick a mouse-move key moves; 0 keeps the firmware’s 8.',
+        group: GROUP_ENGINE,
+        min: 0,
+        max: 255,
+    },
+    {
+        key: 'scrollStep',
+        label: 'Scroll-key step',
+        description: 'Wheel steps per tick a scroll key sends; 0 keeps the firmware’s 1.',
+        group: GROUP_ENGINE,
+        min: 0,
+        max: 16,
+    },
 ] as const satisfies readonly TimingFieldDef[]
 
 // Compile-time exhaustiveness: every ConfigDefaults field must appear above so a

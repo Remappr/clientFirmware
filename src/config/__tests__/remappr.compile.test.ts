@@ -1007,6 +1007,23 @@ describe('LAYER §20 timing tail (runtime debounce)', () => {
             matrixPollPeriodMs: 2,
         })
     })
+
+    it('emits and round-trips the 30-byte v4 tail (mouse-key steps, unicode mode)', () => {
+        const cfg = JSON.parse(withDefaults({ mouseKeyStep: 12, scrollStep: 2 }))
+        cfg.host = { unicode: 'macos' }
+        const b = bytesOf(parseKeymap(JSON.stringify(cfg)))
+        const [start, end] = findTable(b, 1)!
+        expect(end - start).toBe(30)
+        expect(u16(b, start + 22)).toBe(0) // v3 slot present, zero-filled
+        expect(u16(b, start + 24)).toBe(12) // mouse_move_step
+        expect(u16(b, start + 26)).toBe(2) // mouse_scroll_step
+        expect(b[start + 28]).toBe(2) // unicode_mode = macos
+        expect(b[start + 29]).toBe(0) // reserved
+        const decoded = decodeRemapprBlob(b)
+        expect(decoded.code).toBe(DecodeCode.OK)
+        expect(decoded.config!.defaults).toMatchObject({ mouseKeyStep: 12, scrollStep: 2 })
+        expect(decoded.config!.host).toEqual({ unicode: 'macos' })
+    })
 })
 
 // pattern-check: skip — compile fixtures + assertions, no production logic

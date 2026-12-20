@@ -566,6 +566,7 @@ export function toSurfaceObject(km: ConfigKeymap): Record<string, unknown> {
             ? { altRepeat: km.altRepeat.map((p) => ({ a: p.a, b: p.b })) }
             : {}),
         // Whole-node sections round-trip verbatim (opaque data, no surface sugar).
+        ...(km.host ? { host: structuredClone(km.host) } : {}),
         ...(km.node ? { node: structuredClone(km.node) } : {}),
         ...(km.firmware ? { firmware: structuredClone(km.firmware) } : {}),
         ...(km.board ? { board: structuredClone(km.board) } : {}),
