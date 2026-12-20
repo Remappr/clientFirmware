@@ -187,16 +187,19 @@ image that builds them, and refuses them elsewhere:
 | `node.security.clusterId`, `clusterIdLock` (a cluster member) | `REMAPPR_CLUSTER_ID`, `REMAPPR_CLUSTER_ID_LOCK` |
 
 `node.security.clusterKey` is `"app"` (the default: the app makes the key and
-pushes it). `"device"` (the devices make it) and `"off"` with an election are
-refused until the firmware can do them. The key is never in a file or a build.
+pushes it to every member), `"device"` (the coordinator makes it and sends it
+to the members over encrypted links; it signs the failover election, so it
+needs `communication.nodeBus.failover: "election"` and sets
+`REMAPPR_CLUSTER_KEY_DEVICE`), or `"off"` (with an election: a warning, the
+election and roster messages go unsigned). The key is never in a file, a build
+or a config sync.
 
 ## Not read yet
 
-The reader refuses these instead of dropping them; they wait for firmware
-(plan phase 3): `host.unicode` (F2), `defaults.mouseKeyStep` / `scrollStep`
-(F4), `mouse.reportRateHz` (F3), `parts` other than `sensor` (the firmware
-numbers parts in build order, so a part cannot be named by kind yet), and
-`export.zmk` / `export.qmk`. An unknown top-level section is refused too.
+The reader refuses these instead of dropping them: `host` fields other than
+`unicode`, `parts` other than `sensor` (the firmware numbers parts in build
+order, so a part cannot be named by kind yet), and `export.zmk` /
+`export.qmk`. An unknown top-level section is refused too.
 
 ## Writing and formatting
 

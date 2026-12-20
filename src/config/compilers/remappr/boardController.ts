@@ -136,12 +136,15 @@ export function tuningConf(config: ConfigKeymap, target: BoardTarget, diag: Diag
             if (sec.clusterIdLock) lines.push('CONFIG_REMAPPR_CLUSTER_ID_LOCK=y')
         }
     }
-    // shortcut: "device" needs the firmware to make and send the key (plan F7);
-    // "off" with an election needs a way past the election snippet's MAC.
-    if (sec?.clusterKey === 'device')
-        diag.error('node.security.clusterKey "device" needs firmware that makes the cluster key (not built yet)', path('clusterKey'))
+    // F7: the key signs the election and roster, so "device" goes with an
+    // election; "off" keeps the election, unsigned (a node with no key signs nothing).
+    if (sec?.clusterKey === 'device') {
+        if (bus?.failover !== 'election')
+            diag.error('node.security.clusterKey "device" signs the failover election: set communication.nodeBus.failover "election"', path('clusterKey'))
+        else lines.push('CONFIG_REMAPPR_CLUSTER_KEY_DEVICE=y')
+    }
     if (sec?.clusterKey === 'off' && bus?.failover === 'election')
-        diag.error('node.security.clusterKey "off": the election build always signs its messages (not buildable yet)', path('clusterKey'))
+        diag.warn('node.security.clusterKey "off": election and roster messages are not signed', path('clusterKey'))
     return lines.length ? ['# Build settings the board JSON sets.', ...lines, ''] : []
 }
 
