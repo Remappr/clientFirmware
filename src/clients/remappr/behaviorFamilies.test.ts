@@ -15,6 +15,7 @@ import {
     buildRemapprActionTypes,
     REMAPPR_KIND_MOD_TAP,
     REMAPPR_KIND_PEER_PAIR,
+    REMAPPR_KIND_FACTORY_RESET,
     REMAPPR_KIND_TAP_DANCE,
 } from './actions'
 import { behaviorFlagsFor } from './service'
@@ -135,5 +136,14 @@ describe('Pair Halves on a BLE peer image (§8.5)', () => {
     it('carries the latency note only where the peer link is BLE', () => {
         expect(pair(true)).toContain('≥ 7.5 ms, not for gaming')
         expect(pair(false)).not.toContain('7.5 ms')
+    })
+})
+
+describe('Factory Reset is marked destructive', () => {
+    it('asks the editor to confirm it, and nothing else', () => {
+        const types = buildRemapprActionTypes(4)
+        expect(types.filter((t) => t.destructive).map((t) => t.id)).toEqual([
+            REMAPPR_KIND_FACTORY_RESET,
+        ])
     })
 })
