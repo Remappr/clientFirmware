@@ -127,9 +127,15 @@ import { mergePartEntries, sensorEntries } from './sensor'
 import { type MatrixField, type MatrixFold, matrixPartEntries } from './matrix'
 import type { SensorInfo } from '../../../devices/types'
 import { clusterSidesFor } from './boardSides'
-import { Feature, LINK_KNOB_RANGE, LinkProfileKnob } from '../../../clients/remappr/protocol'
+import {
+    Feature,
+    LINK_KNOB_RANGE,
+    LinkProfileKnob,
+    UNICODE_MODE_NAMES,
+} from '../../../clients/remappr/protocol'
 import type { CanonicalKeyId } from '../../../catalog/types'
 import type {
+    ConfigHost,
     CanonAltRepeatPair,
     CanonHoldTapDef,
     CanonMacro,
@@ -2113,6 +2119,9 @@ function encodeBlob(
             macroDefaultWaitMs: config.defaults?.macroDefaultWaitMs,
             macroDefaultTapMs: config.defaults?.macroDefaultTapMs,
             matrixPollPeriodMs: tail('matrixPollPeriodMs'),
+            mouseKeyStep: config.defaults?.mouseKeyStep,
+            scrollStep: config.defaults?.scrollStep,
+            unicodeMode: unicodeModeIndex(config.host?.unicode),
         })
         .behaviorTable(behaviors)
         .bindingTable(cells)
@@ -2536,6 +2545,11 @@ function exportConfigVersion(config: ConfigKeymap): number {
  * firmware accepts the commit (§21 ERR_VERSION rejects ≤ active). `parts`,
  * the device's described parts, puts the matrix timing into its MATRIX parts.
  */
+/** host.unicode -> the firmware enum remappr_unicode_mode (0 = off). */
+function unicodeModeIndex(mode: ConfigHost['unicode']): number | undefined {
+    return mode === undefined ? undefined : UNICODE_MODE_NAMES.indexOf(mode)
+}
+
 export function buildRemapprBlob(
     config: ConfigKeymap,
     opts: { configVersion: number } & RemapprBlobOpts,

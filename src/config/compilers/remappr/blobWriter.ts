@@ -594,6 +594,8 @@ export interface MouseTable {
     v2?: { scrollDivisor: number; buttonMap: number[] }
     /** Version-3 tail (DPI stages; needs v2); absent = no stages. */
     v3?: { stages: number[]; stage: number }
+    /** Version-4 tail (needs v2 and v3): the starting report rate, Hz. */
+    v4?: { reportRateHz: number }
 }
 
 /** TBL_MOUSE v2 flag bits (firmware mouse.h REMAPPR_MOUSE_FLAG_*). */
@@ -609,6 +611,7 @@ export const MOUSE_BUTTON_OFF = 0xff
 export const MOUSE_TBL_HDR_LEN = 6
 export const MOUSE_TBL_V2_TAIL_LEN = 10
 export const MOUSE_TBL_V3_TAIL_LEN = 12
+export const MOUSE_TBL_V4_TAIL_LEN = 2
 export const MOUSE_DPI_STAGES_MAX = 5
 
 /** Action kind DEVICE and its codes (firmware action.h enum
@@ -798,6 +801,10 @@ export class BlobBuilder {
             macroDefaultWaitMs?: number
             macroDefaultTapMs?: number
             matrixPollPeriodMs?: number
+            // v4 tail (firmware dlen >= 30).
+            mouseKeyStep?: number
+            scrollStep?: number
+            unicodeMode?: number
         },
     ): this {
         // pattern-check: skip extends the existing fluent tableBegin/tableEnd
@@ -824,7 +831,13 @@ export class BlobBuilder {
         const macroWait = timing?.macroDefaultWaitMs ?? 0
         const macroTap = timing?.macroDefaultTapMs ?? 0
         const matrixPoll = timing?.matrixPollPeriodMs ?? 0
-        const hasV3 = capsIdle || stickyRel || macroWait || macroTap || matrixPoll
+        const moveStep = timing?.mouseKeyStep ?? 0
+        const scrollStep = timing?.scrollStep ?? 0
+        const unicode = timing?.unicodeMode ?? 0
+        // v4 (dlen >= 30): mouse-key move/scroll step, unicode mode, reserved
+        //                  [24..29]; like v3 it forces the earlier slots.
+        const hasV4 = moveStep || scrollStep || unicode
+        const hasV3 = hasV4 || capsIdle || stickyRel || macroWait || macroTap || matrixPoll
         if (press || mPress || mRelease || hasV3) {
             this.w.u16(press)
             this.w.u16(mPress)
@@ -835,6 +848,12 @@ export class BlobBuilder {
                 this.w.u16(macroWait)
                 this.w.u16(macroTap)
                 this.w.u16(matrixPoll)
+            }
+            if (hasV4) {
+                this.w.u16(moveStep)
+                this.w.u16(scrollStep)
+                this.w.u8(unicode)
+                this.w.u8(0) // reserved
             }
         }
         this.tableEnd()
@@ -930,11 +949,12 @@ export class BlobBuilder {
     /** TBL_MOUSE (id 8, §4b): u16 cpi, u16 auto_layer_timeout_ms,
      *  u8 accel_point_count, u8 flags, then N × { u16 speed_in, u16 mult_x100 };
      *  version 2 appends u8 scroll_divisor, u8 reserved, u8 button_map[8];
-     *  version 3 then u8 stage_count, u8 stage, u16 stages[5] — matching
+     *  version 3 then u8 stage_count, u8 stage, u16 stages[5]; version 4 then
+     *  u16 report_rate_hz — matching
      *  firmware decode_mouse.c. Flags are written from version 2 (version 1
      *  reserves the byte). */
     mouseTable(m: MouseTable): this {
-        this.tableBegin(TableId.Mouse, m.v3 ? 3 : m.v2 ? 2 : 1)
+        this.tableBegin(TableId.Mouse, m.v4 ? 4 : m.v3 ? 3 : m.v2 ? 2 : 1)
         this.w.u16(m.cpi)
         this.w.u16(m.autoLayerTimeoutMs)
         this.w.u8(m.accel.length)
@@ -955,6 +975,7 @@ export class BlobBuilder {
                 this.w.u16(m.v3.stages[i] ?? 0)
             }
         }
+        if (m.v2 && m.v3 && m.v4) this.w.u16(m.v4.reportRateHz)
         this.tableEnd()
         return this
     }

@@ -476,6 +476,19 @@ export interface ConfigDefaults {
     /** Matrix scan poll period (LAYER v3 tail); 0/absent = keep the devicetree
      *  value. */
     matrixPollPeriodMs?: number
+    /** Pointer counts per tick a mouse-move key without its own speed moves
+     *  (LAYER v4 tail); 0/absent = firmware default (8). */
+    mouseKeyStep?: number
+    /** Wheel steps per scroll-key tick (LAYER v4 tail); 0/absent = firmware
+     *  default (1). */
+    scrollStep?: number
+}
+
+/** What the device assumes about its host (device JSON v2 `host`). */
+export interface ConfigHost {
+    /** The unicode input method the device starts on (TBL_LAYER v4 tail). A
+     *  mode set on the device (the unicode control verb) wins. */
+    unicode?: 'off' | 'linux' | 'macos' | 'windows' | 'wincompose'
 }
 
 /** ZMK matrix `diode-direction`. */
@@ -1384,7 +1397,8 @@ export interface ConfigNodeSensor {
 export interface ConfigMouse {
     /** Sensor resolution, counts/inch. Omit to keep the firmware default. */
     cpi?: number
-    /** Auto-layer hold after pointer activity, ms. Omit / 0 = disabled. */
+    /** How long the pointer stays idle before &autolayer pops its layer, ms.
+     *  Omit / 0 = the firmware default (500 ms). */
     autoLayerTimeoutMs?: number
     /** Acceleration curve: each point is [speedIn, multX100], the multiplier
      *  scaled ×100 (so 100 = 1.0×). */
@@ -1409,6 +1423,10 @@ export interface ConfigMouse {
     dpiStages?: number[]
     /** The stage the mouse starts on, an index into dpiStages (default 0). */
     dpiStage?: number
+    /* TBL_MOUSE version 4 (device JSON v2 F3). */
+    /** The report rate the mouse starts at, Hz; omit / 0 = unpaced. A rate set
+     *  on the device (SET_REPORT_RATE) wins over it. */
+    reportRateHz?: number
     /** Mouse image only (TBL_ACTION_BINDING): eight entries, what physical
      *  button i does instead of what buttonMap says; null = the button map. */
     buttonActions?: Array<MouseButtonAction | null>
@@ -1737,6 +1755,8 @@ export interface ConfigKeymap {
     /** Alternate-repeat pairs (TBL_ALT_REPEAT). Absent = the firmware's
      *  built-in opposites; an empty list = no pairs at all. */
     altRepeat?: CanonAltRepeatPair[]
+    /** Host assumptions (the unicode input method). */
+    host?: ConfigHost
     // Whole-node config sections (v2) — preserved verbatim, consumed later.
     node?: ConfigNode
     firmware?: Record<string, Record<string, unknown>>

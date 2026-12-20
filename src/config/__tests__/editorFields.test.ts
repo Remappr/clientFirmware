@@ -74,9 +74,9 @@ const TRI: CanonConditionalLayer = {
 
 describe('timing defaults metadata', () => {
     it('covers every ConfigDefaults field (exhaustiveness) and groups them', () => {
-        // 13 ConfigDefaults keys; the compile-time guard in editorFields already
+        // 15 ConfigDefaults keys; the compile-time guard in editorFields already
         // enforces coverage, so a count check is enough at runtime.
-        expect(TIMING_FIELDS).toHaveLength(12)
+        expect(TIMING_FIELDS).toHaveLength(14)
         const groups = groupedTimingFields().map(([g]) => g)
         expect(groups).toContain('Engine timing')
     })

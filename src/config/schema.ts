@@ -1540,6 +1540,16 @@ export const MouseSchema = z
             .max(4)
             .optional()
             .describe('The stage the mouse starts on (index into dpiStages).'),
+        reportRateHz: z
+            .number()
+            .int()
+            .min(0)
+            .max(8000)
+            .optional()
+            .describe(
+                'The report rate the mouse starts at, Hz (0 = unpaced). A rate ' +
+                    'set on the device wins over it.',
+            ),
         buttonActions: z
             .array(MouseButtonActionSchema.nullable())
             .length(8)
@@ -2717,6 +2727,9 @@ const BaseKeymapSchema = z.object({
             macroDefaultWaitMs: z.number().int().nonnegative().optional(),
             macroDefaultTapMs: z.number().int().nonnegative().optional(),
             matrixPollPeriodMs: z.number().int().nonnegative().optional(),
+            // v4 tail (LAYER dlen >= 30, device JSON v2 F2/F4).
+            mouseKeyStep: z.number().int().min(0).max(0xffff).optional(),
+            scrollStep: z.number().int().min(0).max(0xffff).optional(),
         })
         .optional(),
     keyboard: z.object({
@@ -2793,6 +2806,12 @@ const BaseKeymapSchema = z.object({
     actionBindings: z.array(ActionBindingSchema).optional(),
     autocorrect: AutocorrectSchema.optional(),
     altRepeat: z.array(AltRepeatPairSchema).optional(),
+    host: z
+        .object({
+            unicode: z.enum(['off', 'linux', 'macos', 'windows', 'wincompose']).optional(),
+        })
+        .optional()
+        .describe('What the device assumes about its host (TBL_LAYER v4 tail).'),
     // Whole-node config sections (v2) — validated + preserved, consumed later.
     node: NodeSchema.optional(),
     firmware: FirmwareSettingsSchema.optional(),

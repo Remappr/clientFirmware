@@ -746,9 +746,7 @@ const EXPORT_KEYS = new Set([
 /** Fields of the v2 format the firmware cannot take yet (plan F1-F7), and
  *  where they wait. Refused rather than dropped, so nothing is faked. */
 const NOT_YET: readonly [(v: Obj) => boolean, string][] = [
-    [(v) => v.host !== undefined, 'host.unicode (needs the unicode mode in the config, firmware F2)'],
-    [(v) => isObj(v.defaults) && (v.defaults.mouseKeyStep !== undefined || v.defaults.scrollStep !== undefined), 'defaults.mouseKeyStep / scrollStep (firmware F4)'],
-    [(v) => isObj(v.mouse) && v.mouse.reportRateHz !== undefined, 'mouse.reportRateHz (firmware F3)'],
+    [(v) => isObj(v.host) && Object.keys(v.host).some((k) => k !== 'unicode'), 'host fields other than "unicode"'],
     [(v) => isObj(v.parts) && Object.keys(v.parts).some((k) => k !== 'sensor'), 'parts other than "sensor" (the firmware numbers parts by build order; part addressing by kind is not built)'],
     [(v) => isObj(v.export) && Object.keys(v.export).some((k) => !EXPORT_KEYS.has(k)), 'export.zmk / export.qmk (not read yet)'],
 ]
@@ -811,6 +809,7 @@ export function fromDeviceJson(raw: unknown): unknown {
     }
 
     if (v.defaults !== undefined) km.defaults = v.defaults
+    if (v.host !== undefined) km.host = v.host
 
     // layers: {name: keys | {keys, encoders, sliders, rgb, description}} or a list.
     const layerEntries: [string, unknown][] = Array.isArray(v.layers)
@@ -951,6 +950,7 @@ export function toDeviceJson(s: Obj, style: DeviceJsonStyle = {}): Obj {
     if (Object.keys(layout).length > 0) out.layout = layout
 
     if (s.defaults !== undefined) out.defaults = s.defaults
+    if (s.host !== undefined) out.host = s.host
 
     // layers
     const layers = (Array.isArray(s.layers) ? s.layers : []) as Obj[]
