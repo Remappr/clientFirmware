@@ -544,7 +544,17 @@ export interface MemberView {
     firmwareVersion: string
     /** The charge it last reported; absent when unknown. */
     battery?: BatteryState
+    /** How its coordinator reaches it; absent for a link byte this client
+     *  does not know. */
+    link?: MemberLink
+    /** Its coordinator serves CLUSTER.REKEY (its manifest lists it). */
+    rekeyable: boolean
+    /** Its coordinator serves CLUSTER.FORGET (its manifest lists it). */
+    forgettable: boolean
 }
+
+/** A member's link to its coordinator: the node bus, an ESB or a BLE peer port. */
+export type MemberLink = 'wired' | 'esb' | 'ble'
 
 export interface MembersApi {
     /** The cluster members reachable through this device: a coordinator's own
@@ -559,6 +569,14 @@ export interface MembersApi {
      *  (CLUSTER.REKEY, sealed). Only an image that makes its own key serves it
      *  (it lists the verb in its manifest); rejects off the coordinator. */
     rekey(via?: number): Promise<void>
+    /** Drop member `shortId` from the coordinator's roster (`via`, 0 = this
+     *  device; CLUSTER.FORGET, sealed). CLUSTER_FORGET_PEER (0xFFFF) names the
+     *  peer link's member, linked or not. Rejects with a message to show when
+     *  the member is still online over a wire or several hops, or is unknown. */
+    forget(shortId: number, via?: number): Promise<void>
+    /** Which of REKEY / FORGET the coordinator (`via`, 0 = this device) serves,
+     *  from its manifest: an Advanced menu shows them with no member listed. */
+    capabilities(via?: number): Promise<{ rekey: boolean; forget: boolean }>
 }
 
 export interface NodesApi {

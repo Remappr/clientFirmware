@@ -394,7 +394,7 @@ export const remapprAdapter: FirmwareAdapter = {
                 // empty roster.
                 nodes: buildNodesApi(rpc),
                 // Its cluster members, reached through its CLUSTER.RELAY.
-                members: buildMembersApi(rpc),
+                members: buildMembersApi(rpc, { manifest: discovery.manifest }),
             })
         } catch (err) {
             await rpc.close({ abortTransport: true }).catch(() => undefined)

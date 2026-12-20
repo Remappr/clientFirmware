@@ -9,14 +9,14 @@
 // member takes a write as on its own USB: in plaintext when its control auth
 // is off. A sealed frame (auth on) does not fit the relay's 51-byte room, so
 // such a member opens read-only.
-import type { KeyboardService, MembersApi, MemberView } from '../../service'
+import type { KeyboardService, MemberLink, MembersApi, MemberView } from '../../service'
 import type { DeviceInfo } from '../../types'
 
 import { buildKeyboardService } from './keyboardBuild'
 import { deviceKind } from './deviceKind'
 import { buildJoystickService, buildMouseService, type DeviceSite } from './deviceServices'
 import { hasFlag, IdentityFlag, readIdentity, uidHex } from './deviceIdentity'
-import { discover } from './discovery'
+import { discover, readNodeManifest } from './discovery'
 import { listNodes } from './nodes'
 import {
     Cap,
@@ -24,6 +24,7 @@ import {
     Cmd,
     ClusterVerb,
     type ClusterMember,
+    type Manifest,
     Namespace,
     parseCapabilities,
     parseClusterMembers,
@@ -72,8 +73,27 @@ function memberKind(fn: number): MemberView['kind'] {
     return undefined
 }
 
-function toMemberView(m: ClusterMember, via: number): MemberView {
+const LINK: Readonly<Record<number, MemberLink>> = {
+    [ClusterLink.NODE_BUS]: 'wired',
+    [ClusterLink.ESB_PEER]: 'esb',
+    [ClusterLink.BLE_PEER]: 'ble',
+}
+
+/** What a coordinator's manifest says it can do to its roster. */
+export interface CoordinatorCaps {
+    rekey: boolean
+    forget: boolean
+}
+
+export function coordinatorCaps(manifest: Manifest | undefined): CoordinatorCaps {
+    const verbs = manifest?.namespaces.find((n) => n.namespace === Namespace.CLUSTER)?.verbs ?? []
+    const has = (verb: number) => verbs.some((v) => v.verb === verb)
+    return { rekey: has(ClusterVerb.REKEY), forget: has(ClusterVerb.FORGET) }
+}
+
+function toMemberView(m: ClusterMember, via: number, caps: CoordinatorCaps): MemberView {
     const kind = memberKind(m.functionBits)
+    const link = LINK[m.link]
     return {
         uid: uidHex(m)!,
         shortId: m.shortId,
@@ -82,7 +102,20 @@ function toMemberView(m: ClusterMember, via: number): MemberView {
         side: m.side,
         firmwareVersion: m.fw.join('.'),
         ...(m.battery === null ? {} : { battery: { level: m.battery, charging: false } }),
+        ...(link ? { link } : {}),
+        rekeyable: caps.rekey,
+        forgettable: caps.forget,
     }
+}
+
+/** FORGET's refusals, worded for the user. */
+function forgetError(status: number): Error {
+    if (status === Status.ERR_STATE)
+        return new Error(
+            'This member is still connected by cable or through another member: disconnect it first. Only the cluster coordinator can remove members.',
+        )
+    if (status === Status.ERR_ARG) return new Error('The coordinator has no such member')
+    return new Error(`CLUSTER.FORGET → ${statusName(status)}`)
 }
 
 /** The client DeviceInfo for a member: no transport of its own. */
@@ -137,16 +170,26 @@ async function openMember(rpc: RemapprRpc, m: MemberView): Promise<KeyboardServi
  * (`viaNodes`), the members of every secured node that coordinates a cluster.
  * One relayed read at a time: a relay serves one request.
  */
-export function buildMembersApi(rpc: RemapprRpc, opts: { viaNodes?: boolean } = {}): MembersApi {
+export function buildMembersApi(
+    rpc: RemapprRpc,
+    opts: { viaNodes?: boolean; /** The attached device's, from its discovery. */ manifest?: Manifest } = {},
+): MembersApi {
+    const capabilities = async (via = 0): Promise<CoordinatorCaps> =>
+        coordinatorCaps(via === 0 && opts.manifest ? opts.manifest : await readNodeManifest(rpc, via))
+    // One manifest read per coordinator that has members.
+    const views = async (via: number, members: ClusterMember[]): Promise<MemberView[]> => {
+        if (members.length === 0) return []
+        const caps = await capabilities(via)
+        return members.map((m) => toMemberView(m, via, caps))
+    }
     const list = async (): Promise<MemberView[]> => {
-        if (!opts.viaNodes) return (await listMembers(rpc)).map((m) => toMemberView(m, 0))
-        const views: MemberView[] = []
+        if (!opts.viaNodes) return views(0, await listMembers(rpc))
+        const out: MemberView[] = []
         for (const n of await listNodes(rpc)) {
             if (!n.secured) continue
-            const members = await listMembers(rpc, n.shortId).catch(() => [])
-            views.push(...members.map((m) => toMemberView(m, n.shortId)))
+            out.push(...(await views(n.shortId, await listMembers(rpc, n.shortId).catch(() => []))))
         }
-        return views
+        return out
     }
 
     return {
@@ -165,5 +208,17 @@ export function buildMembersApi(rpc: RemapprRpc, opts: { viaNodes?: boolean } = 
             )
             if (r.status !== Status.OK) throw new Error(`CLUSTER.REKEY → ${statusName(r.status)}`)
         },
+        async forget(shortId: number, via = 0): Promise<void> {
+            if (!Number.isInteger(shortId) || shortId < 0 || shortId > 0xffff)
+                throw new Error(`member short-id ${shortId} out of range`)
+            const r = await rpc.callMutation(
+                Namespace.CLUSTER,
+                ClusterVerb.FORGET,
+                Uint8Array.of(shortId & 0xff, shortId >> 8),
+                via ? { targetNode: via } : undefined,
+            )
+            if (r.status !== Status.OK) throw forgetError(r.status)
+        },
+        capabilities,
     }
 }

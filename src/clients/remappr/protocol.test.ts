@@ -24,6 +24,7 @@ import {
     buildClusterLatencyArg,
     buildClusterPeerPairArg,
     ClusterVerb,
+    CLUSTER_FORGET_PEER,
     parseClusterEvent,
     parseClusterConfigRefused,
     ClusterRefuse,
@@ -348,6 +349,8 @@ describe('CLUSTER namespace (§7.1)', () => {
     it('builds the PEER_PAIR arg (§8.4)', () => {
         expect(ClusterVerb.PEER_PAIR).toBe(0x09)
         expect(ClusterVerb.REKEY).toBe(0x0a)
+        expect(ClusterVerb.FORGET).toBe(0x0b)
+        expect(CLUSTER_FORGET_PEER).toBe(0xffff)
         expect(Array.from(buildClusterPeerPairArg(30))).toEqual([30])
         expect(Array.from(buildClusterPeerPairArg(0))).toEqual([0])
         expect(() => buildClusterPeerPairArg(256)).toThrow(/0..255/)

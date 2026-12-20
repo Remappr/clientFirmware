@@ -205,6 +205,24 @@ async function readBlePeer(
     }
 }
 
+/** A node's manifest alone (personality map, then GET_MANIFEST where it lists
+ *  it), for a caller that needs only the verbs it serves. `target` 0 = the
+ *  attached device. Undefined when the node cannot say. */
+export async function readNodeManifest(rpc: RemapprRpc, target = 0): Promise<Manifest | undefined> {
+    try {
+        const pm = await rpc.callUniversalPlain(
+            Namespace.COMMON,
+            CommonVerb.GET_PERSONALITY_MAP,
+            undefined,
+            target ? { targetNode: target, retries: RELAY_READ_RETRIES } : undefined,
+        )
+        if (pm.status !== Status.OK) return undefined
+        return await readManifest(rpc, target, parsePersonalityMap(pm.data))
+    } catch {
+        return undefined
+    }
+}
+
 /** GET_MANIFEST, only where the COMMON verb mask lists it (bit N = opcode N):
  *  a dongle and older firmware do not serve it, and asking would cost a
  *  timeout. A failed read leaves it undefined, like the other discovery
