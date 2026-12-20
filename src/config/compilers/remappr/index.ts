@@ -82,7 +82,7 @@ import {
     type PosholdRecord,
 } from './blobWriter'
 import { AUTOCORRECT_MAX_TYPO, encodeAutocorrectDictionary } from './autocorrect'
-import { appendFrame, carryUnmodeledTables } from './carry'
+import { appendFrame, carryUnmodeledTables, type ClusterKeyPlan } from './carry'
 import { DecodeCode, readBlobFrames } from './decode'
 import {
     DEF_DIR_VERSION,
@@ -1798,6 +1798,8 @@ export interface RemapprBlobOpts {
     /** Write each `_redacted` private macro as blank steps of its device length
      *  (a guarded save binds them to the device's copy) instead of refusing it. */
     preserveRedacted?: boolean
+    /** What to do with the device's TBL_CLUSTER_SEC (with `carryFrom`). */
+    clusterKey?: ClusterKeyPlan
 }
 
 /** The matrix timing that goes to the MATRIX parts, warned about where a part
@@ -2581,7 +2583,7 @@ function compileBlob(
     const measures: Measure[] = []
     const compiled = encodeBlob(config, diag, configVersion, opts, measures)
     const blob = opts.carryFrom
-        ? carryUnmodeledTables(compiled, opts.carryFrom, diag)
+        ? carryUnmodeledTables(compiled, opts.carryFrom, diag, opts.clusterKey)
         : compiled
     const frames = readBlobFrames(blob)
     const versions: Record<number, number> = {}

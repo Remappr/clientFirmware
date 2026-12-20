@@ -104,13 +104,18 @@ describe('board build settings (device JSON v2 phase 2)', () => {
         expect(conf(c)).toContain('CONFIG_REMAPPR_CONTROL_AUTH_SVC=y\nCONFIG_REMAPPR_CLUSTER_ID=0x7\nCONFIG_REMAPPR_CLUSTER_ID_LOCK=y')
         const device = edit('promicro_uf2', (r) => (r.node = { ...r.node, security: { clusterKey: 'device' } }))
         expect(errors(device).join()).toMatch(/clusterKey "device" signs the failover election/)
-        const elect = (key: 'device' | 'off') =>
+        const elect = (key: 'device' | 'off' | 'app' | undefined) =>
             edit('split_u5', (r) => {
                 r.communication = { nodeBus: { role: 'main', transport: 'usart', bus: 'uart1', failover: 'election' } }
-                r.node = { ...r.node, security: { clusterKey: key } }
+                r.node = { ...r.node, security: key ? { clusterKey: key } : {} }
             })
         expect(errors(elect('device'))).toEqual([])
         expect(conf(elect('device'))).toContain('CONFIG_REMAPPR_CLUSTER_KEY_DEVICE=y')
+        expect(conf(elect('device'))).not.toContain('CLUSTER_KEY_APP')
+        // App mode (the default) with an election: the app's key, handed on.
+        expect(conf(elect('app'))).toContain('CONFIG_REMAPPR_CLUSTER_KEY_APP=y')
+        expect(conf(elect(undefined))).toContain('CONFIG_REMAPPR_CLUSTER_KEY_APP=y')
+        expect(conf(elect('off'))).not.toContain('CLUSTER_KEY')
         const off = compile(elect('off')).diagnostics
         expect(off.filter((d) => d.level === 'error')).toEqual([])
         expect(off.some((d) => d.level === 'warn' && /not signed/.test(d.message))).toBe(true)

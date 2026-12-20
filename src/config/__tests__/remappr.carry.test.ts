@@ -107,6 +107,36 @@ describe('carry unmodeled tables on re-encode (L3.7)', () => {
         expect(tableOf(out.blob, TableId.ClusterSec)).toEqual(key)
     })
 
+    it('keeps, drops or replaces a blanked cluster key as the save plans (F7 app mode)', () => {
+        const device = assembleBlob([...keymapCore(), clusterSec(Array(16).fill(0))])
+        const decoded = decodeRemapprBlob(device)
+        const save = (clusterKey: 'keep' | 'drop' | Uint8Array) =>
+            buildRemapprBlob(decoded.config!, { configVersion: 2, carryFrom: device, clusterKey })
+        const keep = save('keep')
+        expect(errors(keep)).toEqual([])
+        expect(tableOf(keep.blob, TableId.ClusterSec)).toEqual(clusterSec(Array(16).fill(0)))
+        const drop = save('drop')
+        expect(errors(drop)).toEqual([])
+        expect(tableOf(drop.blob, TableId.ClusterSec)).toBeUndefined()
+        const key = Uint8Array.from({ length: 16 }, (_, i) => 0x40 + i)
+        const fresh = save(key)
+        expect(errors(fresh)).toEqual([])
+        expect(tableOf(fresh.blob, TableId.ClusterSec)).toEqual(clusterSec([...key]))
+        expect(() => save(new Uint8Array(16))).toThrow(/not all zero/)
+    })
+
+    it('writes a new cluster key where the device had none', () => {
+        const device = assembleBlob(keymapCore())
+        const key = Uint8Array.from({ length: 16 }, (_, i) => i + 1)
+        const out = buildRemapprBlob(decodeRemapprBlob(device).config!, {
+            configVersion: 2,
+            carryFrom: device,
+            clusterKey: key,
+        })
+        expect(errors(out)).toEqual([])
+        expect(tableOf(out.blob, TableId.ClusterSec)).toEqual(clusterSec([...key]))
+    })
+
     it('refuses to replace a redacted (zeroed) cluster key', () => {
         const out = resave(assembleBlob([...keymapCore(), clusterSec(Array(16).fill(0))]))
         expect(errors(out).join()).toMatch(/cluster key/)

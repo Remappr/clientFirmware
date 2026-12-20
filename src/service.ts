@@ -1111,6 +1111,18 @@ export interface ControlsLayoutApi {
 }
 
 export type { NodeButtonLayer, NodeButtonMapApi }
+/** CLUSTER.GET_INFO's key facts (device JSON v2 F7). */
+export interface ClusterKeyStatus {
+    /** The app makes the key (app mode); it writes one to the coordinator. */
+    appMakes: boolean
+    /** This device holds a key. */
+    held: boolean
+    /** This device is the coordinator now. */
+    coordinator: boolean
+    /** Nodes in the cluster, this one included. */
+    nodes: number
+}
+
 export interface KeyboardService {
     readonly deviceInfo: DeviceInfo
     readonly capabilities: Capabilities
@@ -1262,6 +1274,17 @@ export interface KeyboardService {
     readonly configBridge?: ConfigBridgeApi
 
     commit(): Promise<void>
+
+    /** Device JSON v2 F7 app mode: write a new random cluster key to this
+     *  device, the coordinator, which hands it to every member. Present on
+     *  firmware that saves configs guarded; it refuses a device that is not an
+     *  app-mode coordinator. The app keeps no copy of the key. */
+    rotateClusterKey?(): Promise<void>
+
+    /** Who makes this device's cluster key and whether it holds one, from
+     *  CLUSTER.GET_INFO; null without the CLUSTER namespace. The app calls
+     *  rotateClusterKey() on a keyless app-mode coordinator with members. */
+    clusterKeyStatus?(): Promise<ClusterKeyStatus | null>
 
     discardChanges(): Promise<void>
 
