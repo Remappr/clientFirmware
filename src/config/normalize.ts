@@ -666,6 +666,9 @@ function canonKeymap(km: SurfaceKeymap): ConfigKeymap {
                       ...(h.holdTriggerOnRelease !== undefined
                           ? { holdTriggerOnRelease: h.holdTriggerOnRelease }
                           : {}),
+                      ...(h.holdWhileUndecided !== undefined
+                          ? { holdWhileUndecided: h.holdWhileUndecided }
+                          : {}),
                       ...(h.retroTap !== undefined
                           ? { retroTap: h.retroTap }
                           : {}),

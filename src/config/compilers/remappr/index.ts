@@ -123,7 +123,7 @@ import { mergePartEntries, sensorEntries } from './sensor'
 import { type MatrixField, type MatrixFold, matrixPartEntries } from './matrix'
 import type { SensorInfo } from '../../../devices/types'
 import { clusterSidesFor } from './boardSides'
-import { Feature } from '../../../clients/remappr/protocol'
+import { Feature, LINK_KNOB_RANGE, LinkProfileKnob } from '../../../clients/remappr/protocol'
 import type { CanonicalKeyId } from '../../../catalog/types'
 import type {
     CanonAltRepeatPair,
@@ -801,7 +801,8 @@ function lowerHoldTap(
             (def.retroTap ? BehaviorFlags.RETRO_TAP : 0) |
             (def.holdTriggerOnRelease
                 ? BehaviorFlags.HOLD_TRIGGER_ON_RELEASE
-                : 0),
+                : 0) |
+            (def.holdWhileUndecided ? BehaviorFlags.HOLD_WHILE_UNDECIDED : 0),
         // §28 positional hold: rides the record into TBL_POSHOLD (annotation,
         // not part of the 16-byte record).
         ...(def.holdTriggerKeyPositions?.length
@@ -2337,6 +2338,18 @@ function encodeBlob(
         const overrides: LinkProfileOverrideRecord[] = (
             linkProfile.overrides ?? []
         ).map((o) => ({ knob: o.knob, value: o.value >>> 0 }))
+        const knobName = Object.entries(LinkProfileKnob)
+        overrides.forEach((o, i) => {
+            const name = knobName.find(([, k]) => k === o.knob)?.[0] as keyof typeof LinkProfileKnob | undefined
+            const range = name && LINK_KNOB_RANGE[name]
+            if (range && (o.value < range[0] || o.value > range[1]))
+                diag.error(`link knob ${name} is ${o.value}; the firmware takes ${range[0]}..${range[1]}`, [
+                    'node',
+                    'linkProfile',
+                    'overrides',
+                    i,
+                ])
+        })
         if (overrides.length > LINK_PROFILE_OVR_MAX)
             diag.error(
                 `link profile has ${overrides.length} overrides; the firmware ` +

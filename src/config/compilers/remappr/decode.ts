@@ -1260,7 +1260,8 @@ function holdTapUse(
             : rec.type === BehaviorType.ModTap && (hold === 'kp' || hold === 'sk')
     const flags =
         (def.retroTap ? BehaviorFlags.RETRO_TAP : 0) |
-        (def.holdTriggerOnRelease ? BehaviorFlags.HOLD_TRIGGER_ON_RELEASE : 0)
+        (def.holdTriggerOnRelease ? BehaviorFlags.HOLD_TRIGGER_ON_RELEASE : 0) |
+        (def.holdWhileUndecided ? BehaviorFlags.HOLD_WHILE_UNDECIDED : 0)
     const flavor = FLAVOR_BY_CODE[rec.flavor] ?? 'balanced'
     if (
         !typeOk ||

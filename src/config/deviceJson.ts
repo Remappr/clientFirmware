@@ -24,6 +24,7 @@
 // short or long name: {"mo": "fn"} = {"momentary": "fn"}.
 
 import { HID_USAGE_BY_CANONICAL } from '../catalog/entries'
+import { LINK_KNOB_WORDS, LinkProfileKnob } from '../clients/remappr/protocol'
 import { boardWithoutDefaults } from './canonicalize'
 import { resolveKeycode, resolveModifier, type Modifier } from './keycodes'
 import { liftTransform } from './matrix'
@@ -402,6 +403,7 @@ const HOLD_TAP_FIELDS = [
     'requirePriorIdleMs',
     'holdTriggerKeyPositions',
     'holdTriggerOnRelease',
+    'holdWhileUndecided',
     'retroTap',
 ] as const
 
@@ -541,6 +543,40 @@ function zonesLength(board: Obj): number | undefined {
     return Math.max(...zones.map((z) => Number(z.offset ?? 0) + Number(z.length ?? 0)))
 }
 
+/* ── node.link: a profile name, or the profile with knobs by name ───────────── */
+
+const KNOB_NAMES = Object.keys(LinkProfileKnob) as (keyof typeof LinkProfileKnob)[]
+
+/** `"gaming"` or `{"profile": "gaming", "usartBaud": 1000000, "powerTier": "wired"}`
+ *  -> v1 linkProfile {profile, overrides[{knob, value}]}. A v1 `overrides` list
+ *  is read too. */
+function linkFromV2(link: unknown): unknown {
+    if (typeof link === 'string') return { profile: link }
+    if (!isObj(link)) return link
+    const overrides: unknown[] = Array.isArray(link.overrides) ? [...link.overrides] : []
+    for (const name of KNOB_NAMES) {
+        const v = link[name]
+        if (v === undefined) continue
+        const word = typeof v === 'string' ? LINK_KNOB_WORDS[name]?.indexOf(v) : undefined
+        overrides.push({ knob: LinkProfileKnob[name], value: word !== undefined && word >= 0 ? word : v })
+    }
+    return { profile: link.profile ?? 'balanced', ...(overrides.length ? { overrides } : {}) }
+}
+
+function linkToV2(lp: Obj): unknown {
+    const overrides = Array.isArray(lp.overrides) ? (lp.overrides as Obj[]) : []
+    if (!overrides.length) return lp.profile
+    const out: Obj = lp.profile !== 'balanced' ? { profile: lp.profile } : {}
+    const unnamed: Obj[] = []
+    for (const o of overrides) {
+        const name = KNOB_NAMES.find((k) => LinkProfileKnob[k] === o.knob)
+        if (!name || name in out) unnamed.push(o)
+        else out[name] = LINK_KNOB_WORDS[name]?.[o.value as number] ?? o.value
+    }
+    if (unnamed.length) out.overrides = unnamed
+    return out
+}
+
 /** v1 `node` keys that become top-level v2 sections. */
 const NODE_SECTIONS = ['mouse', 'radio', 'power', 'displays'] as const
 
@@ -671,7 +707,7 @@ export function fromDeviceJson(raw: unknown): unknown {
     // node: identity + cluster in `node`, settings as top-level sections.
     const n = isObj(v.node) ? v.node : {}
     const node: Obj = omit(n, ['link', 'sides', 'bus', 'security'])
-    if (n.link !== undefined) node.linkProfile = typeof n.link === 'string' ? { profile: n.link } : n.link
+    if (n.link !== undefined) node.linkProfile = linkFromV2(n.link)
     if (n.sides !== undefined) node.clusterSides = n.sides
     if (n.bus !== undefined) {
         km.communication = { ...((km.communication as Obj | undefined) ?? {}), nodeBus: n.bus }
@@ -705,10 +741,7 @@ export function toDeviceJson(s: Obj, style: DeviceJsonStyle = {}): Obj {
     // node
     const n = isObj(s.node) ? s.node : {}
     const node: Obj = omit(n, ['linkProfile', 'clusterSides', 'sensor', ...NODE_SECTIONS])
-    if (isObj(n.linkProfile)) {
-        const lp = n.linkProfile
-        node.link = Object.keys(lp).length === 1 && lp.profile !== undefined ? lp.profile : lp
-    }
+    if (isObj(n.linkProfile)) node.link = linkToV2(n.linkProfile)
     if (n.clusterSides !== undefined) node.sides = n.clusterSides
     const comm = isObj(s.communication) ? s.communication : undefined
     if (comm?.nodeBus !== undefined) node.bus = comm.nodeBus

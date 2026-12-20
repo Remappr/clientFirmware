@@ -188,3 +188,48 @@ describe('formatter', () => {
         expect(formatDeviceJson(JSON.parse(text))).toBe(text)
     })
 })
+
+describe('phase 2 fields', () => {
+    const pad = (): Record<string, any> => JSON.parse(readFileSync(join(HERE, 'deviceJson', 'pad15.v2.json'), 'utf8'))
+    const roundTrip = (raw: Record<string, any>): ConfigKeymap => {
+        const km = parseKeymap(JSON.stringify(raw))
+        const again = parseKeymap(serializeDeviceJson(km))
+        expect(serializeKeymap(again)).toBe(serializeKeymap(km))
+        expect(outputs(again)).toEqual(outputs(km))
+        return km
+    }
+
+    it('holdWhileUndecided reaches the hold-tap record, ZMK and back', () => {
+        const raw = pad()
+        raw.holdTaps.hrm.holdWhileUndecided = true
+        const km = roundTrip(raw)
+        expect(km.holdTaps?.[0].holdWhileUndecided).toBe(true)
+        const zmk = getCompiler('zmk').compile(km).files.map((f) => String(f.content)).join('\n')
+        expect(zmk).toContain('hold-while-undecided;')
+    })
+
+    it('per-layer RGB round-trips', () => {
+        const raw = pad()
+        raw.layers.fn.rgb = { '0': '#ff0000', '1': '#00ff00' }
+        const km = roundTrip(raw)
+        expect(km.layers[1].rgb).toEqual({ 0: '#ff0000', 1: '#00ff00' })
+    })
+})
+
+describe('node.link knobs by name', () => {
+    const base = { remappr: 2, name: 'L', layers: { base: ['A'] } }
+    it('reads names and words, writes them back, and keeps a bare profile a string', () => {
+        const raw = { ...base, node: { personality: 'keyboard', link: { profile: 'gaming', usartBaud: 1000000, powerTier: 'any' } } }
+        const km = parseKeymap(JSON.stringify(raw))
+        expect(km.node?.linkProfile).toEqual({ profile: 'gaming', overrides: [{ knob: 0, value: 1000000 }, { knob: 7, value: 0 }] })
+        expect(JSON.parse(serializeDeviceJson(km)).node.link).toEqual(raw.node.link)
+        const plain = parseKeymap(JSON.stringify({ ...base, node: { personality: 'keyboard', link: 'powerSave' } }))
+        expect(JSON.parse(serializeDeviceJson(plain)).node.link).toBe('powerSave')
+    })
+
+    it('refuses a knob outside the firmware range', () => {
+        const km = parseKeymap(JSON.stringify({ ...base, node: { personality: 'keyboard', link: { electMissLimit: 40 } } }))
+        const errs = getCompiler('remappr').compile(km).diagnostics.filter((d) => d.level === 'error')
+        expect(errs.map((d) => d.message).join()).toMatch(/electMissLimit is 40; the firmware takes 1\.\.16/)
+    })
+})

@@ -651,6 +651,10 @@ export const HoldTapDefSchema = z
             .array(z.number().int().nonnegative())
             .optional(),
         holdTriggerOnRelease: z.boolean().optional(),
+        holdWhileUndecided: z
+            .boolean()
+            .optional()
+            .describe('Send the hold at once, while tap or hold is still undecided; replaced by the tap if it was one.'),
         retroTap: z.boolean().optional(),
         bindings: z.tuple([z.string(), z.string()]),
     })

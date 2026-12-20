@@ -410,6 +410,7 @@ export interface CanonHoldTapDef {
     requirePriorIdleMs?: number
     holdTriggerKeyPositions?: number[]
     holdTriggerOnRelease?: boolean
+    holdWhileUndecided?: boolean
     retroTap?: boolean
     bindings: [string, string]
 }

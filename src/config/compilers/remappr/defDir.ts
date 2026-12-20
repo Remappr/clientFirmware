@@ -152,6 +152,7 @@ const HT_TERM = 0x04
 const HT_QUICK = 0x08
 const HT_PRIOR = 0x10
 const HT_POSITIONS = 0x20
+const HT_WHILE_UNDECIDED = 0x40
 
 /** Everything of a hold-tap def but its id. */
 export function holdTapDefData(def: CanonHoldTapDef): Uint8Array {
@@ -159,6 +160,7 @@ export function holdTapDefData(def: CanonHoldTapDef): Uint8Array {
     const flags =
         (def.retroTap ? HT_RETRO : 0) |
         (def.holdTriggerOnRelease ? HT_ON_RELEASE : 0) |
+        (def.holdWhileUndecided ? HT_WHILE_UNDECIDED : 0) |
         (def.tappingTermMs !== undefined ? HT_TERM : 0) |
         (def.quickTapMs !== undefined ? HT_QUICK : 0) |
         (def.requirePriorIdleMs !== undefined ? HT_PRIOR : 0) |
@@ -206,6 +208,7 @@ export function parseHoldTapDef(id: string, data: Uint8Array): CanonHoldTapDef |
     if (flags & HT_PRIOR) def.requirePriorIdleMs = dv.getUint16(6, true)
     if (flags & HT_POSITIONS) def.holdTriggerKeyPositions = positions
     if (flags & HT_ON_RELEASE) def.holdTriggerOnRelease = true
+    if (flags & HT_WHILE_UNDECIDED) def.holdWhileUndecided = true
     if (flags & HT_RETRO) def.retroTap = true
     return def
 }
