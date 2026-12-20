@@ -38,7 +38,7 @@ import {
     matrixWiring,
     type SourcedPin,
 } from './boardMatrix'
-import { emitControllerFacts, emitUsbInterfaces, lowerCommunication, usbIdsConf } from './boardController'
+import { emitControllerFacts, emitUsbInterfaces, lowerCommunication, tuningConf, usbIdsConf } from './boardController'
 import { boardTarget, PinBook } from './boardPins'
 import { emitClusterPorts, emitNodeBus, emitRadioConfig, emitRadioLink, radioSnippets } from './boardLink'
 import {
@@ -598,6 +598,7 @@ function emitShield(
     const dir = `boards/shields/${slug}`
     const conf = [
         ...usbIdsConf(config, !!target.socEntry?.usb),
+        ...tuningConf(config, target, diag),
         ...engineLayersConf(config),
         ...(place.gates.conf.length ? ['# What the config uses (derived by board-gen).', ...place.gates.conf, ''] : []),
     ]

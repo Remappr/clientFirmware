@@ -1,0 +1,29 @@
+{
+  "remappr": 2,
+  "name": "Travel mouse",
+  "node": {"personality": "mouse", "link": "powerSave"},
+  "board": {
+    "controller": "nrf52840dk/nrf52840",
+    "sensor": {"part": "pixart,paw3395", "bus": "spi1", "cs": "P0.20", "motion": "P0.21", "cpi": {"native": 800, "min": 100, "max": 26000, "step": 50}},
+    "buttons": [{"pin": "P0.11"}, {"pin": "P0.12"}, {"pin": "P0.24"}, {"pin": "P0.25"}, {"pin": "P1.03"}],
+    "encoders": [{"a": "P1.04", "b": "P1.05", "axis": "INPUT_REL_WHEEL"}],
+    "battery": {"adc": {"adc": "adc", "channel": 1}},
+    "wireless": ["esb"],
+    "radio": {"rateCapHz": 1000}
+  },
+  "layers": {
+    "base": [{"mouse": "left"}, {"mouse": "right"}, {"mouse": "middle"}, {"mouse": "mb4"}, {"mouse": "mb5"}],
+    "fn": ["___", "___", "C_MUTE", "___", "___"]
+  },
+  "mouse": {
+    "cpi": 1600,
+    "dpiStages": [800, 1600, 3200],
+    "invertWheel": true,
+    "accel": [[0, 100], [40, 150], [120, 220]],
+    "reportRateHz": 1000,
+    "buttonActions": {"4": "dpiCycle"}
+  },
+  "parts": {"sensor": {"liftCutoff": "2mm", "angleSnap": false, "motionSync": true}},
+  "radio": {"keepaliveMs": 60},
+  "power": {"idleMs": 30000, "sleepMs": 600000}
+}

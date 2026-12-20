@@ -66,3 +66,45 @@ describe('derived build gates (device JSON v2 phase 2)', () => {
         expect(conf(c)).toContain('CONFIG_REMAPPR_AUTOCORRECT=y')
     })
 })
+
+describe('board build settings (device JSON v2 phase 2)', () => {
+    it('writes radio tuning on the images that build it, and refuses it elsewhere', () => {
+        const c = edit('promicro_uf2', (r) => {
+            r.communication = { wireless: { protocols: ['esb', 'ble'] } }
+            r.board.radio = { txPowerDbm: 4, autoPair: false }
+            r.board.ble = { appearance: 'keyboard', hosts: 3 }
+            r.board.usb = { maxPowerMa: 100 }
+        })
+        expect(errors(c)).toEqual([])
+        const text = conf(c)
+        for (const line of [
+            'CONFIG_REMAPPR_ESB_TX_POWER_DBM=4',
+            'CONFIG_REMAPPR_RADIO_AUTOPAIR=n',
+            'CONFIG_BT_DEVICE_APPEARANCE=961',
+            'CONFIG_REMAPPR_PROFILE_SLOT_COUNT=3',
+            'CONFIG_REMAPPR_USBD_MAX_POWER=50',
+        ])
+            expect(text).toContain(line)
+        const wrong = edit('promicro_uf2', (r) => (r.board = { ...r.board, radio: { rateCapHz: 1000, gamepad: true }, ble: { hosts: 2 } }))
+        expect(errors(wrong).join('\n')).toMatch(/rateCapHz is a mouse's[\s\S]*gamepad is a dongle's[\s\S]*board\.ble needs "ble"/)
+    })
+
+    it('writes safe-mode timing on a keyboard with a safe-boot button only', () => {
+        const ok = edit('remappr_bench14', (r) => (r.board.update = { ...r.board.update, safeMode: { threshold: 5, markGoodMs: 10000 } }))
+        expect(conf(ok)).toContain('CONFIG_REMAPPR_SAFE_MODE_THRESHOLD=5\nCONFIG_REMAPPR_SAFE_MODE_MARK_GOOD_MS=10000')
+        const no = edit('promicro_uf2', (r) => (r.board.update = { safeMode: { threshold: 5 } }))
+        expect(errors(no).join()).toMatch(/safe-boot button/)
+    })
+
+    it('builds node.security in, and refuses what the firmware cannot do yet', () => {
+        const c = edit('split_u5', (r) => {
+            r.node = { ...r.node, security: { hostAuth: true, clusterId: 7, clusterIdLock: true } }
+        })
+        expect(errors(c)).toEqual([])
+        expect(conf(c)).toContain('CONFIG_REMAPPR_CONTROL_AUTH_SVC=y\nCONFIG_REMAPPR_CLUSTER_ID=0x7\nCONFIG_REMAPPR_CLUSTER_ID_LOCK=y')
+        const device = edit('promicro_uf2', (r) => (r.node = { ...r.node, security: { clusterKey: 'device' } }))
+        expect(errors(device).join()).toMatch(/clusterKey "device"/)
+        const lone = edit('promicro_uf2', (r) => (r.node = { ...r.node, security: { clusterId: 7 } }))
+        expect(errors(lone).join()).toMatch(/cluster member/)
+    })
+})

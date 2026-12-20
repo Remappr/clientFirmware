@@ -53,6 +53,7 @@ import {
     SystemAction,
     TableId,
     CFG_ROLE_VALID,
+    Personality,
     CFG_ROLE_COORD,
     FWD_MODE_PHYSICAL,
     CLUSTER_MODE_ALONE,
@@ -119,6 +120,8 @@ import { updateRecord } from './update'
 import { displaySettingEntries, encodeDisplays } from './display'
 import { radioRecord } from './radio'
 import { mouseRecord } from './mouse'
+import { addDongle } from './device'
+import { JOYSTICK_ACTION_POSITIONS, joystickActionRecords, joystickTables } from './joystick'
 import { mergePartEntries, sensorEntries } from './sensor'
 import { type MatrixField, type MatrixFold, matrixPartEntries } from './matrix'
 import type { SensorInfo } from '../../../devices/types'
@@ -2201,10 +2204,17 @@ function encodeBlob(
     // One TBL_PART: those defaults, the displays' settings, then the matrix
     // timing (the user's own tuning wins over a product default for the same
     // setting).
+    // A joystick's axes, hat and button actions (TBL_JOYSTICK, its axes'
+    // shaping in TBL_PART), and a dongle's settings: the same tables its
+    // settings-only document writes (compilers/remappr/device.ts).
+    const joystick = config.node?.joystick ? joystickTables(config.node.joystick, undefined) : undefined
+    if (joystick?.table) builder.joystickTable(joystick.table)
+    if (config.node?.dongle) addDongle(builder, config.node.dongle)
     const partTable = mergePartEntries(
         sensor.entries,
         shownParts.entries,
         matrix.entries,
+        joystick?.parts ?? [],
     )
     if (partTable.length > 0) builder.sensorTable(partTable)
     // TBL_RGB (§4c): per-key static colors from keyboard.lighting.perKey, emitted
@@ -2264,15 +2274,7 @@ function encodeBlob(
     // rides byte 0 = 0 (unknown). Only keyboard/mouse have a firmware identity.
     const nodeCfg = config.node
     const personality = nodeCfg?.personality
-    const personalityCode = personality
-        ? ({ keyboard: 1, mouse: 2 } as Record<string, number>)[personality]
-        : undefined
-    if (personality && personalityCode === undefined) {
-        diag.warn(
-            `The device type '${personality}' is set in the device file, not the keymap, so it was left out.`,
-            ['node', 'personality'],
-        )
-    }
+    const personalityCode = personality ? Personality[personality] : undefined
     const role = nodeCfg?.role
     const roleFlags = role
         ? CFG_ROLE_VALID | (role === 'coordinator' ? CFG_ROLE_COORD : 0)
@@ -2401,8 +2403,15 @@ function encodeBlob(
                 warnDeadUsage(b.action.usage, diag, ['actionBindings', i], 'the action')
             return { position: b.position, ...lowerSemanticAction(b.action) }
         })
+    const joyActions = config.node?.joystick ? joystickActionRecords(config.node.joystick) : []
+    if (joyActions.length && actionBindings.length)
+        diag.error('a joystick\'s button actions and actionBindings both fill TBL_ACTION_BINDING: keep one', [
+            'node',
+            'joystick',
+        ])
     if (actionBindings.length > 0)
         builder.actionBindingTable(numPositions, actionBindings)
+    else if (joyActions.length > 0) builder.actionBindingTable(JOYSTICK_ACTION_POSITIONS, joyActions)
     // AUTOCORRECT (§5.2-E, TBL_AUTOCORRECT): the serialized dictionary trie. The
     // section is emitted whenever it is PRESENT, empty entry list included —
     // that empty table is the only way to tell a device to drop the dictionary

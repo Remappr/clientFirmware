@@ -1204,6 +1204,22 @@ export const BoardSchema = z
             ),
         radioLink: z.lazy(() => BoardRadioLinkSchema).optional(),
         radio: z.lazy(() => BoardRadioSchema).optional(),
+        ble: z
+            .strictObject({
+                appearance: z
+                    .union([z.enum(['hid', 'keyboard', 'mouse', 'joystick', 'gamepad']), z.number().int().min(0).max(0xffff)])
+                    .optional()
+                    .describe('What a host shows the device as (BLE GAP appearance; default keyboard).'),
+                hosts: z
+                    .number()
+                    .int()
+                    .min(1)
+                    .max(5)
+                    .optional()
+                    .describe('Hosts the device keeps a bond with, one per profile slot (default 5).'),
+            })
+            .optional()
+            .describe('Bluetooth host link settings (needs "ble" in the wireless list).'),
         buttons: z.array(z.lazy(() => BoardButtonSchema)).optional(),
         sliders: z.array(z.lazy(() => BoardSliderSchema)).optional(),
         analogAxes: z.lazy(() => BoardAnalogAxesSchema).optional(),
@@ -1274,6 +1290,15 @@ export const BoardSchema = z
                     .array(z.enum(['usb', 'app']))
                     .optional()
                     .describe('What a new image waits for before it keeps itself (default: the controller\'s).'),
+                safeMode: z
+                    .strictObject({
+                        threshold: z.number().int().min(1).max(255).optional()
+                            .describe('Boots that never get marked good before the next one starts in safe mode (default 3).'),
+                        markGoodMs: z.number().int().min(0).optional()
+                            .describe('Uptime after which a boot counts as good, in ms (default 8000).'),
+                    })
+                    .optional()
+                    .describe('Safe mode after a crash loop (a keyboard with a safe-boot button).'),
             })
             .optional()
             .describe('Firmware update routes (firmware update plan, "Configuration").'),
@@ -1322,6 +1347,13 @@ export const BoardSchema = z
                         'USB product id of MCUboot\'s DFU mode (board.update.mcubootDfu "usb") under ' +
                             'board.usb.vendorId, hex. Default: 0x0005.',
                     ),
+                maxPowerMa: z
+                    .number()
+                    .int()
+                    .min(0)
+                    .max(500)
+                    .optional()
+                    .describe('Bus power the device asks the host for, mA (default 500).'),
                 maximumSpeed: z
                     .enum(['full', 'high'])
                     .optional()
@@ -1742,8 +1774,7 @@ export const BoardInputLayoutSchema = z
                     position: z.number().int().min(0).optional().describe('Binding position (a button\'s index).'),
                     label: z.string().min(1).max(32).optional(),
                 }),
-            )
-            .min(1),
+            ),
     })
     .describe(
         'Where every input of a mouse or joystick sits, for the app to draw it (remappr,input-layout). ' +
@@ -2020,7 +2051,7 @@ export const BoardRadioLinkSchema = z
     .describe('The radio chip on SPI (remappr,spi-link): the 2.4 GHz link of a split board.')
 
 export const BoardRadioSchema = z
-    .object({
+    .strictObject({
         channelSeed: z
             .array(z.number().int().min(0).max(100))
             .min(8, 'at least 8 channels: the hop map is the first 8 (REMAPPR_RADIO_HOP_MIN)')
@@ -2032,9 +2063,32 @@ export const BoardRadioSchema = z
                 'RF channels (0..100, no duplicates, at least 8) the dongle seeds its ' +
                     'hop map from (the first 8) and a node hunts; dongle and node ' +
                     'should agree.',
-            ),
+            )
+            .optional(),
+        txPowerDbm: z
+            .number()
+            .int()
+            .min(-40)
+            .max(8)
+            .optional()
+            .describe('Transmit power of every 2.4 GHz frame, dBm (default +8 on the nRF52840, else 0).'),
+        autoPair: z
+            .boolean()
+            .optional()
+            .describe('Pair with a dongle on its own while unbonded (default on); off waits for a pair request.'),
+        rateCapHz: z
+            .number()
+            .int()
+            .min(125)
+            .max(8000)
+            .optional()
+            .describe('A mouse: the highest report rate over the dongle, Hz (default 1000).'),
+        gamepad: z
+            .boolean()
+            .optional()
+            .describe('A dongle: its gamepad interface for joysticks paired over the radio (default on).'),
     })
-    .describe('2.4 GHz radio facts (remappr,radio-config).')
+    .describe('2.4 GHz radio facts (remappr,radio-config) and build settings.')
 
 // pattern-check: skip declarative zod schemas mirroring the haptic, led-zone and display bindings
 export const BoardHapticSchema = z
@@ -2436,6 +2490,77 @@ export const DisplaysSchema = z
     )
     .describe('What each display shows: its part index and its pages (TBL_DISPLAY).')
 
+// pattern-check: skip declarative zod schema moved from device.ts so node.dongle can use it
+export const DongleSettingsSchema = z
+    .object({
+        nkro: z
+            .boolean()
+            .optional()
+            .describe(
+                'Route keystrokes out the NKRO interface (true) or the boot 6KRO ' +
+                    'interface (false, BIOS-safe). A live NKRO switch made after ' +
+                    'this config is saved stands until the next config.',
+            ),
+        pairWindowMs: z
+            .number()
+            .int()
+            .min(5000)
+            .max(600000)
+            .optional()
+            .describe('How long the pairing window stays open, ms (default 30000).'),
+        pairDoneReplayMs: z
+            .number()
+            .int()
+            .min(0)
+            .max(30000)
+            .optional()
+            .describe(
+                'After a bond, how long a lost PAIR_DONE is replayed to the node, ms ' +
+                    '(default 2000).',
+            ),
+        failsafeMs: z
+            .number()
+            .int()
+            .min(50)
+            .max(2000)
+            .optional()
+            .describe(
+                'A node silent this long gets an all-keys-up report, ms (default 100).',
+            ),
+        rosterLiveMs: z
+            .number()
+            .int()
+            .min(100)
+            .max(60000)
+            .optional()
+            .describe(
+                'A node silent this long is listed offline, ms (default 1500). Not ' +
+                    'below the failsafe.',
+            ),
+        hidSubmitTimeoutMs: z
+            .number()
+            .int()
+            .min(0)
+            .max(50)
+            .optional()
+            .describe(
+                'How long a USB report waits for the host to read the previous ' +
+                    'one before it is held for later, ms (default 2).',
+            ),
+    })
+    .superRefine((d, ctx) => {
+        const failsafe = d.failsafeMs ?? 100
+        if (d.rosterLiveMs !== undefined && d.rosterLiveMs < failsafe) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['rosterLiveMs'],
+                message: `rosterLiveMs (${d.rosterLiveMs}) must not be below the failsafe (${failsafe} ms)`,
+            })
+        }
+    })
+    .describe('2.4 GHz dongle settings.')
+
+
 export const NodeSchema = z
     .looseObject({
         personality: z
@@ -2454,6 +2579,32 @@ export const NodeSchema = z
         update: UpdateSettingsSchema.optional(),
         sensor: NodeSensorSchema.optional(),
         displays: DisplaysSchema.optional(),
+        joystick: JoystickSchema.optional(),
+        dongle: DongleSettingsSchema.optional(),
+        security: z
+            .strictObject({
+                hostAuth: z
+                    .literal(true)
+                    .optional()
+                    .describe('Host authentication on the control channel in every build (a release build has it anyway).'),
+                clusterId: z
+                    .number()
+                    .int()
+                    .min(1)
+                    .max(0xffffffff)
+                    .optional()
+                    .describe('A cluster id built in, for halves sold together (an id the app sets beats it).'),
+                clusterIdLock: z.boolean().optional().describe('The app cannot change the built-in cluster id.'),
+                clusterKey: z
+                    .enum(['app', 'device', 'off'])
+                    .optional()
+                    .describe(
+                        'Who makes the cluster key that signs the election: the app (default) or the ' +
+                            'devices; off runs an unauthenticated election. The key itself is never in a file.',
+                    ),
+            })
+            .optional()
+            .describe('Security settings built into the image (never a key).'),
     })
     .describe(
         'Per-personality node configuration; a dongle has a limited surface, a ' +
@@ -2483,6 +2634,13 @@ export const CommunicationSchema = z
                     .max(65534)
                     .optional()
                     .describe('This node\'s static node-bus id (the main is 0); a fixed member sets its own.'),
+                priority: z
+                    .number()
+                    .int()
+                    .min(0)
+                    .max(255)
+                    .optional()
+                    .describe('With failover "election": this node\'s election priority, higher wins (default 0).'),
                 failover: z
                     .enum(['none', 'degrade', 'election'])
                     .optional()

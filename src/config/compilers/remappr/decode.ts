@@ -1482,7 +1482,7 @@ function readPersonality(
     if (len < 1) return {}
     const r = ByteReader.frame(bytes, t)
     const out: Pick<ConfigNode, 'personality' | 'role' | 'forwardMode' | 'clusterMode' | 'clusterPower'> = {}
-    const p = ({ 1: 'keyboard', 2: 'mouse' } as Record<
+    const p = ({ 1: 'keyboard', 2: 'mouse', 4: 'dongle', 5: 'joystick' } as Record<
         number,
         ConfigNode['personality']
     >)[r.u8()]

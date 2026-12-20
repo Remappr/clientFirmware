@@ -1,0 +1,25 @@
+{
+  "remappr": 2,
+  "name": "Joystick NRF",
+  "node": {"personality": "joystick"},
+  "board": {
+    "controller": "nrf52840dk/nrf52840",
+    "form": "gamepad",
+    "buttons": [
+      {"pin": "P0.11", "code": "SOUTH"}, {"pin": "P0.12", "code": "EAST"},
+      {"pin": "P0.24", "code": "NORTH"}, {"pin": "P0.25", "code": "WEST"},
+      {"pin": "P1.03", "code": "THUMBL"},
+      {"pin": "P1.04", "code": "DPAD_UP"}, {"pin": "P1.05", "code": "DPAD_DOWN"},
+      {"pin": "P1.06", "code": "DPAD_LEFT"}, {"pin": "P1.07", "code": "DPAD_RIGHT"}
+    ],
+    "axes": [{"axis": "x", "adc": 1}, {"axis": "y", "adc": 2}],
+    "wireless": ["esb"]
+  },
+  "joystick": {
+    "hatWays": 8,
+    "axes": [{"input": 0, "out": "x", "curve": "precise"}, {"input": 1, "out": "y", "curve": "precise", "invert": true}],
+    "buttonActions": {"4": "batteryShow"}
+  },
+  "parts": {"axes": [{"deadzone": 4}, {"deadzone": 4}]},
+  "power": {"idleMs": 30000}
+}

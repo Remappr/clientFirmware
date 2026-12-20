@@ -51,76 +51,10 @@ import {
     PowerSettingsSchema,
     DisplaysSchema,
     RadioSettingsSchema,
+    DongleSettingsSchema,
 } from './schema'
 
-export const DongleSettingsSchema = z
-    .object({
-        nkro: z
-            .boolean()
-            .optional()
-            .describe(
-                'Route keystrokes out the NKRO interface (true) or the boot 6KRO ' +
-                    'interface (false, BIOS-safe). A live NKRO switch made after ' +
-                    'this config is saved stands until the next config.',
-            ),
-        pairWindowMs: z
-            .number()
-            .int()
-            .min(5000)
-            .max(600000)
-            .optional()
-            .describe('How long the pairing window stays open, ms (default 30000).'),
-        pairDoneReplayMs: z
-            .number()
-            .int()
-            .min(0)
-            .max(30000)
-            .optional()
-            .describe(
-                'After a bond, how long a lost PAIR_DONE is replayed to the node, ms ' +
-                    '(default 2000).',
-            ),
-        failsafeMs: z
-            .number()
-            .int()
-            .min(50)
-            .max(2000)
-            .optional()
-            .describe(
-                'A node silent this long gets an all-keys-up report, ms (default 100).',
-            ),
-        rosterLiveMs: z
-            .number()
-            .int()
-            .min(100)
-            .max(60000)
-            .optional()
-            .describe(
-                'A node silent this long is listed offline, ms (default 1500). Not ' +
-                    'below the failsafe.',
-            ),
-        hidSubmitTimeoutMs: z
-            .number()
-            .int()
-            .min(0)
-            .max(50)
-            .optional()
-            .describe(
-                'How long a USB report waits for the host to read the previous ' +
-                    'one before it is held for later, ms (default 2).',
-            ),
-    })
-    .superRefine((d, ctx) => {
-        const failsafe = d.failsafeMs ?? 100
-        if (d.rosterLiveMs !== undefined && d.rosterLiveMs < failsafe) {
-            ctx.addIssue({
-                code: 'custom',
-                path: ['rosterLiveMs'],
-                message: `rosterLiveMs (${d.rosterLiveMs}) must not be below the failsafe (${failsafe} ms)`,
-            })
-        }
-    })
-    .describe('2.4 GHz dongle settings.')
+export { DongleSettingsSchema }
 
 export const DeviceConfigSchema = z
     .object({

@@ -84,7 +84,7 @@ function dongleSetBits(d: DongleSettings): number {
     return fields.reduce((set, [v, bit]) => (v === undefined ? set : set | bit), 0)
 }
 
-function addDongle(builder: BlobBuilder, d: DongleSettings): void {
+export function addDongle(builder: BlobBuilder, d: DongleSettings): void {
     builder.dongleTable({
         set: dongleSetBits(d),
         nkro: d.nkro ?? false,
