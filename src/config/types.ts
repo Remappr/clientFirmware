@@ -675,18 +675,22 @@ export interface CanonFirmwareConfig {
 
 /** RGB underglow board-level config (builder metadata; export-only for now). */
 export interface CanonUnderglow {
-    /** Effect name (e.g. "solid", "breathe", "rainbow") — firmware-specific. */
+    /** Effect name. Remappr: off, solid, breathing, rainbow, cycle, gradient
+     *  (TBL_LIGHTING); other firmwares read their own names. */
     effect?: string
     /** Hue 0–360. */
     hue?: number
-    /** Brightness 0–100. */
+    /** Saturation 0–100 (default 100). */
+    sat?: number
+    /** Brightness 0–100 (default 100). */
     brightness?: number
+    /** Effect speed 0–100 (default 50). */
+    speed?: number
 }
 
-/** Per-key backlight board-level config (builder metadata; export-only for now). */
-export interface CanonBacklight {
-    /** Brightness 0–100. */
-    brightness?: number
+/** Backlight boot state: the underglow fields, plus the older `breathing`
+ *  flag (= effect "breathing"). */
+export interface CanonBacklight extends CanonUnderglow {
     breathing?: boolean
 }
 

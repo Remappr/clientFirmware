@@ -1032,15 +1032,23 @@ export const LightingSchema = z
             .object({
                 effect: z.string().optional(),
                 hue: z.number().int().min(0).max(360).optional(),
+                sat: z.number().int().min(0).max(100).optional(),
                 brightness: z.number().int().min(0).max(100).optional(),
+                speed: z.number().int().min(0).max(100).optional(),
             })
-            .optional(),
+            .optional()
+            .describe('Underglow boot state (Remappr TBL_LIGHTING; ZMK export).'),
         backlight: z
             .object({
+                effect: z.string().optional(),
+                hue: z.number().int().min(0).max(360).optional(),
+                sat: z.number().int().min(0).max(100).optional(),
                 brightness: z.number().int().min(0).max(100).optional(),
+                speed: z.number().int().min(0).max(100).optional(),
                 breathing: z.boolean().optional(),
             })
-            .optional(),
+            .optional()
+            .describe('Backlight boot state (Remappr TBL_LIGHTING).'),
         perKey: z
             .record(
                 z.string(),

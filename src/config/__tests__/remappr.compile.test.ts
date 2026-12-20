@@ -1160,3 +1160,38 @@ describe('defaults lowering (quickTapMs / comboTimeoutMs → records)', () => {
         ).toBe(40) // no default → 40 ms fallback
     })
 })
+
+// pattern-check: skip — compile/round-trip test assertions, no production logic
+describe('TBL_LIGHTING (device JSON v2 F6): underglow / backlight boot state', () => {
+    const withLighting = (lighting: unknown): string => {
+        const cfg = JSON.parse(TINY)
+        cfg.keyboard.lighting = lighting
+        return JSON.stringify(cfg)
+    }
+
+    it('writes one 6-byte entry per target and reads it back', () => {
+        const lighting = {
+            underglow: { effect: 'breathing', hue: 120, brightness: 40, speed: 20 },
+            backlight: { breathing: true },
+        }
+        const b = bytesOf(parseKeymap(withLighting(lighting)))
+        const [start, end] = findTable(b, 35)!
+        expect(Array.from(b.subarray(start, end))).toEqual([
+            2,
+            0, 2, 85, 255, 102, 51, // underglow, breathing, hue 120, sat 100, val 40, speed 20
+            1, 2, 0, 255, 255, 128, // backlight, breathing, the defaults
+        ])
+        const decoded = decodeRemapprBlob(b)
+        expect(decoded.code).toBe(DecodeCode.OK)
+        expect(decoded.config!.keyboard.lighting).toEqual({
+            underglow: { effect: 'breathing', hue: 120, brightness: 40, speed: 20 },
+            backlight: { effect: 'breathing' },
+        })
+    })
+
+    it('warns on an effect Remappr does not have and writes no entry', () => {
+        const r = getCompiler('remappr').compile(parseKeymap(withLighting({ underglow: { effect: 'swirl' } })))
+        expect(r.diagnostics.some((d) => d.level === 'warn' && /swirl/.test(d.message))).toBe(true)
+        expect(r.diagnostics.filter((d) => d.level === 'error')).toEqual([])
+    })
+})

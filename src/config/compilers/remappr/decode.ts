@@ -116,6 +116,7 @@ import { readUpdate } from './update'
 import { needsWire, recordToWire } from './wire'
 import { readRadio } from './radio'
 import { readMouseTable } from './mouse'
+import { readLighting } from './lighting'
 import { UNICODE_MODE_NAMES } from '../../../clients/remappr/protocol'
 import { matrixDefaultsFromParts } from './matrix'
 import { readPartEntries } from './sensor'
@@ -1097,6 +1098,9 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
     const rgbT = table(TableId.Rgb)
     const rgb = rgbT ? readRgb(bytes, rgbT, numLayers, numPositions, diag) : undefined
     const perKey = rgb?.[0] && Object.keys(rgb[0]).length ? rgb[0] : undefined
+    const lightT = table(TableId.Lighting)
+    const lit = lightT ? readLighting(bytes, lightT, diag) : {}
+    const boot = Object.keys(lit).length ? lit : undefined
     // A per-layer map: layer 0's colors are the flat map, each layer's own
     // `rgb` what differs from it (the writer lays it back over the flat map).
     if (rgb && rgb.length > 1)
@@ -1233,7 +1237,7 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
             id: 'decoded',
             name: 'Decoded',
             keys,
-            ...(perKey ? { lighting: { perKey } } : {}),
+            ...(perKey || boot ? { lighting: { ...boot, ...(perKey ? { perKey } : {}) } } : {}),
         },
         layers,
         ...(combos.length ? { combos } : {}),
