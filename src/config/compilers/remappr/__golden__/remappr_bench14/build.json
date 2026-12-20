@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "images": [
+    {
+      "name": "main",
+      "app": "app/remappr",
+      "board": "nucleo_u5a5zj_q",
+      "preset": "keyboard",
+      "shield": "remappr_bench14",
+      "snippets": [],
+      "extraConf": [],
+      "sysbuild": {},
+      "flashmap": "flashmap/nucleo_u5a5zj_q.overlay"
+    }
+  ]
+}

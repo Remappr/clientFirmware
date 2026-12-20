@@ -1,0 +1,667 @@
+{
+  "schemaVersion": 1,
+  "kind": "remappr.keymap",
+  "meta": {
+    "name": "Pad 15",
+    "author": "wolffyx",
+    "version": "3",
+    "target": null
+  },
+  "defaults": {
+    "tappingTermMs": 180,
+    "comboTimeoutMs": 40
+  },
+  "keyboard": {
+    "id": "pad_15",
+    "name": "Pad 15",
+    "keys": [
+      {
+        "matrix": [
+          0,
+          0
+        ]
+      },
+      {
+        "x": 1,
+        "matrix": [
+          0,
+          1
+        ]
+      },
+      {
+        "x": 2,
+        "matrix": [
+          0,
+          2
+        ]
+      },
+      {
+        "x": 3,
+        "matrix": [
+          0,
+          3
+        ],
+        "element": "encoder"
+      },
+      {
+        "y": 1,
+        "matrix": [
+          1,
+          0
+        ]
+      },
+      {
+        "x": 1,
+        "y": 1,
+        "matrix": [
+          1,
+          1
+        ]
+      },
+      {
+        "x": 2,
+        "y": 1,
+        "matrix": [
+          1,
+          2
+        ]
+      },
+      {
+        "x": 3,
+        "y": 1,
+        "matrix": [
+          1,
+          3
+        ]
+      },
+      {
+        "y": 2,
+        "matrix": [
+          2,
+          0
+        ]
+      },
+      {
+        "x": 1,
+        "y": 2,
+        "matrix": [
+          2,
+          1
+        ]
+      },
+      {
+        "x": 2,
+        "y": 2,
+        "matrix": [
+          2,
+          2
+        ]
+      },
+      {
+        "x": 3,
+        "y": 2,
+        "matrix": [
+          2,
+          3
+        ]
+      },
+      {
+        "y": 3,
+        "w": 2,
+        "matrix": [
+          3,
+          0
+        ]
+      },
+      {
+        "x": 2,
+        "y": 3,
+        "matrix": [
+          3,
+          2
+        ]
+      },
+      {
+        "x": 3,
+        "y": 3,
+        "matrix": [
+          3,
+          3
+        ]
+      }
+    ],
+    "encoders": [
+      {
+        "x": 3,
+        "y": 0,
+        "key": 3
+      }
+    ],
+    "vial": {
+      "uid": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "unlockKeys": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ]
+    },
+    "hardware": {
+      "transform": {
+        "rows": 4,
+        "columns": 4,
+        "map": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            0,
+            3
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            2
+          ],
+          [
+            1,
+            3
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            2,
+            1
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            2,
+            3
+          ],
+          [
+            3,
+            0
+          ],
+          [
+            3,
+            2
+          ],
+          [
+            3,
+            3
+          ]
+        ]
+      },
+      "ws2812": {
+        "spi": "spi3",
+        "dataPin": "P0.06",
+        "chainLength": 15,
+        "colorOrder": "GRB"
+      }
+    },
+    "lighting": {
+      "underglow": {
+        "effect": "rainbow",
+        "brightness": 40
+      }
+    }
+  },
+  "layers": [
+    {
+      "name": "base",
+      "bindings": [
+        {
+          "type": "tap_dance",
+          "ref": "esc"
+        },
+        "N1",
+        "N2",
+        "C_MUTE",
+        {
+          "type": "hold_tap",
+          "ref": "hrm",
+          "holdParam": "LEFT_GUI",
+          "tapParam": "A"
+        },
+        "S",
+        "D",
+        "F",
+        {
+          "type": "mod_tap",
+          "tap": "Z",
+          "mod": "LEFT_SHIFT"
+        },
+        "X",
+        "C",
+        {
+          "type": "macro",
+          "ref": "hello"
+        },
+        {
+          "type": "layer",
+          "mode": "momentary",
+          "layer": "fn"
+        },
+        "SPACE",
+        {
+          "type": "layer",
+          "mode": "toggle",
+          "layer": "num"
+        }
+      ],
+      "encoders": [
+        {
+          "cw": "C_VOLUME_UP",
+          "ccw": "C_VOLUME_DOWN"
+        }
+      ]
+    },
+    {
+      "name": "fn",
+      "bindings": [
+        {
+          "type": "bootloader"
+        },
+        {
+          "type": "output",
+          "action": "bluetooth",
+          "profile": 0
+        },
+        {
+          "type": "output",
+          "action": "bluetooth",
+          "profile": 1
+        },
+        {
+          "type": "transparent"
+        },
+        {
+          "type": "lighting",
+          "target": "underglow",
+          "action": "toggle"
+        },
+        {
+          "type": "lighting",
+          "target": "underglow",
+          "action": "effect_next"
+        },
+        {
+          "type": "lighting",
+          "target": "underglow",
+          "action": "brightness_up"
+        },
+        {
+          "type": "lighting",
+          "target": "underglow",
+          "action": "brightness_down"
+        },
+        {
+          "type": "output",
+          "action": "usb"
+        },
+        {
+          "type": "output",
+          "action": "toggle"
+        },
+        {
+          "type": "output",
+          "action": "bluetooth_clear"
+        },
+        {
+          "type": "caps_word"
+        },
+        {
+          "type": "transparent"
+        },
+        {
+          "type": "mod_morph",
+          "ref": "shiftdel"
+        }
+      ],
+      "encoders": [
+        {
+          "cw": {
+            "type": "lighting",
+            "target": "underglow",
+            "action": "hue_up"
+          },
+          "ccw": {
+            "type": "lighting",
+            "target": "underglow",
+            "action": "hue_down"
+          }
+        }
+      ]
+    },
+    {
+      "name": "num",
+      "bindings": [
+        "N7",
+        "N8",
+        "N9",
+        {
+          "type": "transparent"
+        },
+        "N4",
+        "N5",
+        "N6",
+        {
+          "type": "transparent"
+        },
+        "N1",
+        "N2",
+        "N3",
+        {
+          "type": "transparent"
+        },
+        "N0"
+      ],
+      "encoders": [
+        {
+          "cw": {
+            "type": "transparent"
+          },
+          "ccw": {
+            "type": "transparent"
+          }
+        }
+      ]
+    },
+    {
+      "name": "adjust",
+      "bindings": [
+        {
+          "type": "soft_off"
+        },
+        {
+          "type": "battery_show"
+        },
+        {
+          "type": "peer_pair"
+        }
+      ],
+      "encoders": [
+        {
+          "cw": {
+            "type": "transparent"
+          },
+          "ccw": {
+            "type": "transparent"
+          }
+        }
+      ]
+    }
+  ],
+  "combos": [
+    {
+      "name": "combo_0",
+      "keys": [
+        1,
+        2
+      ],
+      "action": "TAB"
+    },
+    {
+      "name": "combo_1",
+      "keys": [
+        5,
+        6
+      ],
+      "action": "ENTER",
+      "layers": [
+        "base"
+      ]
+    }
+  ],
+  "tapDances": [
+    {
+      "id": "esc",
+      "taps": [
+        {
+          "count": 1,
+          "action": "ESCAPE"
+        },
+        {
+          "count": 2,
+          "action": "GRAVE"
+        }
+      ],
+      "hold": {
+        "type": "modifier",
+        "modifier": "LEFT_CTRL"
+      }
+    }
+  ],
+  "macros": [
+    {
+      "id": "hello",
+      "steps": [
+        {
+          "type": "text",
+          "text": "hello"
+        },
+        {
+          "type": "wait",
+          "ms": 20
+        },
+        {
+          "type": "tap",
+          "key": "ENTER"
+        }
+      ]
+    }
+  ],
+  "modMorphs": [
+    {
+      "id": "shiftdel",
+      "mods": [
+        "LEFT_SHIFT",
+        "RIGHT_SHIFT"
+      ],
+      "bindings": [
+        "BACKSPACE",
+        "DELETE"
+      ]
+    }
+  ],
+  "holdTaps": [
+    {
+      "id": "hrm",
+      "flavor": "balanced",
+      "holdTriggerKeyPositions": [
+        1,
+        2,
+        3
+      ],
+      "bindings": [
+        "&kp",
+        "&kp"
+      ]
+    }
+  ],
+  "conditionalLayers": [
+    {
+      "ifLayers": [
+        "fn",
+        "num"
+      ],
+      "thenLayer": "adjust"
+    }
+  ],
+  "keyOverrides": [
+    {
+      "trigger": "\u2190",
+      "triggerMods": [
+        "LEFT_SHIFT"
+      ],
+      "replacement": "Del"
+    }
+  ],
+  "leaderSequences": [
+    {
+      "sequence": [
+        "E",
+        "M"
+      ],
+      "action": {
+        "type": "macro",
+        "ref": "hello"
+      }
+    }
+  ],
+  "autocorrect": {
+    "entries": [
+      {
+        "typo": "teh",
+        "correction": "the"
+      },
+      {
+        "typo": "adn",
+        "correction": "and"
+      }
+    ]
+  },
+  "altRepeat": [
+    {
+      "a": 4,
+      "b": 5
+    }
+  ],
+  "node": {
+    "personality": "keyboard",
+    "role": "coordinator",
+    "linkProfile": {
+      "profile": "gaming"
+    },
+    "power": {
+      "idleMs": 30000,
+      "sleepMs": 900000
+    },
+    "update": {
+      "confirmChecks": [
+        "usb",
+        "app"
+      ]
+    },
+    "displays": [
+      {
+        "part": 0,
+        "pages": [
+          {
+            "widgets": [
+              {
+                "kind": "value",
+                "x": 0,
+                "y": 0,
+                "w": 64,
+                "h": 16,
+                "source": "battery"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "board": {
+    "controller": "promicro_nrf52840",
+    "matrix": {
+      "diode": "col2row",
+      "rows": [
+        "P1.15",
+        "P1.13",
+        "P0.09",
+        "P0.10"
+      ],
+      "cols": [
+        "P0.31",
+        "P0.29",
+        "P0.02",
+        "P1.11"
+      ],
+      "debounceReleaseMs": 8
+    },
+    "encoders": [
+      {
+        "a": "P0.20",
+        "b": "P0.22",
+        "steps": 4
+      }
+    ],
+    "battery": {
+      "adc": {
+        "adc": "adc",
+        "channel": 2,
+        "setup": {
+          "gain": "ADC_GAIN_1_6",
+          "reference": "ADC_REF_INTERNAL",
+          "inputPositive": "NRF_SAADC_AIN2",
+          "resolution": 12
+        }
+      },
+      "divider": {
+        "outputOhms": 820000,
+        "fullOhms": 2020000
+      }
+    },
+    "statusLeds": [
+      {
+        "function": "link",
+        "pin": "P0.15"
+      }
+    ],
+    "displays": [
+      {
+        "panel": "ssd1306_128x32"
+      }
+    ],
+    "usb": {
+      "product": "Pad 15"
+    },
+    "allowReservedPins": [
+      "P0.15"
+    ]
+  },
+  "communication": {
+    "wireless": {
+      "protocols": [
+        "esb",
+        "ble"
+      ]
+    }
+  }
+}

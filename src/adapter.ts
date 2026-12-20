@@ -1,6 +1,7 @@
 import type { Transport } from './transport'
 import type { KeyboardService } from './service'
 import type { DeviceInfo, TransportKind } from './types'
+import type { DeviceKind } from './devices/types'
 
 export interface BleDiscovery {
     serviceUuid: string
@@ -11,11 +12,42 @@ export interface HidDiscovery {
     vendorIds?: number[]
     usagePage?: number
     usage?: number
+    /** A Feature report the host reads (never writes) from a matching
+     *  interface while listing, handed to the adapter's identify(). */
+    identityReport?: { reportId: number; length: number }
+}
+
+/** Who a listed device is, from what identify() read before connecting. */
+export interface ListedIdentity {
+    /** Stable per physical device across transports and replugs (hex). */
+    uid: string
+    /** The config_version its active config reports, when it tells one. */
+    configVersion?: number
+    /** The devices this one relays to (a dongle's bonded nodes), when its
+     *  identity lists them: each a device of its own, opened through this one. */
+    nodes?: ListedNode[]
+}
+
+/** A device reached through another one (a node behind a dongle). */
+export interface ListedNode {
+    /** Its identity uid (hex), the same its own USB or BLE link reports. */
+    uid: string
+    /** What it is, when the firmware's personality names a kind. */
+    kind?: DeviceKind
+    /** Heard by the relaying device now. */
+    online: boolean
+    /** Online with its secure session up: it can be opened now. */
+    secured: boolean
+    /** A cluster member, reached through a coordinator's relay (the listing
+     *  device, or one of its nodes), not bonded to the listing device. */
+    member?: boolean
 }
 
 export interface Discovery {
     ble?: BleDiscovery
-    hid?: HidDiscovery
+    /** One HID filter, or several when the firmware answers on more than one
+     *  usage pair (e.g. a new pair plus a legacy one). Read it via hidFiltersOf. */
+    hid?: HidDiscovery | readonly HidDiscovery[]
     serial?: Record<string, never>
     /** Ordering weight when a host can only apply ONE discovery filter (the
      *  Electron HID path). Highest wins; default 0. Client registration order is
@@ -25,6 +57,13 @@ export interface Discovery {
      *  protocol superset (Vial over VIA) declares a higher weight so it is asked
      *  before the base protocol that would also accept the device. */
     priority?: number
+}
+
+/** An adapter's HID filters as a list (empty when it declares none). */
+export function hidFiltersOf(discovery: Discovery | undefined): readonly HidDiscovery[] {
+    const hid = discovery?.hid
+    if (hid === undefined) return []
+    return Array.isArray(hid) ? (hid as readonly HidDiscovery[]) : [hid as HidDiscovery]
 }
 
 export type Probe =
@@ -67,6 +106,10 @@ export interface FirmwareAdapter {
      *  call a named firmware's init. */
     prepare?(): Promise<void>
 
+    /** The device behind a Feature report its HID filter's identityReport
+     *  named (read before any connect), or null when it is not this
+     *  firmware's. Optional: adapters without one list devices as before. */
+    identify?(report: Uint8Array): ListedIdentity | null
     canHandle(transport: Transport, hint?: ProbeHint): Promise<Probe>
 
     connect(transport: Transport, signal: AbortSignal): Promise<KeyboardService>

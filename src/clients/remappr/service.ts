@@ -4,22 +4,39 @@
 // editor's keyboard model. Config-as-source-of-truth: device read → decode →
 // lower to a neutral editing buffer; edits mutate the buffer; commit raises →
 // compiles → seals the blob back.
+import { REMAPPR_SLIDER_MAPS } from '../../config/compilers/remappr/slider'
+import {
+    activeLayoutSource,
+    createIdentity,
+    usbIdentifier,
+    type IdentityApi,
+} from '@firmware/identity'
 import { filterCatalogByCodec } from '../../catalog/filter'
 import type { KeyCatalog } from '../../catalog/types'
 import type {
     Capabilities,
     ClusterApi,
+    DeviceConfigApi,
     DynamicEntriesApi,
+    EncoderApi,
+    FirmwareBehaviorFlags,
     KeyboardService,
     KeyTestApi,
     MacroApi,
+    MouseMotionApi,
+    MembersApi,
     NodesApi,
+    HostValuesApi,
+    ScreensApi,
+    SensorApi,
+    SliderApi,
     UnicodeApi,
 } from '../../service'
 import type {
     ActionType,
     AdapterNotification,
     DeviceInfo,
+    EncoderAction,
     ExportedFile,
     KeyAction,
     Keymap,
@@ -27,8 +44,11 @@ import type {
     Layer,
     LockState,
     PhysicalLayout,
+    SliderAction,
 } from '../../types'
+import type { DeviceKind, SensorInfo } from '../../devices/types'
 import { ProtocolError } from '../../errors'
+import { type FwInfo, getFwInfo } from './fwInfo'
 import {
     type CanonAutocorrectEntry,
     type CanonConditionalLayer,
@@ -43,6 +63,8 @@ import {
     serializeKeymap,
 } from '../../config'
 import { buildRemapprBlob } from '../../config/compilers/remappr'
+import { MATRIX_FIELDS } from '../../config/compilers/remappr/matrix'
+import { type DeviceCaps, preflightConfigBlob } from '../../config/preflight'
 
 import {
     buildRemapprActionTypes,
@@ -55,29 +77,88 @@ import {
 } from './actions'
 import { remapprCodec } from './codec'
 import type { ConfigEditingApi } from '../../configEditing'
-import { lowerConfigToNeutral, raiseNeutralToConfig } from './configBridge'
+import {
+    lowerConfigToNeutral,
+    raiseNeutralToConfig,
+    withKnobSlots,
+    withSliderSlots,
+} from './configBridge'
 import {
     actionsToMacro,
+    callTargets,
     comboToEntry,
     entryToTapDance,
     isRichTapDance,
+    macroBlockedReason,
     macroToActions,
     tapDanceToEntry,
 } from './dynamicBridge'
 import type { RemapprRpc } from './rpc'
-import type { RemapprSession } from './auth'
+import type { BehaviorCollection, BehaviorLimit } from '../../behaviorEditing'
 import {
+    alignKeys,
+    type BehaviorDoc,
+    type EntityKeys,
+    initKeys,
+    type Snapshot,
+} from './behaviorDocument'
+import { collectionAvailable, collectionTables, compilerLimits } from './editorLimits'
+import type { UsageReport } from '../../config/compilers/remappr/usage'
+import { RemapprBehaviorEditing } from './behaviorEditing'
+import {
+    ConflictError,
+    planPreserve,
+    pushGuarded,
+    readConfigRevision,
+    readPrivateCalls,
+    type ConfigRevision,
+    type PreserveEntry,
+    type RevisionRef,
+} from './preserve'
+import {
+    baseRevision,
+    blobIndices,
+    expectedRevision,
+    hiddenCalls,
+    privateMaps,
+    type PrivateCalls,
+} from './privateSave'
+import {
+    BEHAVIOR_FAMILIES,
+    type BehaviorFamilies,
+    type TableLimitRecord,
     BLOB_ALIGN,
     Cmd,
     CommonVerb,
+    Feature,
     LEGACY_SEALED_CHUNK,
     type Limits,
     type LinkLimitKnob,
     Namespace,
+    parseDeviceInfo,
     parseLinkLimits,
+    powerCapability,
     Status,
     statusName,
 } from './protocol'
+
+/**
+ * The Capabilities.behaviors flags for a keyboard's built-in behavior families
+ * (GET_LIMITS bits 14-20). Null families — firmware that predates family
+ * advertisement — has every family. A family built out also clears the
+ * older flags for what it owns: leader (sequences) and auto shift (tap-hold).
+ */
+export function behaviorFlagsFor(families: BehaviorFamilies | null): FirmwareBehaviorFlags {
+    const flags: FirmwareBehaviorFlags = {}
+    for (const f of BEHAVIOR_FAMILIES) flags[f] = families?.[f] ?? true
+    return { ...flags, leader: flags.sequences, autoShift: flags.tapHold }
+}
+
+export type { TableLimitRecord } from './protocol'
+const FORMAT_VERSION_RESOURCE = 7
+
+const RESOURCE_LABEL = ['entries', 'children', 'per entry', 'depth', 'recording slots', 'recording length', 'layer stack', 'format version']
+const UNIT: BehaviorLimit['unit'][] = ['count', 'bytes', 'depth']
 
 type NotificationHandler = (notification: AdapterNotification) => void
 type PendingChangesHandler = (pending: boolean) => void
@@ -85,9 +166,6 @@ type ClosedHandler = (reason?: unknown) => void
 
 export interface RemapprServiceDeps {
     rpc: RemapprRpc
-    /** Control-auth session for sealed writes. Omitted for read-only node views,
-     *  which never seal. */
-    session?: RemapprSession
     deviceInfo: DeviceInfo
     /** Decoded active config (source of truth); the editing buffer lowers from it. */
     config: ConfigKeymap
@@ -98,26 +176,61 @@ export interface RemapprServiceDeps {
     /** Max layer slots the blob reader accepts (from GET_KEYMAP_BOUNDS / default). */
     maxLayers: number
     limits?: Limits
+    /** GET_TABLE_LIMITS records (KEYBOARD 0x47), when the device answered with a
+     *  complete listing; absent = limits unknown (older firmware). Only a
+     *  complete listing proves a table absent. */
+    tableLimits?: readonly TableLimitRecord[]
+    builtBehaviorIds?: ReadonlySet<number>
     /** Whole-device read-only (behind-dongle node view + the dongle itself): every
      *  edit throws and there is no keyTest. Does NOT decide transport ownership —
      *  see `sharesTransport`. */
     readOnly?: boolean
+    /** Why the service is read-only, when it is not the behind-dongle default
+     *  (e.g. the device's config could not be decoded). Every rejected edit
+     *  throws this message, and `capabilities.readOnlyReason` carries it. */
+    readOnlyReason?: string
+    /** The config blob read off the device. commit() carries the tables the
+     *  config does not model (sensor, display, slider, cluster key, per-layer
+     *  RGB, unknown ids) from it into the blob it writes. */
+    deviceBlob?: Uint8Array
     /** True when this service borrows another service's transport (a behind-dongle
      *  node view rides the dongle's RPC), so disconnect() must NOT tear it down.
      *  False/omitted for a service that owns its transport (a direct keyboard or
      *  the dongle itself), which closes it on disconnect. */
     sharesTransport?: boolean
-    /** Device class surfaced to the renderer (`'dongle'` lands on the roster). */
-    kind?: 'keyboard' | 'dongle'
+    /** Device class surfaced to the renderer (`'dongle'` lands on the roster,
+     *  `'mouse'` on the mouse page). */
+    kind?: DeviceKind
+    /** Device-document config facade — set on a dongle or mouse with a config
+     *  store; omitted on a keyboard (its config is the keymap). */
+    device?: DeviceConfigApi
+    /** Live mouse controls — set on a mouse. */
+    motion?: MouseMotionApi
     /** Behind-dongle roster facade — set on the dongle's own service, omitted on a
      *  node view (no nesting). */
     nodes?: NodesApi
+    /** Cluster-members facade — set on a coordinator and on a dongle. */
+    members?: MembersApi
     /** Cluster-diagnostics facade — set on a directly-attached node advertising
      *  Cap.CLUSTER_DIAG; omitted on the dongle and read-only node views. */
     cluster?: ClusterApi
+    /** §8.5: the image's peer link is BLE; the "Pair Halves" action then carries
+     *  the latency note (BLE_PEER_LATENCY_NOTE). */
+    blePeer?: boolean
     /** §5.2-E unicode input-method facade — set on a directly-attached node
      *  advertising Cap.UNICODE; omitted otherwise. */
     unicode?: UnicodeApi
+    /** Hardware caps word (GET_PERSONALITY_MAP), for its power hardware
+     *  (battery, power off); omitted when the device reported none. */
+    hwCaps?: number
+    /** SENSOR facade — set where the firmware serves SENSOR (its parts: the
+     *  battery, sensors); omitted otherwise. */
+    sensor?: SensorApi
+    /** Values this computer pushes for the screens; absent when the
+     *  firmware does not serve the HOST namespace. */
+    hostValues?: HostValuesApi
+    /** What the screens can show and how they draw. */
+    screens?: ScreensApi
 }
 
 /** Round `b` up to a multiple of `align` with zero padding (flash alignment). */
@@ -133,9 +246,20 @@ export class RemapprKeyboardService
     implements KeyboardService, ConfigEditingApi
 {
     public readonly deviceInfo: DeviceInfo
+    /** USB ids and the layout's hash. The protocol reports no model id, so
+     *  no remappr_model identifier yet. */
+    public readonly identity: IdentityApi = createIdentity([
+        () => usbIdentifier(this.deviceInfo),
+        activeLayoutSource(() => this.getPhysicalLayouts()),
+    ])
     public readonly capabilities: Capabilities
-    /** `'dongle'` for the dongle's own service; `'keyboard'` (default) otherwise. */
-    public readonly kind: 'keyboard' | 'dongle'
+    /** `'dongle'` for the dongle's own service, `'mouse'` for a mouse;
+     *  `'keyboard'` (default) otherwise. */
+    public readonly kind: DeviceKind
+    /** Device-document config (dongle / mouse); omitted on a keyboard. */
+    public readonly device?: DeviceConfigApi
+    /** Live mouse controls; present on a mouse. */
+    public readonly motion?: MouseMotionApi
     public readonly codec = remapprCodec
     /** Live matrix readout — direct devices only; a node's relayed input plane is
      *  unsupported, so read-only views omit it. */
@@ -143,12 +267,22 @@ export class RemapprKeyboardService
     /** Behind-dongle roster — present on the dongle's own service, omitted on a
      *  node view (a node has no nodes of its own). */
     public readonly nodes?: NodesApi
+    /** Cluster members reachable through this device. */
+    public readonly members?: MembersApi
     /** Cluster diagnostics + live role events (§N4b-3) — present on a directly-
      *  attached node advertising Cap.CLUSTER_DIAG; omitted otherwise. */
+    private readonly blePeer: boolean
     public readonly cluster?: ClusterApi
     /** §5.2-E host input method for `&unicode` bindings — present on a directly-
      *  attached node advertising Cap.UNICODE; omitted otherwise. */
     public readonly unicode?: UnicodeApi
+    /** Parts (battery, sensors) where the firmware serves SENSOR. */
+    public readonly sensor?: SensorApi
+    public readonly hostValues?: HostValuesApi
+    public readonly screens?: ScreensApi
+    // The parts' descriptions, read once when a commit first needs them
+    // (descriptors are constant); a failed read is asked again next time.
+    private partsRead: Promise<readonly SensorInfo[]> | null = null
     /** Read-only macro list (§24): the active config's macros surfaced to the
      *  Macros tab by their real DT names. Editing (setMacro) lands with the
      *  round-trip; for now `readonly: true`. */
@@ -161,21 +295,32 @@ export class RemapprKeyboardService
      *  (Was accepted in deps but never assigned — the editors' feature gate stayed
      *  dark on real devices until this was wired.) */
     public readonly limits?: Limits
+    /** Knob turns per layer: present on a writable keyboard with a knob (its
+     *  input layout, or encoder bindings already in the blob). */
+    public readonly encoders?: EncoderApi
+    /** What each slider does per layer: present on a writable keyboard with a
+     *  slider (its input layout, or slider bindings already in the blob). */
+    public readonly sliders?: SliderApi
 
     private readonly rpc: RemapprRpc
-    private readonly session?: RemapprSession
     private readonly readOnly: boolean
+    private readonly readOnlyReason: string
     /** Borrowed transport (node view) — disconnect() must not close it. */
     private readonly sharesTransport: boolean
     /** Decoded config = source of truth; updated only on a successful commit. */
     private config: ConfigKeymap
     private configVersion: number
+    /** The blob the device holds, as far as this service knows: the one read at
+     *  connect, then each one it commits. Source of the carried tables. */
+    private deviceBlob?: Uint8Array
     private readonly sealedChunk: number
 
     private layers: Layer[] = []
     private layouts: PhysicalLayout[]
     private activeLayoutId: number
     private readonly keyCount: number
+    private readonly encoderCount: number
+    private readonly sliderCount: number
     private readonly maxLayers: number
     private nextLayerId = 0
     private pendingChanges = false
@@ -212,6 +357,26 @@ export class RemapprKeyboardService
     // key-wise merge as editedDefaults, so an unedited node field (personality /
     // mouse) is preserved from device truth. Staged via concrete-service setNode().
     private editedNode: Partial<ConfigNode> = {}
+    // Structural draft (behaviorEditing): the canonical document once a CRUD
+    // step ran, with session-stable entity ids. Null = the committed config.
+    // The per-index edit maps above fold into it on each step.
+    private draft: Snapshot | null = null
+    private committedKeys: EntityKeys
+    private readonly tableLimits?: readonly TableLimitRecord[]
+    private readonly builtBehaviorIds?: ReadonlySet<number>
+    private measured?: { revision: number; usage?: UsageReport }
+    /** Revision of the config the draft is based on (guarded save base);
+     *  null after a commit the device did not confirm: reconnect first. */
+    private revisionBase: RevisionRef | null
+    /** GET_PRIVATE_CALLS of the redacted macros of `config`; null = not read. */
+    private privateCalls: PrivateCalls = null
+    private privateCallsState: 'idle' | 'loading' | 'failed' = 'idle'
+    /** Whether the device takes guarded writes; unknown until a commit asks. */
+    private guarded?: boolean
+    /** Bumps on every edit; deletion previews and undo bind to it. */
+    private draftRevision = 0
+    /** CRUD over every behavior collection (plan v3 §§4–5). */
+    public readonly behaviorEditing: RemapprBehaviorEditing
 
     private readonly notificationListeners = new Set<NotificationHandler>()
     private readonly pendingChangesListeners = new Set<PendingChangesHandler>()
@@ -219,25 +384,74 @@ export class RemapprKeyboardService
 
     constructor(deps: RemapprServiceDeps) {
         this.rpc = deps.rpc
-        this.session = deps.session
-        this.readOnly = deps.readOnly ?? false
+        this.readOnly = (deps.readOnly ?? false) || deps.readOnlyReason !== undefined
+        this.readOnlyReason =
+            deps.readOnlyReason ??
+            'Read-only node view: editing a behind-dongle node is not yet ' +
+                'supported (relayed-write is HW-proof-pending).'
         this.sharesTransport = deps.sharesTransport ?? false
         this.kind = deps.kind ?? 'keyboard'
+        this.device = deps.device
+        this.motion = deps.motion
         this.nodes = deps.nodes
+        this.members = deps.members
         this.cluster = deps.cluster
         this.unicode = deps.unicode
+        this.sensor = deps.sensor
+        this.hostValues = deps.hostValues
+        this.screens = deps.screens
         this.limits = deps.limits
+        this.blePeer = deps.blePeer ?? false
         this.deviceInfo = deps.deviceInfo
-        this.config = deps.config
+        // Knob slots from the device's layout so its turns validate on export.
+        const active = deps.layouts.find((l) => l.id === deps.activeLayoutId)
+        this.config = withSliderSlots(
+            withKnobSlots(deps.config, active?.encoders),
+            active?.sliders,
+        )
         this.configVersion = deps.configVersion
+        this.committedKeys = initKeys(this.config)
+        this.tableLimits = deps.tableLimits
+        this.builtBehaviorIds = deps.builtBehaviorIds
+        this.behaviorEditing = new RemapprBehaviorEditing({
+            readOnly: this.readOnly,
+            current: () => this.currentSnapshot(),
+            replace: (next) => this.replaceDraft(next),
+            revision: () => this.draftRevision,
+            supported: (c) => this.collectionSupported(c),
+            limits: (c) => this.collectionLimits(c),
+            compile: (doc) => this.compileDiagnostics(doc),
+            hiddenMacroCalls: (snap, key) => {
+                this.loadPrivateCalls()
+                return hiddenCalls(
+                    this.privateCalls,
+                    { macros: this.config.macros ?? [], keys: this.committedKeys.macros },
+                    { macros: snap.doc.macros ?? [], keys: snap.keys.macros },
+                    key,
+                )
+            },
+        })
+        this.deviceBlob = deps.deviceBlob
+        this.revisionBase = baseRevision(deps.deviceBlob)
         this.layouts = deps.layouts
         this.activeLayoutId = deps.activeLayoutId
-        this.maxLayers = Math.max(deps.maxLayers, deps.config.layers.length || 1)
+        this.maxLayers = Math.max(
+            deps.maxLayers,
+            deps.config.layers.length || 1,
+        )
         this.keyCount = deps.config.layers[0]?.bindings.length ?? 0
+        this.sliderCount = this.base.keyboard.sliders?.length ?? 0
+        this.encoderCount = Math.max(
+            0,
+            ...deps.layouts.map((l) => l.encoders?.length ?? 0),
+            ...deps.config.layers.map((l) => l.encoders?.length ?? 0),
+        )
         // Legacy sealed (0xE1) data plane is 32 blob-bytes/chunk; the universal
         // path's smaller max_sealed_chunk (16) does not apply to direct writes.
         this.sealedChunk = LEGACY_SEALED_CHUNK
 
+        // Battery / power off from the hw caps; its timeouts are node.power.
+        const power = powerCapability(deps.hwCaps)
         this.capabilities = {
             lock: 'none',
             rename: !this.readOnly,
@@ -253,10 +467,30 @@ export class RemapprKeyboardService
             // written durably to device storage as a first-class feature.
             persistence: true,
             maxLayers: this.maxLayers,
+            behaviors: behaviorFlagsFor(this.limits?.families ?? null),
             readOnly: this.readOnly,
+            ...(deps.readOnlyReason ? { readOnlyReason: deps.readOnlyReason } : {}),
+            ...(power ? { power } : {}),
         }
 
         this.seedLayersFromConfig()
+
+        // pattern-check: skip — facade literal like keyTest below
+        if (!this.readOnly && this.encoderCount > 0) {
+            this.encoders = {
+                setEncoder: async (layerId, encoderIdx, direction, action) => {
+                    this.setEncoder(layerId, encoderIdx, direction, action)
+                },
+            }
+        }
+        if (!this.readOnly && this.sliderCount > 0) {
+            this.sliders = {
+                maps: REMAPPR_SLIDER_MAPS,
+                setSlider: async (layerId, slot, slider) => {
+                    this.setSlider(layerId, slot, slider)
+                },
+            }
+        }
 
         // Key-Test: legacy 0xE0 INPUT events → the set of pressed positions. Direct
         // devices only — the rpc here is the shared dongle channel, so a relayed
@@ -281,15 +515,37 @@ export class RemapprKeyboardService
         // with the round-trip; until then every set* rejects.
         // pattern-check: skip — facade method bodies delegating to dynamicBridge
         this.macros = {
-            getCount: () => this.config.macros?.length ?? 0,
+            getCount: () => this.base.macros?.length ?? 0,
             readonly: this.readOnly,
+            // Call needs firmware feature bit 24; the compile refuses it too.
+            actionKinds: [
+                'tap',
+                'down',
+                'up',
+                'delay',
+                'text',
+                'pause',
+                ...((this.limits?.featureBitmask ?? 0) & Feature.MACRO_CALL
+                    ? (['call'] as const)
+                    : []),
+            ],
+            callTargets: (idx) => this.macroCallTargets(idx).allowed,
+            excludedCallTargets: (idx) => this.macroCallTargets(idx).excluded,
+            description: (idx) => this.macroAt(idx)?.description,
+            editBlockedReason: (idx) => {
+                const m = this.base.macros?.[idx]
+                return m ? macroBlockedReason(m) : null
+            },
             // §24 named macros surfaced as key-assignable tiles: the picker
             // lists these by their real DT names in the Macros tab.
-            listNames: () => (this.config.macros ?? []).map((m) => m.id),
+            listNames: () => (this.base.macros ?? []).map((m) => m.id),
             // The binding a picker click emits for macro #idx. The kind
             // constant is Remappr's own and stays here — the app just forwards
             // whatever ref it is handed.
-            macroRef: (index) => ({ kind: REMAPPR_KIND_MACRO, params: [index] }),
+            macroRef: (index) => ({
+                kind: REMAPPR_KIND_MACRO,
+                params: [index],
+            }),
             getMacro: async (idx) => {
                 const m = this.macroAt(idx)
                 if (!m) throw new ProtocolError(`No macro at index ${idx}`)
@@ -297,16 +553,23 @@ export class RemapprKeyboardService
             },
             setMacro: async (idx, actions) => {
                 this.assertWritable()
-                const m = this.config.macros?.[idx]
+                const m = this.base.macros?.[idx]
                 if (!m) throw new ProtocolError(`No macro at index ${idx}`)
-                this.editedMacros.set(idx, actionsToMacro(m.id, m.params, actions))
+                // Steps the editor can't show (param forwarding, tap-time
+                // overrides) would be lost on save — refuse, as for tap-dances.
+                if (macroBlockedReason(m)) {
+                    throw new ProtocolError(
+                        `Macro "${m.id}" has steps this editor can't change; edit it as JSON instead.`,
+                    )
+                }
+                this.editedMacros.set(idx, actionsToMacro(m, actions))
                 this.markPending(true)
             },
         }
         this.dynamic = {
             getCounts: () => ({
-                tapDance: this.config.tapDances?.length ?? 0,
-                combo: this.config.combos?.length ?? 0,
+                tapDance: this.base.tapDances?.length ?? 0,
+                combo: this.base.combos?.length ?? 0,
                 keyOverride: 0, // out of §24 scope; not surfaced as a tab yet
             }),
             getTapDance: async (idx) => {
@@ -316,7 +579,7 @@ export class RemapprKeyboardService
             },
             setTapDance: async (idx, entry) => {
                 this.assertWritable()
-                const td = this.config.tapDances?.[idx]
+                const td = this.base.tapDances?.[idx]
                 if (!td) throw new ProtocolError(`No tap-dance at index ${idx}`)
                 // Rich composites (nested / >2 taps) can't round-trip the 4-slot
                 // editor — refuse rather than silently drop the extra steps (§24).
@@ -330,7 +593,7 @@ export class RemapprKeyboardService
                 this.markPending(true)
             },
             getCombo: async (idx) => {
-                const c = this.config.combos?.[idx]
+                const c = this.base.combos?.[idx]
                 if (!c) throw new ProtocolError(`No combo at index ${idx}`)
                 return comboToEntry(c)
             },
@@ -341,32 +604,147 @@ export class RemapprKeyboardService
                 throw new ProtocolError('Key overrides are not surfaced yet')
             },
             setKeyOverride: async () => {
-                throw new ProtocolError('Editing key overrides is not yet supported')
+                throw new ProtocolError(
+                    'Editing key overrides is not yet supported',
+                )
             },
         }
 
         this.rpc.onClosed((reason) => this.fireClosed(reason))
     }
 
+    /** Call targets for macro #idx over the macros with pending edits applied. */
+    private macroCallTargets(idx: number): ReturnType<typeof callTargets> {
+        const all = this.base.macros?.map((m, i) => this.macroAt(i) ?? m) ?? []
+        const self = all[idx]
+        return self ? callTargets(all, self.id) : { allowed: [], excluded: [] }
+    }
+
+    /** The base the pending edits overlay: the CRUD draft, else device truth. */
+    private get base(): BehaviorDoc {
+        return this.draft?.doc ?? this.config
+    }
+
+    /** The whole live document (layers + every pending edit) with its ids. */
+    private currentSnapshot(): Snapshot {
+        const doc: BehaviorDoc = raiseNeutralToConfig(this.layers, this.withEdits(this.base))
+        return { doc, keys: alignKeys(doc, this.draft?.keys ?? this.committedKeys) }
+    }
+
+    /** Make `next` the draft: fold the edit maps into it and re-lower the
+     *  layers, keeping each layer's id so the app's handles stay valid. */
+    private replaceDraft(next: Snapshot): void {
+        this.assertWritable()
+        this.draft = next
+        this.clearEdits()
+        const ids = this.layers.map((l) => l.id)
+        this.seedLayersFromConfig()
+        this.layers = this.layers.map((l, i) => ({ ...l, id: ids[i] ?? l.id }))
+        this.nextLayerId = Math.max(this.nextLayerId, ...ids.map((id) => id + 1))
+        this.markPending(true)
+    }
+
+    private collectionSupported(c: BehaviorCollection): boolean | undefined {
+        return collectionAvailable(c, this.builtBehaviorIds, this.tableLimits, this.limits?.families)
+    }
+
+    private collectionLimits(c: BehaviorCollection): BehaviorLimit[] | undefined {
+        const table = collectionTables[c]
+        if (!this.tableLimits || table === undefined) return undefined
+        // Every tab reads the same compiled draft. A validation failure should
+        // still allow a user to open and repair it.
+        if (this.measured?.revision !== this.draftRevision) {
+            const revision = this.draftRevision
+            try {
+                const { usage } = buildRemapprBlob(this.currentSnapshot().doc, {
+                    configVersion: this.configVersion + 1,
+                    ...(this.deviceBlob ? { carryFrom: this.deviceBlob } : {}),
+                    preserveRedacted: this.guarded !== false,
+                    tableLimits: compilerLimits(this.tableLimits),
+                    limits: { featureBitmask: this.limits?.featureBitmask ?? 0 },
+                })
+                this.measured = { revision, usage }
+            } catch {
+                this.measured = { revision }
+            }
+        }
+        const measures = this.measured.usage?.resources
+        return this.tableLimits
+            .filter((r) => r.table === table && r.resource !== FORMAT_VERSION_RESOURCE)
+            .sort((a, b) => a.resource - b.resource)
+            .map((r) => {
+                const m = measures?.find((x) => x.table === table && x.resource === r.resource)
+                return {
+                    resource: r.resource,
+                    label: m?.label ?? RESOURCE_LABEL[r.resource] ?? `resource ${r.resource}`,
+                    unit: UNIT[r.unit] ?? 'count',
+                    max: r.max,
+                    used: m?.used ?? null,
+                }
+            })
+    }
+
+    private compileDiagnostics(doc: BehaviorDoc) {
+        try {
+            return buildRemapprBlob(doc, {
+                configVersion: this.configVersion + 1,
+                ...(this.deviceBlob ? { carryFrom: this.deviceBlob } : {}),
+                // shortcut: assumes a guarded device until a commit learns otherwise;
+                // a legacy device then refuses the redacted macro at commit.
+                preserveRedacted: this.guarded !== false,
+                tableLimits: compilerLimits(this.tableLimits),
+                limits: { featureBitmask: this.limits?.featureBitmask ?? 0 },
+            }).diagnostics
+        } catch (e) {
+            return [{ level: 'error' as const, message: (e as Error).message, path: [] }]
+        }
+    }
+
+    /** Read GET_PRIVATE_CALLS for every redacted macro of the committed
+     *  config once; listeners re-read when it lands. A failure keeps the
+     *  delete preview refusing until the next commit or reconnect. */
+    private loadPrivateCalls(): void {
+        if (this.readOnly || this.privateCallsState !== 'idle' || this.privateCalls) return
+        const macros = this.config.macros ?? []
+        const idx = blobIndices(macros)
+        const wanted = macros.flatMap((m, i) => (m._redacted && idx[i] != null ? [idx[i]!] : []))
+        if (wanted.length === 0) return
+        this.privateCallsState = 'loading'
+        const config = this.config
+        void (async () => {
+            const calls = new Map<number, number[]>()
+            for (const m of wanted) {
+                calls.set(m, await readPrivateCalls((c, a) => this.writeCall(c, a), m))
+            }
+            return calls
+        })().then(
+            (calls) => {
+                if (this.config !== config) return // committed meanwhile: stale indices
+                this.privateCalls = calls
+                this.privateCallsState = 'idle'
+                this.behaviorEditing.refresh()
+            },
+            () => {
+                if (this.config === config) this.privateCallsState = 'failed'
+                this.behaviorEditing.refresh()
+            },
+        )
+    }
+
     /** Reject every edit on a read-only (behind-dongle node) view. */
     private assertWritable(): void {
-        if (this.readOnly) {
-            throw new ProtocolError(
-                'Read-only node view: editing a behind-dongle node is not yet ' +
-                    'supported (relayed-write is HW-proof-pending).',
-            )
-        }
+        if (this.readOnly) throw new ProtocolError(this.readOnlyReason)
     }
 
     /* ── editing buffer ─────────────────────────────────────────────────── */
 
     /** The macro at `idx` with any pending edit applied (read path). */
     private macroAt(idx: number): CanonMacro | undefined {
-        return this.editedMacros.get(idx) ?? this.config.macros?.[idx]
+        return this.editedMacros.get(idx) ?? this.base.macros?.[idx]
     }
 
     private tapDanceAt(idx: number): CanonTapDance | undefined {
-        return this.editedTapDances.get(idx) ?? this.config.tapDances?.[idx]
+        return this.editedTapDances.get(idx) ?? this.base.tapDances?.[idx]
     }
 
     /** Resolve a composite binding's display name from its pool (§24) so a
@@ -378,7 +756,7 @@ export class RemapprKeyboardService
         if (kind === REMAPPR_KIND_MACRO) return this.macroAt(idx)?.id
         if (kind === REMAPPR_KIND_TAP_DANCE) return this.tapDanceAt(idx)?.id
         if (kind === REMAPPR_KIND_MOD_MORPH) {
-            return this.config.modMorphs?.[idx]?.id
+            return this.base.modMorphs?.[idx]?.id
         }
         return undefined
     }
@@ -403,7 +781,11 @@ export class RemapprKeyboardService
         return {
             ...base,
             ...(base.macros
-                ? { macros: base.macros.map((m, i) => this.editedMacros.get(i) ?? m) }
+                ? {
+                      macros: base.macros.map(
+                          (m, i) => this.editedMacros.get(i) ?? m,
+                      ),
+                  }
                 : {}),
             ...(base.tapDances
                 ? {
@@ -453,16 +835,123 @@ export class RemapprKeyboardService
     }
 
     private seedLayersFromConfig(): void {
-        const { layers } = lowerConfigToNeutral(this.config)
+        const { layers } = lowerConfigToNeutral(this.base)
         this.nextLayerId = 0
         this.layers = layers.map((l) => ({
             id: this.nextLayerId++,
             name: l.name,
             keys: l.keys,
+            ...this.encoderFiller(l.encoders),
+            ...this.sliderFiller(l.sliders),
         }))
     }
 
-    private layerNames(): string[] {
+    /** `sliders` sized to the device's sliders, null (as on the base layer)
+     *  where the blob has none; nothing on a keyboard without sliders. A
+     *  runtime layer always carries it then, so a cleared slot raises as none. */
+    private sliderFiller(have: readonly (SliderAction | null)[] = []): {
+        sliders?: (SliderAction | null)[]
+    } {
+        if (this.sliderCount === 0) return {}
+        return {
+            sliders: Array.from(
+                { length: this.sliderCount },
+                (_, i) => have[i] ?? null,
+            ),
+        }
+    }
+
+    /** `encoders` sized to the device's knobs, unbound where the blob has
+     *  none; nothing on a keyboard without knobs. */
+    private encoderFiller(have: readonly EncoderAction[] = []): {
+        encoders?: EncoderAction[]
+    } {
+        if (this.encoderCount === 0) return {}
+        const none = (): KeyAction =>
+            buildRemapprKeyAction(
+                REMAPPR_KIND_TRANSPARENT,
+                [],
+                this.layerNames(),
+            )
+        return {
+            encoders: Array.from(
+                { length: this.encoderCount },
+                (_, i) => have[i] ?? { cw: none(), ccw: none() },
+            ),
+        }
+    }
+
+    /** One knob direction on one layer (0 = clockwise). Marks pending. */
+    private setEncoder(
+        layerId: number,
+        encoderIdx: number,
+        direction: 0 | 1,
+        action: KeyAction,
+    ): void {
+        this.assertWritable()
+        const idx = this.layerIndexById(layerId)
+        if (idx < 0) throw new ProtocolError(`Unknown layer id: ${layerId}`)
+        if (encoderIdx < 0 || encoderIdx >= this.encoderCount) {
+            throw new ProtocolError(`Encoder out of range: ${encoderIdx}`)
+        }
+        const layer = this.layers[idx]
+        const encoders = (
+            layer.encoders ?? this.encoderFiller().encoders!
+        ).slice()
+        const built = buildRemapprKeyAction(
+            action.kind,
+            action.params,
+            this.layerNames(),
+            action.label?.modifiers,
+            this.compositeName(action.kind, action.params),
+        )
+        const cur = encoders[encoderIdx]!
+        encoders[encoderIdx] =
+            direction === 0
+                ? { cw: built, ccw: cur.ccw }
+                : { cw: cur.cw, ccw: built }
+        this.layers[idx] = { ...layer, encoders }
+        this.markPending(true)
+    }
+
+    /** What slider `slot` does on one layer (null = as on the base layer).
+     *  Marks pending. */
+    private setSlider(
+        layerId: number,
+        slot: number,
+        slider: SliderAction | null,
+    ): void {
+        this.assertWritable()
+        const idx = this.layerIndexById(layerId)
+        if (idx < 0) throw new ProtocolError(`Unknown layer id: ${layerId}`)
+        if (slot < 0 || slot >= this.sliderCount) {
+            throw new ProtocolError(`Slider out of range: ${slot}`)
+        }
+        const layer = this.layers[idx]
+        const sliders = this.sliderFiller(layer.sliders).sliders!
+        sliders[slot] = slider && this.builtSlider(slider)
+        this.layers[idx] = { ...layer, sliders }
+        this.markPending(true)
+    }
+
+    /** A slider's up / down built like any key action (so they raise). */
+    private builtSlider(s: SliderAction): SliderAction {
+        const build = (a: KeyAction): KeyAction =>
+            buildRemapprKeyAction(
+                a.kind,
+                a.params,
+                this.layerNames(),
+                a.label?.modifiers,
+                this.compositeName(a.kind, a.params),
+            )
+        return {
+            ...s,
+            ...(s.up ? { up: build(s.up) } : {}),
+            ...(s.down ? { down: build(s.down) } : {}),
+        }
+    }
+
+        private layerNames(): string[] {
         return this.layers.map((l) => l.name)
     }
 
@@ -472,11 +961,16 @@ export class RemapprKeyboardService
 
     private makeFiller(): KeyAction[] {
         return Array.from({ length: this.keyCount }, () =>
-            buildRemapprKeyAction(REMAPPR_KIND_TRANSPARENT, [], this.layerNames()),
+            buildRemapprKeyAction(
+                REMAPPR_KIND_TRANSPARENT,
+                [],
+                this.layerNames(),
+            ),
         )
     }
 
     private markPending(pending: boolean): void {
+        this.draftRevision++
         if (this.pendingChanges === pending) return
         this.pendingChanges = pending
         for (const cb of this.pendingChangesListeners) cb(pending)
@@ -499,7 +993,11 @@ export class RemapprKeyboardService
     /* ── action catalog ─────────────────────────────────────────────────── */
 
     async listActionTypes(): Promise<ActionType[]> {
-        return buildRemapprActionTypes(this.maxLayers)
+        return buildRemapprActionTypes(
+            this.maxLayers,
+            this.limits?.families ?? null,
+            this.blePeer,
+        )
     }
 
     buildKeyAction(kind: string, params: number[]): KeyAction {
@@ -525,6 +1023,20 @@ export class RemapprKeyboardService
                 id: l.id,
                 name: l.name,
                 keys: relabelLayer(l.keys, names),
+                ...(l.encoders
+                    ? {
+                          encoders: l.encoders.map((e) => {
+                              const [cw, ccw] = relabelLayer(
+                                  [e.cw, e.ccw],
+                                  names,
+                              )
+                              return { cw: cw!, ccw: ccw! }
+                          }),
+                      }
+                    : {}),
+                ...(l.sliders
+                    ? { sliders: l.sliders.map((b) => b && relabelSlider(b, names)) }
+                    : {}),
             })),
             availableLayers: Math.max(0, this.maxLayers - this.layers.length),
             activeLayoutId: this.activeLayoutId,
@@ -571,7 +1083,8 @@ export class RemapprKeyboardService
     }
 
     async setKeys(updates: KeyUpdate[]): Promise<void> {
-        for (const u of updates) await this.setKey(u.layerId, u.position, u.action)
+        for (const u of updates)
+            await this.setKey(u.layerId, u.position, u.action)
     }
 
     async addLayer(): Promise<Layer> {
@@ -583,6 +1096,8 @@ export class RemapprKeyboardService
             id: this.nextLayerId++,
             name: `Layer ${this.layers.length}`,
             keys: this.makeFiller(),
+            ...this.encoderFiller(),
+            ...this.sliderFiller(),
         }
         this.layers.push(layer)
         this.markPending(true)
@@ -658,7 +1173,7 @@ export class RemapprKeyboardService
     /** The active defaults with any pending edit applied — read path for a UI
      *  editor (device-truth defaults merged with unsaved staged changes). */
     getConfigDefaults(): ConfigDefaults {
-        return { ...this.config.defaults, ...this.editedDefaults }
+        return { ...this.base.defaults, ...this.editedDefaults }
     }
 
     /** Stage a defaults patch, overlaid on the committed defaults at the next
@@ -683,7 +1198,7 @@ export class RemapprKeyboardService
 
     /** The custom hold-tap defs, device-truth merged with any staged edit. */
     getHoldTaps(): CanonHoldTapDef[] {
-        return (this.config.holdTaps ?? []).map(
+        return (this.base.holdTaps ?? []).map(
             (h, i) => this.editedHoldTaps.get(i) ?? h,
         )
     }
@@ -692,15 +1207,16 @@ export class RemapprKeyboardService
      *  applied at the next commit(). Throws if `idx` is out of range. */
     setHoldTap(idx: number, patch: Partial<CanonHoldTapDef>): void {
         this.assertWritable()
-        const cur = this.editedHoldTaps.get(idx) ?? this.config.holdTaps?.[idx]
-        if (!cur) throw new ProtocolError(`no hold-tap definition at index ${idx}`)
+        const cur = this.editedHoldTaps.get(idx) ?? this.base.holdTaps?.[idx]
+        if (!cur)
+            throw new ProtocolError(`no hold-tap definition at index ${idx}`)
         this.editedHoldTaps.set(idx, { ...cur, ...patch })
         this.markPending(true)
     }
 
     /** The mod-morph defs, device-truth merged with any staged edit. */
     getModMorphs(): CanonModMorph[] {
-        return (this.config.modMorphs ?? []).map(
+        return (this.base.modMorphs ?? []).map(
             (m, i) => this.editedModMorphs.get(i) ?? m,
         )
     }
@@ -709,7 +1225,8 @@ export class RemapprKeyboardService
      *  at the next commit(). Throws if `idx` is out of range. */
     setModMorph(idx: number, patch: Partial<CanonModMorph>): void {
         this.assertWritable()
-        const cur = this.editedModMorphs.get(idx) ?? this.config.modMorphs?.[idx]
+        const cur =
+            this.editedModMorphs.get(idx) ?? this.base.modMorphs?.[idx]
         if (!cur)
             throw new ProtocolError(`no mod-morph definition at index ${idx}`)
         this.editedModMorphs.set(idx, { ...cur, ...patch })
@@ -726,7 +1243,7 @@ export class RemapprKeyboardService
      *  Returns a deep copy so a UI editor can mutate its working array freely. */
     getConditionalLayers(): CanonConditionalLayer[] {
         const src =
-            this.editedConditionalLayers ?? this.config.conditionalLayers ?? []
+            this.editedConditionalLayers ?? this.base.conditionalLayers ?? []
         return src.map((c) => ({
             ifLayers: [...c.ifLayers],
             thenLayer: c.thenLayer,
@@ -755,7 +1272,7 @@ export class RemapprKeyboardService
     /** The autocorrect dictionary — device truth, or the staged list once edited.
      *  Returns a deep copy so a UI editor can mutate its working array freely. */
     getAutocorrect(): CanonAutocorrectEntry[] {
-        const src = this.editedAutocorrect ?? this.config.autocorrect
+        const src = this.editedAutocorrect ?? this.base.autocorrect
         return (src?.entries ?? []).map((e) => ({ ...e }))
     }
 
@@ -781,7 +1298,7 @@ export class RemapprKeyboardService
      *  (cluster rows + link-profile overrides cloned) so a UI editor can mutate its
      *  working arrays freely. */
     getNode(): ConfigNode {
-        const merged: ConfigNode = { ...this.config.node, ...this.editedNode }
+        const merged: ConfigNode = { ...this.base.node, ...this.editedNode }
         return {
             ...merged,
             ...(merged.cluster
@@ -837,43 +1354,194 @@ export class RemapprKeyboardService
         this.assertWritable()
         // Fold pending macro / tap-dance / defaults edits into the config the
         // layers raise onto, so a committed blob carries them (and their names).
-        const next = raiseNeutralToConfig(this.layers, this.withEdits(this.config))
-        const version = this.configVersion + 1
-        const { blob } = buildRemapprBlob(next, { configVersion: version })
-        const padded = padTo(blob, BLOB_ALIGN)
-
-        await this.writeOk(Cmd.WRITE_CONFIG_BEGIN, undefined, 'WRITE_CONFIG_BEGIN')
-        for (let off = 0; off < padded.length; off += this.sealedChunk) {
-            const slice = padded.subarray(
-                off,
-                Math.min(off + this.sealedChunk, padded.length),
-            )
-            await this.writeOk(Cmd.WRITE_CONFIG_CHUNK, slice, 'WRITE_CONFIG_CHUNK')
-        }
-        const validate = await this.writeCall(Cmd.VALIDATE_CONFIG)
-        if (validate.status !== Status.OK) {
-            await this.writeCall(Cmd.ROLLBACK_CONFIG).catch(() => undefined)
+        const next = raiseNeutralToConfig(this.layers, this.withEdits(this.base))
+        const nextKeys = alignKeys(next, this.draft?.keys ?? this.committedKeys)
+        const version = this.nextConfigVersion()
+        // Guarded firmware binds the write to the revision the draft is based on
+        // and carries hidden secrets on-device; null = legacy firmware.
+        const revision = await readConfigRevision((c, a) => this.rpc.callPlain(c, a))
+        this.guarded = revision !== null
+        if (revision) this.assertBase(revision)
+        const { blob, diagnostics } = buildRemapprBlob(next, {
+            configVersion: version,
+            parts: await this.partsFor(next),
+            tableLimits: compilerLimits(this.tableLimits),
+            ...(this.deviceBlob ? { carryFrom: this.deviceBlob } : {}),
+            preserveRedacted: revision !== null,
+            // Pre-limits firmware advertises nothing, so it runs no macro calls.
+            limits: { featureBitmask: this.limits?.featureBitmask ?? 0 },
+        })
+        // An error-level diagnostic means the blob does not say what the user
+        // asked for (e.g. a NONE placeholder for a binding that failed to lower).
+        const errors = diagnostics.filter((d) => d.level === 'error')
+        if (errors.length > 0) {
             throw new ProtocolError(
-                `VALIDATE_CONFIG failed: ${statusName(validate.status)}`,
+                `The config was not saved: ${errors.map((d) => d.message).join('; ')}`,
             )
         }
-        await this.writeOk(Cmd.COMMIT_CONFIG, undefined, 'COMMIT_CONFIG')
+        // Check the padded size, which is what the device stores, before staging
+        // anything: an oversize push fails mid-stream.
+        const padded = padTo(blob, BLOB_ALIGN)
+        const issues = preflightConfigBlob(padded, this.deviceCaps())
+        if (issues.length > 0) {
+            throw new ProtocolError(
+                `The config was not saved: ${issues.map((i) => i.message).join('; ')}`,
+            )
+        }
 
+        try {
+            if (revision) await this.pushGuardedBlob(blob, padded, next, nextKeys)
+            else await this.pushBlob(padded)
+        } catch (e) {
+            // The device may hold another version now (main firmware keeps a
+            // config it failed to activate), so every later commit would hit
+            // ERR_VERSION. Read the active version back before reporting.
+            await this.resyncConfigVersion()
+            throw e
+        }
+
+        // Commit confirmation: the device must now report exactly this config.
+        const want = expectedRevision(blob)
+        const after = revision
+            ? await readConfigRevision((c, a) => this.rpc.callPlain(c, a)).catch(() => null)
+            : null
+        const confirmed = !revision || (after?.version === version && after.viewCrc === want.viewCrc)
+
+        this.committedKeys = nextKeys
+        this.draft = null
         this.config = next
         this.configVersion = version
+        this.deviceBlob = blob
+        this.revisionBase = confirmed ? want : null
+        this.privateCalls = null
+        this.privateCallsState = 'idle'
         this.clearEdits()
+        this.behaviorEditing.reset()
         this.markPending(false)
+        if (!confirmed) {
+            throw new ProtocolError(
+                'The device accepted the config but did not confirm it as the active one. ' +
+                    'Reconnect to reload it before saving again.',
+            )
+        }
     }
 
-    // pattern-check: skip — sealed-vs-plain fallback inside two existing private
-    // helpers of this service; conditional dispatch, no GoF abstraction.
-    /** A mutating verb: sealed through the §19 session when the device has one,
-     *  plaintext when the firmware advertises no auth (dev/no-auth build — the
-     *  device accepts mutating verbs in the clear there). */
+    /** Refuse a save over a config other than the one the draft was read from. */
+    private assertBase(revision: ConfigRevision): void {
+        const base = this.revisionBase
+        if (!base) {
+            throw new ProtocolError(
+                'The config was not saved: the last save was not confirmed. Reconnect to reload the device config.',
+            )
+        }
+        const active = revision.hasActive ? revision : { version: 0, viewCrc: 0 }
+        if (active.version !== base.version || active.viewCrc !== base.viewCrc) {
+            throw new ConflictError(
+                'The config was not saved: the device config changed since it was loaded. ' +
+                    'Your changes are kept; reconnect to reload the device config.',
+            )
+        }
+    }
+
+    /** Guarded BEGIN + the secrets the device keeps + the old -> new macro map
+     *  for calls inside them, then the chunks (preserve.ts). Throws before
+     *  sending anything when a hidden secret would be lost. */
+    private async pushGuardedBlob(
+        blob: Uint8Array,
+        padded: Uint8Array,
+        next: ConfigKeymap,
+        nextKeys: EntityKeys,
+    ): Promise<void> {
+        const { sources, macroMap } = privateMaps(
+            { macros: this.config.macros ?? [], keys: this.committedKeys.macros },
+            { macros: next.macros ?? [], keys: nextKeys.macros },
+        )
+        const entries: PreserveEntry[] = this.deviceBlob ? planPreserve(blob, this.deviceBlob, sources) : []
+        if (!this.deviceBlob && sources.size > 0) {
+            throw new ProtocolError('The config was not saved: the device config was not read')
+        }
+        await pushGuarded((c, a) => this.writeCall(c, a), padded, {
+            base: this.revisionBase!,
+            entries,
+            ...(entries.some((e) => e.kind === 'privateMacro') ? { macroMap } : {}),
+            chunk: this.sealedChunk,
+        })
+    }
+
+    /** The device's described parts when `config` sets matrix timing (its
+     *  MATRIX parts then hold it, compilers/remappr/matrix.ts) or a display
+     *  part's settings (checked against what the part takes); undefined
+     *  otherwise or without the PART namespace. */
+    private async partsFor(
+        config: ConfigKeymap,
+    ): Promise<readonly SensorInfo[] | undefined> {
+        const sensor = this.sensor
+        if (!sensor) return undefined
+        const matrix = MATRIX_FIELDS.some((f) => (config.defaults?.[f] ?? 0) > 0)
+        const shown = config.node?.displays?.some((d) => d.settings)
+        if (!matrix && !shown) return undefined
+        this.partsRead ??= sensor.getSensors().catch((e: unknown) => {
+            this.partsRead = null
+            throw e
+        })
+        return this.partsRead
+    }
+
+    /** The version the next commit carries. The firmware refuses 0xFFFFFFFF. */
+    private nextConfigVersion(): number {
+        const version = this.configVersion + 1
+        if (version >= 0xffffffff) {
+            throw new ProtocolError(
+                'The config was not saved: the device config version is exhausted',
+            )
+        }
+        return version
+    }
+
+    /** The capacities preflight checks against; an unknown one is skipped. A
+     *  device with no config store reports 0 and has no keyboard service. */
+    private deviceCaps(): DeviceCaps {
+        const max = this.limits?.maxConfigBytes ?? 0
+        return max > 0 ? { maxConfigBytes: max } : {}
+    }
+
+    /** BEGIN, every CHUNK, VALIDATE, COMMIT. A failure before COMMIT rolls the
+     *  staging back, so the device is not left with a half-written slot. */
+    private async pushBlob(padded: Uint8Array): Promise<void> {
+        await this.writeOk(Cmd.WRITE_CONFIG_BEGIN, undefined, 'WRITE_CONFIG_BEGIN')
+        try {
+            for (let off = 0; off < padded.length; off += this.sealedChunk) {
+                const slice = padded.subarray(
+                    off,
+                    Math.min(off + this.sealedChunk, padded.length),
+                )
+                await this.writeOk(Cmd.WRITE_CONFIG_CHUNK, slice, 'WRITE_CONFIG_CHUNK')
+            }
+            await this.writeOk(Cmd.VALIDATE_CONFIG, undefined, 'VALIDATE_CONFIG')
+        } catch (e) {
+            // Best effort: the staging error is the one worth reporting.
+            await this.writeCall(Cmd.ROLLBACK_CONFIG).catch(() => undefined)
+            throw e
+        }
+        await this.writeOk(Cmd.COMMIT_CONFIG, undefined, 'COMMIT_CONFIG')
+    }
+
+    /** Re-read the active config version after a failed commit. If the read
+     *  fails too, the version is left as it was: the commit error is what the
+     *  caller sees, and the next connect reads the version afresh. */
+    private async resyncConfigVersion(): Promise<void> {
+        const r = await this.rpc.callPlain(Cmd.GET_DEVICE_INFO).catch(() => null)
+        if (!r || r.status !== Status.OK) return
+        const info = parseDeviceInfo(r.data)
+        this.configVersion = info.hasActive ? info.configVersion : 0
+    }
+
+    /** A mutating verb: sealed through the §19 session the RPC holds (and
+     *  re-handshaken once if the device dropped it), plaintext when the
+     *  firmware advertises no auth (dev/no-auth build — the device accepts
+     *  mutating verbs in the clear there). */
     private writeCall(cmd: number, arg?: Uint8Array) {
-        return this.session
-            ? this.rpc.callSealed(this.session, cmd, arg)
-            : this.rpc.callPlain(cmd, arg)
+        return this.rpc.callWrite(cmd, arg)
     }
 
     private async writeOk(
@@ -895,12 +1563,16 @@ export class RemapprKeyboardService
             await this.writeCall(Cmd.ROLLBACK_CONFIG).catch(() => undefined)
         }
         this.clearEdits()
+        this.draft = null
         this.seedLayersFromConfig()
         this.markPending(false)
+        this.behaviorEditing.reset()
     }
 
     async resetSettings(): Promise<void> {
         this.clearEdits()
+        this.draft = null
+        this.behaviorEditing.reset()
         this.seedLayersFromConfig()
         this.activeLayoutId = this.layouts[0]?.id ?? 0
         this.markPending(false)
@@ -927,7 +1599,10 @@ export class RemapprKeyboardService
     }
 
     async exportConfig(): Promise<ExportedFile[]> {
-        const live = raiseNeutralToConfig(this.layers, this.withEdits(this.config))
+        const live = raiseNeutralToConfig(
+            this.layers,
+            this.withEdits(this.base),
+        )
         return [
             {
                 filename: `${this.deviceInfo.name || 'remappr'}.keymap.json`,
@@ -939,6 +1614,11 @@ export class RemapprKeyboardService
 
     async getConfigSource(): Promise<string | null> {
         return serializeKeymap(this.config)
+    }
+
+    /** Firmware identity, update routes and slot state (COMMON.FW_GET_INFO). */
+    async fwInfo(): Promise<FwInfo> {
+        return getFwInfo(this.rpc)
     }
 
     onClosed(cb: ClosedHandler): () => void {
@@ -963,7 +1643,22 @@ export class RemapprKeyboardService
         // (its owner does). A service that owns its transport — a direct keyboard
         // OR the dongle itself — closes it here.
         if (!this.sharesTransport) {
-            await this.rpc.close({ abortTransport: true }).catch(() => undefined)
+            await this.rpc
+                .close({ abortTransport: true })
+                .catch(() => undefined)
         }
+    }
+}
+
+/** A slider's up / down relabelled against the current layer names. */
+function relabelSlider(s: SliderAction, names: string[]): SliderAction {
+    const [up, down] = relabelLayer(
+        [s.up, s.down].filter((a): a is KeyAction => !!a),
+        names,
+    )
+    return {
+        ...s,
+        ...(s.up ? { up: up! } : {}),
+        ...(s.down ? { down: (s.up ? down : up)! } : {}),
     }
 }

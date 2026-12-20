@@ -20,6 +20,8 @@ export default defineConfig({
         legendIcons: 'src/legendIcons.ts',
         paramLabel: 'src/paramLabel.ts',
         lighting: 'src/lighting.ts',
+        devices: 'src/devices/index.ts',
+        generic: 'src/generic/index.ts',
         config: 'src/config/index.ts',
         catalog: 'src/catalog/index.ts',
         'catalog/types': 'src/catalog/types.ts',
@@ -44,7 +46,11 @@ export default defineConfig({
         'clients/remappr/auth': 'src/clients/remappr/auth.ts',
         'clients/remappr/actions': 'src/clients/remappr/actions.ts',
         'clients/via/lightingMenu': 'src/clients/via/lightingMenu.ts',
+        // The remappr-board-gen bin (Node only).
+        'cli/boardGen': 'src/cli/boardGenMain.ts',
     },
+    // Node builtins stay imports; only the CLI entry uses them.
+    external: [/^node:/],
     format: ['esm'],
     target: 'es2022',
     platform: 'neutral',

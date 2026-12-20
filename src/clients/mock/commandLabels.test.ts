@@ -1,5 +1,5 @@
 // Pattern check: no GoF pattern (-) — rejected — unit tests for the mock
-// command-behavior param legends (demo coverage of Wolffyx/remappr#147).
+// command-behavior param legends (demo coverage of Remappr/remappr#147).
 import { describe, expect, it } from 'vitest'
 import {
     buildMockActionTypes,

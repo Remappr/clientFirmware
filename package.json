@@ -6,10 +6,13 @@
   "author": "Wolffyx <wolffyx@wolffyx.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Wolffyx/remapprClientFirmware.git"
+    "url": "git+https://github.com/Remappr/clientFirmware.git"
   },
   "type": "module",
   "comment:sideEffects": "Intentionally side-effectful: importing a firmware barrel or the config module registers its adapter/compiler in the global registries. Do not set sideEffects:false.",
+  "bin": {
+    "remappr-board-gen": "./dist/cli/boardGen.js"
+  },
   "files": [
     "dist"
   ],
@@ -30,6 +33,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "boards:sync": "node scripts/sync-boards-snapshot.mjs",
+    "schemas:export": "pnpm build && node scripts/export-schemas.mjs",
     "prepare": "pnpm build",
     "prepublishOnly": "pnpm build"
   },
@@ -57,5 +62,10 @@
       "esbuild",
       "protobufjs"
     ]
+  },
+  "peerDependenciesMeta": {
+    "@zmkfirmware/zmk-studio-ts-client": {
+      "optional": true
+    }
   }
 }

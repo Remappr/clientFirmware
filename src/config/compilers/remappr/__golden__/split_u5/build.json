@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "images": [
+    {
+      "name": "main",
+      "app": "app/remappr",
+      "board": "nucleo_u5a5zj_q",
+      "preset": "keyboard",
+      "shield": "split_u5",
+      "snippets": [
+        "remappr-radio-spi"
+      ],
+      "extraConf": [],
+      "sysbuild": {},
+      "flashmap": "flashmap/nucleo_u5a5zj_q.overlay"
+    }
+  ]
+}

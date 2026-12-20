@@ -1,0 +1,107 @@
+{
+  "remappr": 2,
+  "name": "Pad 15",
+  "author": "wolffyx",
+  "version": "3",
+  "description": "15-key wireless pad, every v2 section in use",
+  "node": {
+    "personality": "keyboard",
+    "role": "coordinator",
+    "link": {"profile": "gaming", "usartBaud": 1000000},
+    "update": {"confirmWindowS": 60, "confirmChecks": ["usb", "app"]},
+    "security": {"hostAuth": true}
+  },
+  "board": {
+    "controller": "promicro_nrf52840",
+    "storage": "zms",
+    "matrix": {
+      "rows": ["P1.15", "P1.13", "P0.09", "P0.10"],
+      "cols": ["P0.31", "P0.29", "P0.02", "P1.11"],
+      "debounceReleaseMs": 8
+    },
+    "encoders": [{"a": "P0.20", "b": "P0.22", "steps": 4}],
+    "ws2812": {"spi": "spi3", "dataPin": "P0.06"},
+    "ledZones": [{"target": "underglow", "offset": 0, "length": 15}],
+    "battery": {"adc": {"adc": "adc", "channel": 2}, "divider": {"outputOhms": 820000, "fullOhms": 2020000}},
+    "statusLeds": [{"function": "link", "pin": "P0.15"}],
+    "displays": [{"panel": "ssd1306_128x32"}],
+    "haptic": {"pwm": "pwm0", "channel": 0, "periodNs": 1000000},
+    "powerOff": {"wakeFirst": ["P0.24"]},
+    "usb": {"maxPowerMa": 100},
+    "ble": {"appearance": "keyboard", "hosts": 3},
+    "wireless": ["esb", "ble"],
+    "radio": {"txPowerDbm": 4, "autoPair": true},
+    "update": {"mcuboot": true},
+    "allowReservedPins": ["P0.15"]
+  },
+  "keys": [
+    [0, 0, 0, 0], [1, 0, 0, 1], [2, 0, 0, 2], [3, 0, 0, 3, {"encoder": 0}],
+    [0, 1, 1, 0], [1, 1, 1, 1], [2, 1, 1, 2], [3, 1, 1, 3],
+    [0, 2, 2, 0], [1, 2, 2, 1], [2, 2, 2, 2], [3, 2, 2, 3],
+    [0, 3, 3, 0, {"w": 2}], [2, 3, 3, 2], [3, 3, 3, 3]
+  ],
+  "defaults": {"tappingTermMs": 180, "quickTapMs": 120, "comboTimeoutMs": 40, "mouseKeyStep": 10},
+  "layers": {
+    "base": {
+      "keys": [
+        {"td": "esc"}, "1", "2", "Mute",
+        {"ht": "hrm", "hold": "LGui", "tap": "A"}, "S", "D", "F",
+        {"tap": "Z", "hold": "LShift"}, "X", "C", {"macro": "hello"},
+        {"mo": "fn"}, "Space", {"tog": "num"}
+      ],
+      "encoders": [["C_VOLUME_UP", "C_VOLUME_DOWN"]]
+    },
+    "fn": {
+      "keys": [
+        "bootloader", {"bt": 0}, {"bt": 1}, "___",
+        {"rgb": "toggle"}, {"rgb": "effect_next"}, {"rgb": "brightness_up"}, {"rgb": "brightness_down"},
+        {"out": "usb"}, {"out": "toggle"}, {"bt": "clear"}, "capsword",
+        "___", {"mm": "shiftdel"}, {"mouse": "left"}
+      ],
+      "encoders": [[{"rgb": "hue_up"}, {"rgb": "hue_down"}]],
+      "rgb": {"0": "#ff0000", "1": "#00ff00", "2": "#0000ff"}
+    },
+    "num": [
+      "7", "8", "9", "___",
+      "4", "5", "6", "___",
+      "1", "2", "3", "___",
+      "0"
+    ],
+    "adjust": ["softoff", "battery", "peerpair", {"unicode": "2603"}]
+  },
+  "holdTaps": {"hrm": {"flavor": "balanced", "holdTriggerKeyPositions": [1, 2, 3], "holdWhileUndecided": true}},
+  "tapDances": {"esc": {"1": "Esc", "2": "Grave", "hold": "LCtrl"}},
+  "modMorphs": {"shiftdel": {"mods": ["LShift", "RShift"], "base": "Backspace", "morphed": "Delete"}},
+  "macros": {
+    "hello": ["Enter", {"text": "hello"}, {"wait": 20}],
+    "secret": {"steps": [{"text": "hunter2"}], "private": true}
+  },
+  "combos": [
+    {"keys": [1, 2], "do": "Tab"},
+    {"keys": [5, 6], "do": "Enter", "layers": ["base"]}
+  ],
+  "conditionalLayers": [{"if": ["fn", "num"], "then": "adjust"}],
+  "keyOverrides": [{"trigger": "Backspace", "triggerMods": ["LShift"], "replacement": "Delete"}],
+  "leaderSequences": [{"sequence": ["E", "M"], "do": {"macro": "hello"}}],
+  "autocorrect": {"teh": "the", "adn": "and"},
+  "altRepeat": [["A", "B"]],
+  "lighting": {"perKey": {"12": "#ffffff"}},
+  "parts": {
+    "matrix": {"eagerPress": true},
+    "battery": {"lowPct": 15, "reportMs": 60000},
+    "display": {"brightness": 60, "rotation": 180}
+  },
+  "radio": {"keepaliveMs": 60, "inputRepeats": 2},
+  "power": {"idleMs": 30000, "sleepMs": 900000, "offMs": 86400000},
+  "displays": [
+    {"part": 0, "pages": [{"widgets": [
+      {"kind": "value", "x": 0, "y": 0, "w": 64, "h": 16, "source": "battery"},
+      {"kind": "value", "x": 64, "y": 0, "w": 64, "h": 16, "source": "activeLayer"}
+    ]}]}
+  ],
+  "host": {"unicode": "linux"},
+  "export": {
+    "vial": {"uid": [1, 2, 3, 4, 5, 6, 7, 8], "unlockKeys": [[0, 0], [0, 1]]},
+    "zmk": {"underglow": {"effect": "rainbow", "brightness": 40}}
+  }
+}

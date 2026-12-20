@@ -6,7 +6,9 @@
 // feature gating comes from CAPABILITY_MATRIX (capabilities.ts).
 
 import type { ExportedFile } from '../types'
+import type { Catalog, SourceClass } from './boards/types'
 import { DiagnosticBag, type Diagnostic } from './diagnostics'
+import type { BuildFacts } from './compilers/remappr/buildFacts'
 import type { ConfigKeymap, Target } from './types'
 
 export interface CompileResult {
@@ -14,18 +16,31 @@ export interface CompileResult {
     diagnostics: Diagnostic[]
 }
 
+export interface CompileOptions {
+    /** Where the board came from (boards plan §4.7); the remappr-board build
+     *  identity reports it. Default: `local`. */
+    sourceClass?: SourceClass
+    /** The board catalog the remappr-board compiler reads controllers, SoCs
+     *  and memory maps from (boards plan §4.4). Default: the built-in one. */
+    catalog?: Catalog
+    /** The firmware's app/remappr/build-facts.json for the firmware the bundle
+     *  is built with. Default: the copy in this package. */
+    buildFacts?: BuildFacts
+}
+
 export interface KeymapCompiler {
     readonly target: Target
-    compile(config: ConfigKeymap): CompileResult
+    compile(config: ConfigKeymap, opts?: CompileOptions): CompileResult
 }
 
 // Shared helper for concrete compilers: run an emit fn with a fresh bag.
 export function runCompile(
     config: ConfigKeymap,
-    emit: (config: ConfigKeymap, diag: DiagnosticBag) => ExportedFile[],
+    emit: (config: ConfigKeymap, diag: DiagnosticBag, opts?: CompileOptions) => ExportedFile[],
+    opts?: CompileOptions,
 ): CompileResult {
     const diag = new DiagnosticBag()
-    const files = emit(config, diag)
+    const files = emit(config, diag, opts)
     return { files, diagnostics: [...diag.all] }
 }
 

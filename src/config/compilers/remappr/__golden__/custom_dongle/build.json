@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "images": [
+    {
+      "name": "main",
+      "app": "app/remappr",
+      "board": "nrf52840dongle/nrf52840",
+      "preset": "keyboard",
+      "shield": "custom_dongle",
+      "snippets": [],
+      "extraConf": [],
+      "sysbuild": {
+        "REMAPPR_MCUBOOT": "n"
+      },
+      "flashmap": "flashmap/nrf52840dongle_store.overlay"
+    }
+  ]
+}

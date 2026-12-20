@@ -10,7 +10,7 @@ import {
     TableId,
     type BehaviorRecord,
 } from '../compilers/remappr/blobWriter'
-import { DecodeCode, decodeRemapprBlob } from '../compilers/remappr/decode'
+import { DecodeCode, decodeRemapprBlob, readBlobFrames } from '../compilers/remappr/decode'
 
 // The same locked golden bytes asserted in remappr.compile.test.ts + the
 // firmware fixture tests/config_blob/src/golden_canonical.h.
@@ -347,17 +347,21 @@ describe('decodeRemapprBlob TBL_RGB emit + TBL_PERSONALITY (§4c)', () => {
         expect(config?.node?.personality).toBe('keyboard')
     })
 
-    it('warns and skips a reserved personality (joystick)', () => {
+    it('declares a joystick or dongle and writes its settings tables (device JSON v2: one file)', () => {
         const cfg = parseKeymap(`{
             "schemaVersion": 1, "kind": "remappr.keymap",
             "meta": { "name": "P", "target": "zmk" }, ${kb(2)},
             "layers": [{ "name": "base", "bindings": ["A", "B"] }],
-            "node": { "personality": "joystick" }
+            "node": { "personality": "joystick", "joystick": { "hatWays": 4 } }
         }`)
         const { blob, diagnostics } = buildRemapprBlob(cfg, { configVersion: 1 })
-        expect(diagnostics.some((d) => /personality/.test(d.message))).toBe(true)
+        expect(diagnostics.filter((d) => d.level === 'error')).toEqual([])
         const { config } = decodeRemapprBlob(blob)
-        expect(config?.node?.personality).toBeUndefined()
+        expect(config?.node?.personality).toBe('joystick')
+        const ids = readBlobFrames(blob).frames.map((f) => f.id)
+        expect(ids).toContain(TableId.Joystick)
+        const dongle = parseKeymap(JSON.stringify({ ...JSON.parse(JSON.stringify(cfg)), node: { personality: 'dongle', dongle: { nkro: true } } }))
+        expect(readBlobFrames(buildRemapprBlob(dongle, { configVersion: 1 }).blob).frames.map((f) => f.id)).toContain(TableId.Dongle)
     })
 })
 
@@ -498,6 +502,30 @@ describe('remappr round-trip (encode → decode → re-encode is byte-stable)', 
                 { "type": "ext_power", "action": "on" },
                 { "type": "ext_power", "action": "off" }
             ] }]
+        }`)
+    })
+
+    it('battery_show round-trips (BH_SYSTEM 11)', () => {
+        roundTrips(`{
+            "schemaVersion": 1, "kind": "remappr.keymap",
+            "meta": { "name": "BS", "target": "zmk" }, ${kb(1)},
+            "layers": [{ "name": "base", "bindings": [{ "type": "battery_show" }] }]
+        }`)
+    })
+
+    it('peer_pair round-trips (BH_SYSTEM 12)', () => {
+        roundTrips(`{
+            "schemaVersion": 1, "kind": "remappr.keymap",
+            "meta": { "name": "PP", "target": "zmk" }, ${kb(1)},
+            "layers": [{ "name": "base", "bindings": [{ "type": "peer_pair" }] }]
+        }`)
+    })
+
+    it('factory_reset round-trips (BH_SYSTEM 13)', () => {
+        roundTrips(`{
+            "schemaVersion": 1, "kind": "remappr.keymap",
+            "meta": { "name": "FR", "target": "remappr" }, ${kb(1)},
+            "layers": [{ "name": "base", "bindings": [{ "type": "factory_reset" }] }]
         }`)
     })
 
@@ -815,17 +843,16 @@ describe('remappr round-trip (encode → decode → re-encode is byte-stable)', 
         const { config } = decodeRemapprBlob(
             buildRemapprBlob(parseKeymap(json), { configVersion: 1 }).blob,
         )
-        // The custom-behavior grouping isn't on the wire — both cells decode to a
-        // plain tap_hold (MOD_TAP / LAYER_TAP); the holdTaps def is not recovered.
-        expect(config!.holdTaps).toBeUndefined()
-        const a = config!.layers[0].bindings[0]
-        const b = config!.layers[0].bindings[1]
-        if (a.type !== 'tap_hold' || b.type !== 'tap_hold')
-            throw new Error('expected both cells to decode to tap_hold')
-        expect(a.hold).toEqual({ type: 'modifier', modifier: 'LEFT_SHIFT' })
-        expect(a.flavor).toBe('tap-preferred')
-        expect(a.tappingTermMs).toBe(200)
-        expect(b.hold).toEqual({ type: 'layer', layer: 'Layer 1' })
+        // TBL_DEF_DIR keeps the defs and which def each cell uses; a layer
+        // hold names the decoded layer.
+        expect(config!.holdTaps).toEqual([
+            { id: 'ht_shift', flavor: 'tap-preferred', tappingTermMs: 200, bindings: ['&kp', '&kp'] },
+            { id: 'ht_layer', bindings: ['&mo', '&kp'] },
+        ])
+        expect(config!.layers[0].bindings).toEqual([
+            { type: 'hold_tap', ref: 'ht_shift', holdParam: 'LSHIFT', tapParam: 'A' },
+            { type: 'hold_tap', ref: 'ht_layer', holdParam: 'Layer 1', tapParam: 'B' },
+        ])
     })
 
     it('hold_tap with a non-mod / non-layer hold is a diagnosed gap', () => {
@@ -1014,6 +1041,40 @@ describe('decodeRemapprBlob node role + forwardMode (§N4b/§N4c TBL_PERSONALITY
         expect(config?.node?.forwardMode).toBeUndefined()
     })
 
+    it('lowers cluster mode alone into byte 3 and decodes it back (§5.4)', () => {
+        const cfg = parseKeymap(nodeJson('{ "role": "follower", "clusterMode": "alone" }'))
+        const { blob, diagnostics } = buildRemapprBlob(cfg, { configVersion: 1 })
+        expect(diagnostics.filter((d) => d.level === 'error')).toHaveLength(0)
+        const { config } = decodeRemapprBlob(blob)
+        expect(config?.node?.clusterMode).toBe('alone')
+        expect(config?.node?.role).toBe('follower')
+
+        // auto is the default: not reconstructed, and alone it emits no table.
+        const auto = buildRemapprBlob(parseKeymap(nodeJson('{ "clusterMode": "auto" }')), {
+            configVersion: 1,
+        })
+        expect(decodeRemapprBlob(auto.blob).config?.node?.clusterMode).toBeUndefined()
+        expect(auto.blob.length).toBe(
+            buildRemapprBlob(parseKeymap(nodeJson('{}')), { configVersion: 1 }).blob.length,
+        )
+    })
+
+    it('lowers cluster power into byte 4 and decodes it back (§5.8)', () => {
+        const cfg = parseKeymap(nodeJson('{ "clusterPower": "own" }'))
+        const { blob, diagnostics } = buildRemapprBlob(cfg, { configVersion: 1 })
+        expect(diagnostics.filter((d) => d.level === 'error')).toHaveLength(0)
+        expect(decodeRemapprBlob(blob).config?.node?.clusterPower).toBe('own')
+
+        // auto is the default: no byte 4, no table, nothing reconstructed.
+        const auto = buildRemapprBlob(parseKeymap(nodeJson('{ "clusterPower": "auto" }')), {
+            configVersion: 1,
+        })
+        expect(decodeRemapprBlob(auto.blob).config?.node?.clusterPower).toBeUndefined()
+        expect(auto.blob.length).toBe(
+            buildRemapprBlob(parseKeymap(nodeJson('{}')), { configVersion: 1 }).blob.length,
+        )
+    })
+
     it('emits no TBL_PERSONALITY for a default node (resolved, no role)', () => {
         const cfg = parseKeymap(nodeJson('{ "forwardMode": "resolved" }'))
         const { blob } = buildRemapprBlob(cfg, { configVersion: 1 })
@@ -1072,6 +1133,105 @@ describe('decodeRemapprBlob TBL_CLUSTER (id 21, §N4c mode-A)', () => {
                 `[{ "uid": "deadbeef", "positionBase": 8, "rows": 4, "cols": 5 }]`,
             ),
         )
+    })
+
+    const sidesJson = (sides: string): string => `{
+        "schemaVersion": 1, "kind": "remappr.keymap",
+        "meta": { "name": "C", "target": "zmk" }, ${kb(2)},
+        "layers": [{ "name": "base", "bindings": ["A", "B"] }],
+        "node": { "forwardMode": "physical", "clusterSides": ${sides} }
+    }`
+
+    it('lowers the side map as TBL_CLUSTER v2 and decodes it back (§5.3)', () => {
+        const cfg = parseKeymap(
+            sidesJson(`[
+                { "side": 0, "rows": 5, "cols": 6, "encoders": 1 },
+                { "side": 1, "rows": 4, "cols": 6, "sliders": 2 }
+            ]`),
+        )
+        const { blob, diagnostics } = buildRemapprBlob(cfg, { configVersion: 1 })
+        expect(diagnostics.filter((d) => d.level === 'error')).toHaveLength(0)
+        const { code, config } = decodeRemapprBlob(blob)
+        expect(code).toBe(DecodeCode.OK)
+        expect(config?.node?.cluster).toBeUndefined()
+        expect(config?.node?.clusterSides).toEqual([
+            { side: 0, rows: 5, cols: 6, encoders: 1 },
+            { side: 1, rows: 4, cols: 6, sliders: 2 },
+        ])
+        roundTrips(sidesJson(`[{ "side": 0, "rows": 1, "cols": 2 }, { "side": 1, "rows": 1, "cols": 3 }]`))
+    })
+
+    it('refuses a side map out of order', () => {
+        const cfg = parseKeymap(
+            sidesJson(`[{ "side": 1, "rows": 1, "cols": 1 }, { "side": 0, "rows": 1, "cols": 1 }]`),
+        )
+        const { diagnostics } = buildRemapprBlob(cfg, { configVersion: 1 })
+        expect(diagnostics.some((d) => d.level === 'error')).toBe(true)
+    })
+})
+
+describe('decodeRemapprBlob node power (TBL_POWER, sleep-wake design)', () => {
+    // pattern-check: skip — decode/round-trip fixtures, no production logic
+    const nodeJson = (node: string): string => `{
+        "schemaVersion": 1, "kind": "remappr.keymap",
+        "meta": { "name": "N", "target": "zmk" }, ${kb(2)},
+        "layers": [{ "name": "base", "bindings": ["A", "B"] }],
+        "node": ${node}
+    }`
+
+    it('lowers node.power to TBL_POWER and decodes it back', () => {
+        const cfg = parseKeymap(nodeJson('{ "power": { "idleMs": 5000, "offMs": 0 } }'))
+        const { blob, diagnostics } = buildRemapprBlob(cfg, { configVersion: 1 })
+        expect(diagnostics.filter((d) => d.level === 'error')).toHaveLength(0)
+        const { code, config } = decodeRemapprBlob(blob)
+        expect(code).toBe(DecodeCode.OK)
+        expect(config?.node?.power).toEqual({ idleMs: 5000, offMs: 0 })
+    })
+
+    it('emits no TBL_POWER for an empty section', () => {
+        const { blob } = buildRemapprBlob(parseKeymap(nodeJson('{ "power": {} }')), {
+            configVersion: 1,
+        })
+        expect(decodeRemapprBlob(blob).config?.node?.power).toBeUndefined()
+    })
+})
+
+describe('decodeRemapprBlob node update (TBL_UPDATE, firmware update plan)', () => {
+    // pattern-check: skip — decode/round-trip fixtures, no production logic
+    const nodeJson = (node: string): string => `{
+        "schemaVersion": 1, "kind": "remappr.keymap",
+        "meta": { "name": "N", "target": "zmk" }, ${kb(2)},
+        "layers": [{ "name": "base", "bindings": ["A", "B"] }],
+        "node": ${node}
+    }`
+
+    it('lowers node.update to TBL_UPDATE and decodes it back', () => {
+        const update = { confirmWindowS: 10, confirmChecks: ['app'], bootloaderRoute: 0 }
+        const cfg = parseKeymap(nodeJson(JSON.stringify({ update })))
+        const { blob, diagnostics } = buildRemapprBlob(cfg, { configVersion: 1 })
+        expect(diagnostics.filter((d) => d.level === 'error')).toHaveLength(0)
+        const { code, config } = decodeRemapprBlob(blob)
+        expect(code).toBe(DecodeCode.OK)
+        expect(config?.node?.update).toEqual(update)
+    })
+
+    it('keeps an empty check list (confirm at boot) apart from no list', () => {
+        const cfg = parseKeymap(nodeJson('{ "update": { "confirmChecks": [] } }'))
+        const { blob } = buildRemapprBlob(cfg, { configVersion: 1 })
+        expect(decodeRemapprBlob(blob).config?.node?.update).toEqual({ confirmChecks: [] })
+    })
+
+    it('emits no TBL_UPDATE for an empty section', () => {
+        const { blob } = buildRemapprBlob(parseKeymap(nodeJson('{ "update": {} }')), {
+            configVersion: 1,
+        })
+        expect(decodeRemapprBlob(blob).config?.node?.update).toBeUndefined()
+    })
+
+    it('refuses a window out of range', () => {
+        expect(() =>
+            parseKeymap(nodeJson('{ "update": { "confirmWindowS": 4 } }')),
+        ).toThrow()
     })
 })
 
@@ -1132,6 +1292,170 @@ describe('decodeRemapprBlob node linkProfile (§8 N6 TBL_LINK_PROFILE)', () => {
                 '{ "linkProfile": { "profile": "powerSave", "overrides": [{ "knob": 0, "value": 2000000 }, { "knob": 7, "value": 1 }] } }',
             ),
         )
+    })
+})
+
+describe('node.radio ↔ TBL_RADIO (id 26, device-config plan step 2)', () => {
+    // pattern-check: skip — encode/decode fixtures, no production logic
+    const nodeJson = (node: string): string => `{
+        "schemaVersion": 1, "kind": "remappr.keymap",
+        "meta": { "name": "R", "target": "zmk" }, ${kb(2)},
+        "layers": [{ "name": "base", "bindings": ["A", "B"] }],
+        "node": ${node}
+    }`
+    const build = (node: string): Uint8Array => {
+        const { blob, diagnostics } = buildRemapprBlob(parseKeymap(nodeJson(node)), {
+            configVersion: 1,
+        })
+        expect(diagnostics.filter((d) => d.level === 'error')).toHaveLength(0)
+        return blob
+    }
+
+    it('writes the same 12 bytes the firmware golden pins', () => {
+        // firmware tests/config_blob/src/test_radio_decode.c test_wire_form_golden
+        const blob = build(
+            '{ "radio": { "autoPair": true, "inputRepeats": 4, "keepaliveMs": 20, "beaconLossMs": 600, "pollMs": 1, "pollLingerMs": 250 } }',
+        )
+        expect(Array.from(tablePayload(blob, TableId.Radio)!)).toEqual([
+            0x3f, 0x00, 0x01, 0x04, 0x14, 0x00, 0x58, 0x02, 0x01, 0x00, 0xfa, 0x00,
+        ])
+        const { code, config } = decodeRemapprBlob(blob)
+        expect(code).toBe(DecodeCode.OK)
+        expect(config?.node?.radio).toEqual({
+            autoPair: true,
+            inputRepeats: 4,
+            keepaliveMs: 20,
+            beaconLossMs: 600,
+            pollMs: 1,
+            pollLingerMs: 250,
+        })
+    })
+
+    it('keeps poll 0 (polling off) as a value, not as unset', () => {
+        const blob = build('{ "radio": { "pollMs": 0 } }')
+        expect(Array.from(tablePayload(blob, TableId.Radio)!.subarray(0, 2))).toEqual([0x10, 0x00])
+        expect(decodeRemapprBlob(blob).config?.node?.radio).toEqual({ pollMs: 0 })
+    })
+
+    it('reads the original 8-byte form with the poll fields unset', () => {
+        // An older writer's table: the first 8 bytes, set bits 0..3 only.
+        const blob = build('{ "radio": { "keepaliveMs": 30 } }')
+        const dv = new DataView(blob.buffer, blob.byteOffset, blob.byteLength)
+        let off = 20
+        while (off + 8 <= blob.length) {
+            const len = dv.getUint32(off + 4, true)
+            if (dv.getUint16(off, true) === TableId.Radio) break
+            off += 8 + len
+        }
+        const short = new Uint8Array(blob.length - 4)
+        short.set(blob.subarray(0, off + 8 + 8))
+        short.set(blob.subarray(off + 8 + 12), off + 8 + 8)
+        const sv = new DataView(short.buffer)
+        sv.setUint32(off + 4, 8, true)
+        sv.setUint32(12, sv.getUint32(12, true) - 4, true)
+        sv.setUint32(16, crc32(short.subarray(20, 20 + sv.getUint32(12, true))), true)
+        const { code, config } = decodeRemapprBlob(short)
+        expect(code).toBe(DecodeCode.OK)
+        expect(config?.node?.radio).toEqual({ keepaliveMs: 30 })
+    })
+
+    it('sets only the named fields', () => {
+        const blob = build('{ "radio": { "keepaliveMs": 30 } }')
+        expect(Array.from(tablePayload(blob, TableId.Radio)!)).toEqual([
+            0x02, 0x00, 0x00, 0x00, 0x1e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ])
+        expect(decodeRemapprBlob(blob).config?.node?.radio).toEqual({ keepaliveMs: 30 })
+    })
+
+    it('keeps auto-pair off as a value, not as unset', () => {
+        const blob = build('{ "radio": { "autoPair": false } }')
+        expect(Array.from(tablePayload(blob, TableId.Radio)!.subarray(0, 3))).toEqual([
+            0x01, 0x00, 0x00,
+        ])
+        expect(decodeRemapprBlob(blob).config?.node?.radio).toEqual({ autoPair: false })
+    })
+
+    it('emits no table for an empty section', () => {
+        const blob = build('{ "radio": {} }')
+        expect(tablePayload(blob, TableId.Radio)).toBeNull()
+        expect(decodeRemapprBlob(blob).config?.node?.radio).toBeUndefined()
+    })
+
+    it('refuses values the firmware would refuse', () => {
+        for (const bad of [
+            '{ "keepaliveMs": 19 }',
+            '{ "keepaliveMs": 1001 }',
+            '{ "inputRepeats": 0 }',
+            '{ "inputRepeats": 9 }',
+            '{ "beaconLossMs": 199 }',
+            '{ "beaconLossMs": 10001 }',
+            '{ "pollMs": -1 }',
+            '{ "pollMs": 41 }',
+            '{ "pollLingerMs": 5001 }',
+        ]) {
+            expect(() => parseKeymap(nodeJson(`{ "radio": ${bad} }`)), bad).toThrow()
+        }
+    })
+
+    it('reports a radio table of an unknown version', () => {
+        const blob = build('{ "radio": { "keepaliveMs": 30 } }')
+        const dv = new DataView(blob.buffer, blob.byteOffset, blob.byteLength)
+        let off = 20
+        while (off + 8 <= blob.length) {
+            const len = dv.getUint32(off + 4, true)
+            if (dv.getUint16(off, true) === TableId.Radio) {
+                dv.setUint16(off + 2, 2, true)
+                break
+            }
+            off += 8 + len
+        }
+        dv.setUint32(16, crc32(blob.subarray(20, 20 + dv.getUint32(12, true))), true)
+        const { code, config, diagnostics } = decodeRemapprBlob(blob)
+        expect(code).toBe(DecodeCode.OK)
+        expect(config?.node?.radio).toBeUndefined()
+        expect(diagnostics.some((d) => d.level === 'error')).toBe(true)
+    })
+
+    it('round-trips byte-stably next to a link profile', () => {
+        roundTrips(
+            nodeJson(
+                '{ "linkProfile": { "profile": "gaming" }, "radio": { "autoPair": false, "beaconLossMs": 900, "inputRepeats": 2 } }',
+            ),
+        )
+    })
+})
+
+describe('node.mouse TBL_MOUSE version 2 (device-config plan step 3)', () => {
+    // pattern-check: skip — encode/decode fixtures, no production logic
+    const nodeJson = (node: string): string => `{
+        "schemaVersion": 1, "kind": "remappr.keymap",
+        "meta": { "name": "M", "target": "zmk" }, ${kb(2)},
+        "layers": [{ "name": "base", "bindings": ["A", "B"] }],
+        "node": ${node}
+    }`
+
+    it('round-trips inverts, swap, divisor and button map byte-stably', () => {
+        roundTrips(
+            nodeJson(
+                '{ "mouse": { "cpi": 1200, "accel": [[0, 100], [8, 150]], "invertX": true, "swapXY": true, "scrollDivisor": 3, "buttonMap": [0, 2, 1, null, 4, 5, 6, 7] } }',
+            ),
+        )
+    })
+
+    it('stays version 1 for v1-only settings', () => {
+        const { blob } = buildRemapprBlob(
+            parseKeymap(nodeJson('{ "mouse": { "cpi": 800, "scrollDivisor": 1 } }')),
+            { configVersion: 1 },
+        )
+        const dv = new DataView(blob.buffer, blob.byteOffset, blob.byteLength)
+        let off = 20
+        let version = -1
+        while (off + 8 <= blob.length) {
+            const len = dv.getUint32(off + 4, true)
+            if (dv.getUint16(off, true) === TableId.Mouse) version = dv.getUint16(off + 2, true)
+            off += 8 + len
+        }
+        expect(version).toBe(1)
     })
 })
 

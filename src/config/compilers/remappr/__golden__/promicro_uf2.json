@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "kind": "remappr.keymap",
+  "meta": { "name": "Pro Micro UF2", "target": "zmk" },
+  "keyboard": {
+    "id": "promicro_uf2",
+    "name": "Pro Micro UF2",
+    "keys": [
+      { "x": 0, "y": 0, "matrix": [0, 0] },
+      { "x": 1, "y": 0, "matrix": [0, 1] }
+    ]
+  },
+  "layers": [{ "name": "base", "bindings": ["A", "B"] }],
+  "node": { "personality": "keyboard" },
+  "board": {
+    "controller": "promicro_nrf52840/nrf52840/uf2",
+    "matrix": { "diode": "col2row", "rows": ["P0.17"], "cols": ["P0.20", "P0.22"] }
+  }
+}

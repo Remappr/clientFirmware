@@ -5,11 +5,15 @@
 // tap_hold, leaving the compiler one shape per behavior. Original spellings are
 // stashed on `_keySrc`/`_preset` so serialize can round-trip the user's style.
 
+import { migrateBoardFields } from './controller'
 import { parseKeyToken, resolveKeycode } from './keycodes'
+import { syncKnobs, type LegacyKnobBindings } from './knobs'
+import { syncSliders, type LegacySliderBindings } from './sliders'
 import { parseSurface, type SurfaceAction, type SurfaceKeymap } from './schema'
 import type {
     CanonAction,
     CanonController,
+    CanonPart,
     CanonFirmwareConfig,
     CanonVial,
     CanonEncoderBinding,
@@ -102,8 +106,18 @@ export function cloneHardware(hw: ConfigHardware): ConfigHardware {
         ...(hw.backlightPwm ? { backlightPwm: { ...hw.backlightPwm } } : {}),
         ...(hw.ws2812 ? { ws2812: { ...hw.ws2812 } } : {}),
         ...(hw.extPowerCtrl ? { extPowerCtrl: { ...hw.extPowerCtrl } } : {}),
+        ...(hw.battery ? { battery: { ...hw.battery } } : {}),
         ...(hw.studioAcm !== undefined ? { studioAcm: hw.studioAcm } : {}),
     }
+}
+
+/** Deep-clone the parts on the board (screens, sticks…). */
+export function cloneParts(parts: readonly CanonPart[]): CanonPart[] {
+    return parts.map((p) => ({
+        ...p,
+        ...(p.pins ? { pins: { ...p.pins } } : {}),
+        ...(p.display ? { display: { ...p.display } } : {}),
+    }))
 }
 
 // pattern-check: skip additive passthrough clone mirroring cloneController, no abstraction
@@ -114,7 +128,9 @@ export function cloneFirmwareConfig(
     const out: CanonFirmwareConfig = {}
     for (const k of Object.keys(fc) as (keyof CanonFirmwareConfig)[]) {
         const v = fc[k]
-        if (v !== undefined) (out as Record<string, unknown>)[k] = v
+        if (v === undefined) continue
+        ;(out as Record<string, unknown>)[k] =
+            typeof v === 'object' ? { ...v } : v
     }
     return out
 }
@@ -174,6 +190,16 @@ function normalizeTapTarget(tap: TapTarget): CanonKeyPress {
         ...(tap.mods?.length ? { mods: tap.mods } : {}),
         _keySrc: tap.key,
     }
+}
+
+/** The fields of `o` among `keys` that are set. */
+function pickDefined<T extends object, K extends keyof T>(
+    o: T,
+    keys: readonly K[],
+): Partial<Pick<T, K>> {
+    const out: Partial<Pick<T, K>> = {}
+    for (const k of keys) if (o[k] !== undefined) out[k] = o[k]
+    return out
 }
 
 const timings = (a: {
@@ -257,12 +283,22 @@ export function normalizeAction(b: SurfaceAction): CanonAction {
                 _preset: 'layer_tap',
             }
         case 'layer':
-            return { type: 'layer', mode: b.mode, layer: b.layer }
+            return {
+                type: 'layer',
+                mode: b.mode,
+                layer: b.layer,
+                ...(b.releaseAfterMs !== undefined
+                    ? { releaseAfterMs: b.releaseAfterMs }
+                    : {}),
+            }
         case 'sticky_key':
             return {
                 type: 'sticky_key',
                 key: toCanonical(b.key),
                 _keySrc: b.key,
+                ...(b.releaseAfterMs !== undefined
+                    ? { releaseAfterMs: b.releaseAfterMs }
+                    : {}),
             }
         case 'output':
             return {
@@ -324,11 +360,16 @@ export function normalizeAction(b: SurfaceAction): CanonAction {
                 key: toCanonical(b.key),
                 mods: [...b.mods],
                 _keySrc: b.key,
+                ...pickDefined(b, ['timeoutMs', 'quickTapMs', 'requirePriorIdleMs']),
             }
         case 'layer_mod':
             return { type: 'layer_mod', layer: b.layer, mods: [...b.mods] }
         case 'tap_toggle':
-            return { type: 'tap_toggle', layer: b.layer }
+            return {
+                type: 'tap_toggle',
+                layer: b.layer,
+                ...pickDefined(b, ['tappingTermMs']),
+            }
         case 'set_base_saved':
             return { type: 'set_base_saved', layer: b.layer }
         case 'auto_layer':
@@ -378,6 +419,9 @@ function normalizeSlider(
         map: s.map,
         ...(s.min !== undefined ? { min: s.min } : {}),
         ...(s.max !== undefined ? { max: s.max } : {}),
+        ...(s.steps !== undefined ? { steps: s.steps } : {}),
+        ...(s.up ? { up: normalizeAction(s.up) } : {}),
+        ...(s.down ? { down: normalizeAction(s.down) } : {}),
         ...(s.action ? { action: normalizeAction(s.action) } : {}),
     }
 }
@@ -395,6 +439,7 @@ function normalizeMacroStep(
         }
     if (s.type === 'tap_time') return { type: 'tap_time', ms: s.ms }
     if (s.type === 'pause_for_release') return { type: 'pause_for_release' }
+    if (s.type === 'call') return { type: 'call', macro: s.macro }
     return { type: s.type, key: toCanonical(s.key), _keySrc: s.key }
 }
 
@@ -418,6 +463,34 @@ const padBindings = (
           ]
 
 export function normalizeKeymap(km: SurfaceKeymap): ConfigKeymap {
+    // Older designs kept knob turns per key; syncKnobs moves them into slots.
+    const legacy: LegacyKnobBindings = km.layers.map((l) =>
+        l.encoderBindings
+            ? Object.fromEntries(
+                  Object.entries(l.encoderBindings).map(([k, e]) => [
+                      Number(k),
+                      normalizeEncoder(e),
+                  ]),
+              )
+            : undefined,
+    )
+    // ...and slider meanings per key; syncSliders moves them into slots.
+    const legacySliders: LegacySliderBindings = km.layers.map((l) =>
+        l.sliderBindings
+            ? Object.fromEntries(
+                  Object.entries(l.sliderBindings).map(([k, b]) => [
+                      Number(k),
+                      normalizeSlider(b),
+                  ]),
+              )
+            : undefined,
+    )
+    return migrateBoardFields(
+        syncSliders(syncKnobs(canonKeymap(km), legacy), legacySliders),
+    )
+}
+
+function canonKeymap(km: SurfaceKeymap): ConfigKeymap {
     const keyCount = km.keyboard.keys.length
     return {
         schemaVersion: 1,
@@ -436,9 +509,13 @@ export function normalizeKeymap(km: SurfaceKeymap): ConfigKeymap {
                 ...(k.option
                     ? { option: [k.option[0], k.option[1]] as [number, number] }
                     : {}),
+                ...(k.motor ? { motor: cloneJson(k.motor) } : {}),
             })),
             ...(km.keyboard.encoders
                 ? { encoders: km.keyboard.encoders.map((e) => ({ ...e })) }
+                : {}),
+            ...(km.keyboard.sliders
+                ? { sliders: km.keyboard.sliders.map((e) => ({ ...e })) }
                 : {}),
             ...(km.keyboard.matrix
                 ? { matrix: { ...km.keyboard.matrix } }
@@ -471,6 +548,9 @@ export function normalizeKeymap(km: SurfaceKeymap): ConfigKeymap {
                       ),
                   }
                 : {}),
+            ...(km.keyboard.features
+                ? { features: [...km.keyboard.features] }
+                : {}),
             ...(km.keyboard.layouts
                 ? { layouts: km.keyboard.layouts.map((l) => ({ ...l })) }
                 : {}),
@@ -485,6 +565,9 @@ export function normalizeKeymap(km: SurfaceKeymap): ConfigKeymap {
             ...(km.keyboard.split !== undefined
                 ? { split: km.keyboard.split }
                 : {}),
+            ...(km.keyboard.parts
+                ? { parts: cloneParts(km.keyboard.parts) }
+                : {}),
         },
         layers: km.layers.map((l) => ({
             name: l.name,
@@ -493,26 +576,14 @@ export function normalizeKeymap(km: SurfaceKeymap): ConfigKeymap {
             ...(l.encoders
                 ? { encoders: l.encoders.map(normalizeEncoder) }
                 : {}),
-            ...(l.encoderBindings
+            ...(l.sliders
                 ? {
-                      encoderBindings: Object.fromEntries(
-                          Object.entries(l.encoderBindings).map(([k, e]) => [
-                              k,
-                              normalizeEncoder(e),
-                          ]),
+                      sliders: l.sliders.map((s) =>
+                          s ? normalizeSlider(s) : null,
                       ),
                   }
                 : {}),
-            ...(l.sliderBindings
-                ? {
-                      sliderBindings: Object.fromEntries(
-                          Object.entries(l.sliderBindings).map(([k, s]) => [
-                              k,
-                              normalizeSlider(s),
-                          ]),
-                      ),
-                  }
-                : {}),
+            ...(l.rgb && Object.keys(l.rgb).length ? { rgb: { ...l.rgb } } : {}),
         })),
         ...(km.combos
             ? {
@@ -550,6 +621,7 @@ export function normalizeKeymap(km: SurfaceKeymap): ConfigKeymap {
                       ...(m.description ? { description: m.description } : {}),
                       ...(m.params !== undefined ? { params: m.params } : {}),
                       steps: m.steps.map(normalizeMacroStep),
+                      ...(m.private ? { private: true } : {}),
                   })),
               }
             : {}),
@@ -593,6 +665,9 @@ export function normalizeKeymap(km: SurfaceKeymap): ConfigKeymap {
                           : {}),
                       ...(h.holdTriggerOnRelease !== undefined
                           ? { holdTriggerOnRelease: h.holdTriggerOnRelease }
+                          : {}),
+                      ...(h.holdWhileUndecided !== undefined
+                          ? { holdWhileUndecided: h.holdWhileUndecided }
                           : {}),
                       ...(h.retroTap !== undefined
                           ? { retroTap: h.retroTap }
@@ -661,11 +736,16 @@ export function normalizeKeymap(km: SurfaceKeymap): ConfigKeymap {
                   },
               }
             : {}),
+        ...(km.altRepeat
+            ? { altRepeat: km.altRepeat.map((p) => ({ a: p.a, b: p.b })) }
+            : {}),
         // Whole-node sections carry through opaquely (no surface sugar); deep-clone
         // so canonical never aliases the surface object.
+        ...(km.host ? { host: cloneJson(km.host) } : {}),
         ...(km.node ? { node: cloneJson(km.node) } : {}),
         ...(km.firmware ? { firmware: cloneJson(km.firmware) } : {}),
         ...(km.board ? { board: cloneJson(km.board) } : {}),
+        ...(km.communication ? { communication: cloneJson(km.communication) } : {}),
     }
 }
 

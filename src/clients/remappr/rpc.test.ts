@@ -18,6 +18,7 @@ import {
     parseLimits,
     parseUch,
     SEALED_TAG,
+    Status,
     UCH_LEN,
     UchFlag,
     UNIVERSAL_TAG,
@@ -89,6 +90,12 @@ const limitsBytes = (): Uint8Array =>
         ...le16(0x003f), // feature_bitmask lo (bits 0..5 = all Phase-2 features)
         ...le16(0x0000), // feature_bitmask hi
     ])
+// One NS_DESC (JOYSTICK v0, one sealed mutating verb) and the LIMITS TLV.
+const manifestBytes = (): Uint8Array =>
+    Uint8Array.from([
+        ...le16(1), ...le16(8), Namespace.JOYSTICK, 0, ...le16(1), 0x03, 0x03, ...le16(2),
+        ...le16(2), ...le16(16), ...limitsBytes(),
+    ])
 const personalityBytes = (): Uint8Array =>
     Uint8Array.from([
         0, // role NODE
@@ -142,6 +149,34 @@ describe('createRemapprRpc — legacy plaintext', () => {
         expect(got).toEqual({ inputId: 42, pressed: true })
         await rpc.close({ abortTransport: true })
     })
+
+    it('skips a late reply and a stray universal fragment', async () => {
+        const rpc = createRemapprRpc(
+            makeTransport((frame, enqueue) => {
+                // A late COMMIT reply (ERR_ACTIVATE) and a leftover universal
+                // fragment arrive first; neither is this request's reply.
+                enqueue(respFrame(Cmd.COMMIT_CONFIG, 0x99, 7, new Uint8Array()))
+                enqueue(uniFrame(Namespace.INPUT, 3, UchFlag.FRAG_MORE, new Uint8Array(8)))
+                enqueue(respFrame(frame[0], frame[1], 0, new Uint8Array()))
+            }),
+        )
+        const r = await rpc.callPlain(Cmd.WRITE_CONFIG_BEGIN)
+        expect(r.cmd).toBe(Cmd.WRITE_CONFIG_BEGIN)
+        expect(r.status).toBe(0)
+        await rpc.close({ abortTransport: true })
+    })
+
+    it('still times out when only stray frames arrive', async () => {
+        const rpc = createRemapprRpc(
+            makeTransport((_frame, enqueue) => {
+                enqueue(respFrame(Cmd.COMMIT_CONFIG, 0x99, 7, new Uint8Array()))
+            }),
+        )
+        await expect(rpc.callPlain(Cmd.WRITE_CONFIG_BEGIN, undefined, 50)).rejects.toThrow(
+            /timeout/,
+        )
+        await rpc.close({ abortTransport: true })
+    })
 })
 
 describe('createRemapprRpc — universal (0xE2)', () => {
@@ -192,6 +227,56 @@ describe('createRemapprRpc — universal (0xE2)', () => {
         expect(reply.status).toBe(0)
         expect(reply.data.length).toBe(100)
         expect(Array.from(reply.data)).toEqual(Array.from(big))
+        await rpc.close({ abortTransport: true })
+    })
+})
+
+describe('createRemapprRpc — a cluster member (CLUSTER.RELAY)', () => {
+    // The coordinator: unwraps the member frame, answers with one relay reply
+    // per member reply frame (here a two-fragment chain), each relay reply on
+    // the outer request id. `relayStatus` set: the relay fails instead.
+    const coordinator = (relayStatus = 0, seen: Uint8Array[] = []) =>
+        makeTransport((frame, enqueue) => {
+            const outer = parseUch(frame, 1)
+            expect(outer.namespace).toBe(Namespace.CLUSTER)
+            expect(frame[1 + UCH_LEN]).toBe(0x07) // RELAY
+            const argLen = frame[1 + UCH_LEN + 2] | (frame[1 + UCH_LEN + 3] << 8)
+            const member = frame.slice(1 + UCH_LEN + 4, 1 + UCH_LEN + 4 + argLen)
+            seen.push(member)
+            const relayReply = (data: Uint8Array): Uint8Array =>
+                uniFrame(Namespace.CLUSTER, outer.requestId, 0, respFrame(0x07, 0, relayStatus, data))
+            if (relayStatus) return enqueue(relayReply(new Uint8Array()))
+            const mu = parseUch(member, 1)
+            const memberFrame = (flags: number, chunk: Uint8Array): Uint8Array => {
+                const uch = buildUch(mu.namespace, mu.requestId, 0, UchFlag.RESP | flags)
+                return Uint8Array.from([UNIVERSAL_TAG, ...uch, ...chunk])
+            }
+            const inner = respFrame(member[1 + UCH_LEN], 0, 0, Uint8Array.from({ length: 30 }, (_, i) => i))
+            enqueue(relayReply(memberFrame(UchFlag.FRAG_FIRST | UchFlag.FRAG_MORE, inner.subarray(0, 20))))
+            enqueue(relayReply(memberFrame(0, inner.subarray(20))))
+        })
+
+    it('nests the frame for the member and joins its fragmented reply', async () => {
+        const seen: Uint8Array[] = []
+        const rpc = createRemapprRpc(coordinator(0, seen))
+        const reply = await rpc.callUniversalPlain(Namespace.COMMON, CommonVerb.GET_MANIFEST, undefined, {
+            member: 2,
+        })
+        expect(reply.status).toBe(0)
+        expect(Array.from(reply.data)).toEqual(Array.from({ length: 30 }, (_, i) => i))
+        // The member frame: universal, addressed to the member's short-id.
+        expect(seen[0][0]).toBe(UNIVERSAL_TAG)
+        expect(parseUch(seen[0], 1).targetNode).toBe(2)
+        expect(seen[0][1 + UCH_LEN]).toBe(CommonVerb.GET_MANIFEST)
+        await rpc.close({ abortTransport: true })
+    })
+
+    it('answers with the relay status when the member never did', async () => {
+        const rpc = createRemapprRpc(coordinator(Status.ERR_STATE))
+        const reply = await rpc.callUniversalPlain(Namespace.COMMON, CommonVerb.GET_MANIFEST, undefined, {
+            member: 2,
+        })
+        expect(reply.status).toBe(Status.ERR_STATE)
         await rpc.close({ abortTransport: true })
     })
 })
@@ -279,9 +364,13 @@ describe('discover()', () => {
                     const uch = parseUch(frame, 1)
                     const verb = frame[1 + UCH_LEN]
                     const data =
-                        verb === CommonVerb.GET_PERSONALITY_MAP
+                        verb === Cmd.GET_DEVICE_INFO
+                            ? deviceInfoBytes(2, 5)
+                            : verb === CommonVerb.GET_PERSONALITY_MAP
                             ? personalityBytes()
-                            : limitsBytes()
+                            : verb === CommonVerb.GET_MANIFEST
+                              ? manifestBytes()
+                              : limitsBytes()
                     enqueue(uniFrame(Namespace.COMMON, uch.requestId, 0, respFrame(verb, 0, 0, data)))
                 }
             }),
@@ -290,11 +379,21 @@ describe('discover()', () => {
         expect(d.protoMax).toBe(2)
         expect(d.personality?.personality).toBe(1)
         expect(d.limits?.maxSealedChunk).toBe(16)
-        expect(universalCalls).toBe(2)
+        // Device info goes universal first; the COMMON verb mask (0x7e) lists
+        // GET_MANIFEST (bit 5): it is read.
+        expect(universalCalls).toBe(4)
+        expect(d.manifest?.namespaces).toEqual([
+            {
+                namespace: Namespace.JOYSTICK,
+                nsVersion: 0,
+                verbs: [{ verb: 0x03, flags: 0x03, minArg: 2 }],
+            },
+        ])
+        expect(d.manifest?.limits?.maxConfigBytes).toBe(8192)
         await rpc.close({ abortTransport: true })
     })
 
-    it('stays legacy on a proto-v1 device (no universal calls)', async () => {
+    it('falls back to legacy on a proto-v1 device (one unanswered universal probe)', async () => {
         let universalCalls = 0
         const rpc = createRemapprRpc(
             makeTransport((frame, enqueue) => {
@@ -307,7 +406,7 @@ describe('discover()', () => {
         expect(d.protoMax).toBe(1)
         expect(d.personality).toBeUndefined()
         expect(d.limits).toBeUndefined()
-        expect(universalCalls).toBe(0)
+        expect(universalCalls).toBe(1)
         await rpc.close({ abortTransport: true })
     })
 })

@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "images": [
+    {
+      "name": "main",
+      "app": "app/remappr",
+      "board": "nrf52840dk/nrf52840",
+      "preset": "mouse",
+      "shield": "pointer",
+      "snippets": [],
+      "extraConf": [],
+      "sysbuild": {},
+      "flashmap": "flashmap/nrf52840dk.overlay"
+    }
+  ]
+}

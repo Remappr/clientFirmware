@@ -6,21 +6,39 @@
 import type {
     Discovery,
     FirmwareAdapter,
+    ListedNode,
     Probe,
     ProbeHint,
 } from '../../adapter'
-import type { ConfigKeymap } from '../../config'
 import { TransportError } from '../../errors'
 import type { KeyboardService } from '../../service'
 import { readTransportIds, type Transport } from '../../transport'
+import type { DeviceKind } from '../../devices/types'
 import type { DeviceInfo } from '../../types'
 import { loadOrCreateIdentity, RemapprSession } from './auth'
-import { loadDeviceConfig } from './configRead'
+import { makeKeylessConfig } from './configRead'
+import { buildDeviceConfigApi } from './deviceConfig'
+import { deviceKind, isRecovery, RECOVERY_READ_ONLY } from './deviceKind'
+import {
+    buildJoystickService,
+    buildMouseService,
+    hasConfigStore,
+    type DeviceSite,
+} from './deviceServices'
 import { discover, type DiscoveryResult } from './discovery'
+import {
+    IDENTITY_READ_LEN,
+    NodeState,
+    parseIdentity,
+    readIdentity,
+    uidHex,
+    type IdentityNode,
+} from './deviceIdentity'
+import { KIND_BY_NODE_PERSONALITY } from './nodeView'
 import { warmRemapprIdentity } from './identity'
-import { buildClusterApi } from './clusterView'
+import { buildMembersApi } from './clusterMembers'
 import { buildNodesApi } from './nodeView'
-import { buildUnicodeApi } from './unicodeView'
+import { buildKeyboardService } from './keyboardBuild'
 import {
     BLE_CONTROL_CHAR_UUID,
     BLE_SERVICE_UUID,
@@ -34,7 +52,9 @@ import {
     Status,
     statusName,
     USB_USAGE,
+    USB_USAGE_LEGACY,
     USB_USAGE_PAGE,
+    USB_USAGE_PAGE_LEGACY,
     USB_VID,
 } from './protocol'
 import { createRemapprRpc, type RemapprRpc } from './rpc'
@@ -43,17 +63,23 @@ import { RemapprKeyboardService } from './service'
 const PROBE_TIMEOUT_MS = 1000
 
 const REMAPPR_DISCOVERY: Discovery = {
-    hid: {
-        vendorIds: [USB_VID],
-        usagePage: USB_USAGE_PAGE,
-        usage: USB_USAGE,
-    },
+    // Any VID: the board maker owns it. The usage pair plus the identity read
+    // in identityGate prove the device before anything is written. The legacy
+    // page is shared by many vendors, so it stays on the dev VID only.
+    hid: [
+        {
+            usagePage: USB_USAGE_PAGE,
+            usage: USB_USAGE,
+            identityReport: { reportId: 0, length: IDENTITY_READ_LEN },
+        },
+        { vendorIds: [USB_VID], usagePage: USB_USAGE_PAGE_LEGACY, usage: USB_USAGE_LEGACY },
+    ],
     ble: {
         serviceUuid: BLE_SERVICE_UUID,
         charUuid: BLE_CONTROL_CHAR_UUID,
     },
     // This app's primary firmware: it must win the single-filter Electron HID
-    // path (VID 0x1209 / usage page 0xFF00) regardless of chunk load order.
+    // path (usage page 0xFF52) regardless of chunk load order.
     priority: 100,
 }
 
@@ -64,21 +90,29 @@ interface ProbedRemappr {
     /** GET_CAPABILITIES bitmask, or null when the firmware predates the verb
      *  (capability unknown — assume features like auth are present). */
     capBits: number | null
-    /** The device self-identified (or was detected) as a ROLE_DONGLE hub. */
-    isDongle: boolean
+    /** What the device is (see deviceKind): a dongle hub, a mouse (no keymap,
+     *  a device document config and live motion controls) or a keyboard. */
+    kind: DeviceKind
 }
 
 const probedSessions = new WeakMap<Transport, ProbedRemappr>()
+
+const DEVICE_NAMES: Readonly<Record<DeviceKind, string>> = {
+    keyboard: 'Remappr Keyboard',
+    dongle: 'Remappr Dongle',
+    mouse: 'Remappr Mouse',
+    joystick: 'Remappr Joystick',
+}
 
 /** Map the raw 16-byte GET_DEVICE_INFO record onto the client DeviceInfo. */
 function toClientDeviceInfo(
     raw: RawDeviceInfo,
     transport: Transport,
-    isDongle = false,
+    kind: DeviceKind,
 ): DeviceInfo {
     const ids = readTransportIds(transport)
     return {
-        name: isDongle ? 'Remappr Dongle' : 'Remappr Keyboard',
+        name: DEVICE_NAMES[kind],
         firmware: 'remappr',
         firmwareVersion: `${raw.fwMajor}.${raw.fwMinor}.${raw.fwPatch}`,
         vid: ids.vid,
@@ -112,38 +146,98 @@ async function probeDongleFallback(rpc: RemapprRpc): Promise<DiscoveryResult> {
     }
 }
 
-/** A minimal empty keymap for the dongle's own service — it has no config store,
- *  and the renderer lands on the node roster rather than the editor. */
-function makeDongleConfig(): ConfigKeymap {
+// pattern-check: skip — builds the two keyless service variants this adapter
+// constructs; plain construction, no new abstraction.
+/** The dongle's own service: its node roster and its settings. No §19 session;
+ *  it owns its transport and rejects keymap edits. */
+function buildDongleService(
+    rpc: RemapprRpc,
+    probed: ProbedRemappr,
+): RemapprKeyboardService {
+    const { discovery, deviceInfo } = probed
+    const device = hasConfigStore(discovery)
+        ? buildDeviceConfigApi(rpc, {
+              personality: 'dongle',
+              name: deviceInfo.name,
+              writable: true,
+              maxUnsealedChunk: discovery.limits?.maxUnsealedChunk,
+          })
+        : undefined
+    return new RemapprKeyboardService({
+        rpc,
+        deviceInfo,
+        config: makeKeylessConfig(deviceInfo.name),
+        configVersion: discovery.deviceInfo.configVersion,
+        layouts: [],
+        activeLayoutId: 0,
+        maxLayers: 0,
+        limits: discovery.limits,
+        readOnly: true,
+        kind: 'dongle',
+        device,
+        nodes: buildNodesApi(rpc),
+        members: buildMembersApi(rpc, { viaNodes: true }),
+    })
+}
+
+/** Where a mouse or a joystick on its own transport talks: its own RPC, which
+ *  the service closes on disconnect. */
+function ownSite(rpc: RemapprRpc, probed: ProbedRemappr): DeviceSite {
     return {
-        schemaVersion: 1,
-        kind: 'remappr.keymap',
-        meta: { name: 'Remappr Dongle', target: null },
-        keyboard: { id: 'remappr-dongle', name: 'Remappr Dongle', keys: [] },
-        layers: [],
+        rpc,
+        discovery: probed.discovery,
+        deviceInfo: probed.deviceInfo,
+        targetNode: 0,
+        closeTransport: () =>
+            rpc.close({ abortTransport: true }).catch(() => undefined),
     }
 }
 
 /** Open an RPC and negotiate the device. Returns null (releasing the stream
  *  locks) when the transport is not a Remappr node. */
+/** Over HID, prove the device is Remappr by READING its identity Feature
+ *  report before the first write (usb-ids plan §7.3): a foreign device on the
+ *  same usage pair is left untouched. A device without one (legacy beta image)
+ *  is only trusted on the dev VID. */
+async function identityGate(
+    transport: Transport,
+    hint?: ProbeHint,
+): Promise<string | null> {
+    if (hint?.transportKind !== 'hid') return null
+    if (transport.feature) {
+        try {
+            const block = await transport.feature.receive(0, IDENTITY_READ_LEN)
+            if (parseIdentity(block)) return null
+        } catch {
+            /* no Feature report: a legacy image, or not Remappr */
+        }
+    }
+    return readTransportIds(transport).vid === USB_VID
+        ? null
+        : 'no Remappr identity on this HID interface'
+}
+
 async function probeRemappr(transport: Transport): Promise<ProbedRemappr | null> {
     const rpc = createRemapprRpc(transport)
     try {
         let discovery: DiscoveryResult
+        let universal = true
         try {
             discovery = await discover(rpc)
+            universal = discovery.protoMax >= 2
         } catch {
+            universal = false
             // Not a self-identifying device. It may still be a dongle running
             // older firmware that serves only the DONGLE namespace — last resort,
             // probe LIST_NODES (throws here when it is not a dongle either).
             discovery = await probeDongleFallback(rpc)
         }
-        const isDongle = discovery.role === Role.DONGLE
+        const kind = deviceKind(discovery)
 
         // GET_CAPABILITIES is a keyboard verb on the legacy path; a dongle drops
-        // it (and would cost a probe-timeout), so skip it for a dongle.
+        // it (and would cost a probe-timeout), and a mouse has no use for it.
         let capBits: number | null = null
-        if (!isDongle) {
+        if (kind === 'keyboard') {
             try {
                 const caps = await rpc.callPlain(
                     Cmd.GET_CAPABILITIES,
@@ -156,16 +250,17 @@ async function probeRemappr(transport: Transport): Promise<ProbedRemappr | null>
                 /* capabilities are optional on older firmware */
             }
         }
+        // Who the device is, on every transport (BLE has no read before
+        // connecting). Universal firmware without the verb answers ERR_CMD at
+        // once; a legacy or DONGLE-only image is not asked (it may drop it).
+        const uid = universal ? uidHex(await readIdentity(rpc)) : undefined
+        const deviceInfo = toClientDeviceInfo(discovery.deviceInfo, transport, kind)
         return {
             rpc,
             discovery,
-            deviceInfo: toClientDeviceInfo(
-                discovery.deviceInfo,
-                transport,
-                isDongle,
-            ),
+            deviceInfo: uid ? { ...deviceInfo, uid } : deviceInfo,
             capBits,
-            isDongle,
+            kind,
         }
     } catch {
         await rpc.close({ abortTransport: true }).catch(() => undefined)
@@ -174,7 +269,7 @@ async function probeRemappr(transport: Transport): Promise<ProbedRemappr | null>
 }
 
 /** Run the §19 control-auth handshake (plaintext BEGIN/FINISH) over the RPC. */
-async function establishSession(rpc: RemapprRpc): Promise<RemapprSession> {
+export async function establishSession(rpc: RemapprRpc): Promise<RemapprSession> {
     const session = new RemapprSession(loadOrCreateIdentity())
     const begin = await rpc.callPlain(Cmd.CONTROL_AUTH_BEGIN)
     if (begin.status !== Status.OK || begin.data.length < 32) {
@@ -189,6 +284,18 @@ async function establishSession(rpc: RemapprRpc): Promise<RemapprSession> {
     return session
 }
 
+/** A dongle's node field as the neutral listed node. */
+function listedNode(n: IdentityNode): ListedNode {
+    const kind = KIND_BY_NODE_PERSONALITY[n.personality]
+    return {
+        uid: uidHex(n)!,
+        ...(kind ? { kind } : {}),
+        online: (n.state & (1 << NodeState.ONLINE)) !== 0,
+        secured: (n.state & (1 << NodeState.SECURED)) !== 0,
+        ...((n.state & (1 << NodeState.MEMBER)) !== 0 ? { member: true } : {}),
+    }
+}
+
 export const remapprAdapter: FirmwareAdapter = {
     id: 'remappr',
     displayName: 'Remappr',
@@ -199,6 +306,17 @@ export const remapprAdapter: FirmwareAdapter = {
     // regenerated identity is rejected by an already-bonded node (ERR_AUTH).
     prepare: warmRemapprIdentity,
 
+    identify(report: Uint8Array) {
+        const id = parseIdentity(report)
+        const uid = uidHex(id)
+        if (!id || !uid) return null
+        return {
+            uid,
+            ...(id.configVersion === undefined ? {} : { configVersion: id.configVersion }),
+            ...(id.nodes ? { nodes: id.nodes.map(listedNode) } : {}),
+        }
+    },
+
     async canHandle(transport: Transport, hint?: ProbeHint): Promise<Probe> {
         if (hint && hint.transportKind === 'serial') {
             return { ok: false, reason: 'remappr requires HID or BLE transport' }
@@ -206,6 +324,8 @@ export const remapprAdapter: FirmwareAdapter = {
         const cached = probedSessions.get(transport)
         if (cached) return { ok: true, deviceInfo: cached.deviceInfo }
 
+        const refused = await identityGate(transport, hint)
+        if (refused) return { ok: false, reason: refused }
         const probed = await probeRemappr(transport)
         if (!probed) return { ok: false, reason: 'not a Remappr device' }
         probedSessions.set(transport, probed)
@@ -225,7 +345,7 @@ export const remapprAdapter: FirmwareAdapter = {
                 throw new TransportError('Remappr probe failed during connect')
             }
         }
-        const { rpc, discovery, deviceInfo, isDongle, capBits } = probed
+        const { rpc, discovery, deviceInfo, kind, capBits } = probed
 
         if (signal.aborted) {
             await rpc.close({ abortTransport: true }).catch(() => undefined)
@@ -240,64 +360,41 @@ export const remapprAdapter: FirmwareAdapter = {
         )
 
         try {
-            if (isDongle) {
-                // A dongle has no auth session or config of its own (§7.2): skip
-                // the §19 handshake and config load, and surface the node roster.
-                // The service owns the transport (closes it on disconnect) but
-                // rejects edits (no keymap) and lands on the roster (kind).
-                return new RemapprKeyboardService({
-                    rpc,
-                    deviceInfo,
-                    config: makeDongleConfig(),
-                    configVersion: 0,
-                    layouts: [],
-                    activeLayoutId: 0,
-                    maxLayers: 0,
-                    limits: discovery.limits,
-                    readOnly: true,
-                    kind: 'dongle',
-                    nodes: buildNodesApi(rpc),
-                })
+            // A dongle, a mouse or a joystick has no auth session and no keymap
+            // (§7.2): skip the §19 handshake and keymap load. The dongle
+            // surfaces its node roster, the mouse its motion controls, the
+            // joystick its axes and calibration, each its own settings.
+            if (kind === 'dongle') return buildDongleService(rpc, probed)
+            if (kind === 'mouse') return await buildMouseService(ownSite(rpc, probed))
+            if (kind === 'joystick') {
+                return await buildJoystickService(ownSite(rpc, probed))
             }
 
             // §19 is capability-gated: a dev/no-auth firmware (CAP_AUTH clear)
             // takes plaintext writes, so skip the handshake entirely there. A
             // null capBits means the firmware predates GET_CAPABILITIES —
             // assume auth is present (the pre-capability behavior).
-            const session =
-                capBits === null || (capBits & Cap.AUTH) !== 0
-                    ? await establishSession(rpc)
-                    : undefined
+            // The RPC seals every mutation with it from here on, and runs the
+            // handshake again if the device drops the session (ERR_AUTH). A
+            // recovery image is read-only: it needs no session.
+            const recovery = isRecovery(discovery)
+            if (!recovery && (capBits === null || (capBits & Cap.AUTH) !== 0)) {
+                rpc.bindSession({
+                    session: await establishSession(rpc),
+                    renew: () => establishSession(rpc),
+                })
+            }
 
-            const loaded = await loadDeviceConfig(rpc, discovery)
-
-            return new RemapprKeyboardService({
-                rpc,
-                session,
+            return await buildKeyboardService(rpc, {
+                discovery,
                 deviceInfo,
-                config: loaded.config,
-                configVersion: loaded.configVersion,
-                layouts: loaded.layouts,
-                activeLayoutId: loaded.activeLayoutId,
-                maxLayers: loaded.maxLayers,
-                limits: discovery.limits,
+                capBits,
+                ...(recovery ? { readOnlyReason: RECOVERY_READ_ONLY } : {}),
                 // A dongle relays to bonded nodes; a direct keyboard returns an
-                // empty roster. Read-only views today (relayed-write HW-pending).
+                // empty roster.
                 nodes: buildNodesApi(rpc),
-                // Cluster diagnostics only when the firmware wired a source and
-                // advertised it (Cap.CLUSTER_DIAG). A null capBits means a
-                // pre-capability firmware with no cluster diagnostics → omit.
-                cluster:
-                    capBits !== null && (capBits & Cap.CLUSTER_DIAG) !== 0
-                        ? buildClusterApi(rpc)
-                        : undefined,
-                // §5.2-E: only where the firmware wired unicode ops and said so
-                // (Cap.UNICODE). The verbs answer ERR_CMD otherwise, and a null
-                // capBits is a firmware that predates them entirely → omit.
-                unicode:
-                    capBits !== null && (capBits & Cap.UNICODE) !== 0
-                        ? buildUnicodeApi(rpc)
-                        : undefined,
+                // Its cluster members, reached through its CLUSTER.RELAY.
+                members: buildMembersApi(rpc, { manifest: discovery.manifest }),
             })
         } catch (err) {
             await rpc.close({ abortTransport: true }).catch(() => undefined)

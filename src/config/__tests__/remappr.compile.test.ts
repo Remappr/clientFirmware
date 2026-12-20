@@ -422,6 +422,58 @@ describe('remappr system behaviors (BH_SYSTEM)', () => {
         expect(tapOf(1)).toBe(9)
         expect(tapOf(2)).toBe(10)
     })
+
+    it('lowers battery_show to BH_SYSTEM action 11', () => {
+        const { files, diagnostics } = getCompiler('remappr').compile(
+            parseKeymap(`{
+                "schemaVersion": 1, "kind": "remappr.keymap",
+                "meta": { "name": "BS", "target": "zmk" },
+                "keyboard": { "id": "bs", "name": "BS",
+                    "keys": [{"x":0,"y":0}] },
+                "layers": [{ "name": "base", "bindings": [{ "type": "battery_show" }] }]
+            }`),
+        )
+        expect(diagnostics.filter((d) => d.level === 'error')).toHaveLength(0)
+        const b = files[0].content as Uint8Array
+        const beh = findTable(b, 4)!
+        expect(u16(b, beh[0])).toBe(1)
+        expect(b[beh[0] + 2]).toBe(16) // System
+        expect(u16(b, beh[0] + 2 + 4)).toBe(11) // REMAPPR_SYS_BATTERY_SHOW
+    })
+
+    it('lowers peer_pair to BH_SYSTEM action 12', () => {
+        const { files, diagnostics } = getCompiler('remappr').compile(
+            parseKeymap(`{
+                "schemaVersion": 1, "kind": "remappr.keymap",
+                "meta": { "name": "PP", "target": "zmk" },
+                "keyboard": { "id": "pp", "name": "PP",
+                    "keys": [{"x":0,"y":0}] },
+                "layers": [{ "name": "base", "bindings": [{ "type": "peer_pair" }] }]
+            }`),
+        )
+        expect(diagnostics.filter((d) => d.level === 'error')).toHaveLength(0)
+        const b = files[0].content as Uint8Array
+        const beh = findTable(b, 4)!
+        expect(b[beh[0] + 2]).toBe(16) // System
+        expect(u16(b, beh[0] + 2 + 4)).toBe(12) // REMAPPR_SYS_PEER_PAIR
+    })
+
+    it('lowers factory_reset to BH_SYSTEM action 13', () => {
+        const { files, diagnostics } = getCompiler('remappr').compile(
+            parseKeymap(`{
+                "schemaVersion": 1, "kind": "remappr.keymap",
+                "meta": { "name": "FR", "target": "remappr" },
+                "keyboard": { "id": "fr", "name": "FR",
+                    "keys": [{"x":0,"y":0}] },
+                "layers": [{ "name": "base", "bindings": [{ "type": "factory_reset" }] }]
+            }`),
+        )
+        expect(diagnostics.filter((d) => d.level === 'error')).toHaveLength(0)
+        const b = files[0].content as Uint8Array
+        const beh = findTable(b, 4)!
+        expect(b[beh[0] + 2]).toBe(16) // System
+        expect(u16(b, beh[0] + 2 + 4)).toBe(13) // REMAPPR_SYS_FACTORY_RESET
+    })
 })
 
 // Mouse behaviors (§44.3): mouse_key/move/scroll lower to BH_MOUSE (type 17)
@@ -586,7 +638,7 @@ describe('remappr consumer-page (media) keys', () => {
         expect(tapOf(0)).toBe(0xe9) // Volume Increment
         expect(tapOf(1)).toBe(0xea) // Volume Decrement
         expect(tapOf(2)).toBe(0xe2) // Mute
-        expect(tapOf(3)).toBe(0xb0) // Play/Pause
+        expect(tapOf(3)).toBe(0xcd) // Play/Pause (HUT 1.7 15.7; 0xB0 is Play)
     })
 
     it('keeps a keyboard-page volume usage on BH_KEY (page 7)', () => {
@@ -680,7 +732,7 @@ describe('remappr GD system-control keys', () => {
         )
         expect(diagnostics.filter((d) => d.level === 'error')).toHaveLength(0)
         expect(
-            diagnostics.some((d) => /system-control key/.test(d.message)),
+            diagnostics.some((d) => /system key/.test(d.message)),
         ).toBe(true)
         const b = files[0].content as Uint8Array
         const beh = findTable(b, 4)!
@@ -972,6 +1024,23 @@ describe('LAYER §20 timing tail (runtime debounce)', () => {
             matrixPollPeriodMs: 2,
         })
     })
+
+    it('emits and round-trips the 30-byte v4 tail (mouse-key steps, unicode mode)', () => {
+        const cfg = JSON.parse(withDefaults({ mouseKeyStep: 12, scrollStep: 2 }))
+        cfg.host = { unicode: 'macos' }
+        const b = bytesOf(parseKeymap(JSON.stringify(cfg)))
+        const [start, end] = findTable(b, 1)!
+        expect(end - start).toBe(30)
+        expect(u16(b, start + 22)).toBe(0) // v3 slot present, zero-filled
+        expect(u16(b, start + 24)).toBe(12) // mouse_move_step
+        expect(u16(b, start + 26)).toBe(2) // mouse_scroll_step
+        expect(b[start + 28]).toBe(2) // unicode_mode = macos
+        expect(b[start + 29]).toBe(0) // reserved
+        const decoded = decodeRemapprBlob(b)
+        expect(decoded.code).toBe(DecodeCode.OK)
+        expect(decoded.config!.defaults).toMatchObject({ mouseKeyStep: 12, scrollStep: 2 })
+        expect(decoded.config!.host).toEqual({ unicode: 'macos' })
+    })
 })
 
 // pattern-check: skip — compile fixtures + assertions, no production logic
@@ -1106,5 +1175,40 @@ describe('defaults lowering (quickTapMs / comboTimeoutMs → records)', () => {
         expect(
             decodedCombo(base(`{ "name": "e", "keys": [0, 1], "action": "ESCAPE" }`, '')).timeoutMs,
         ).toBe(40) // no default → 40 ms fallback
+    })
+})
+
+// pattern-check: skip — compile/round-trip test assertions, no production logic
+describe('TBL_LIGHTING (device JSON v2 F6): underglow / backlight boot state', () => {
+    const withLighting = (lighting: unknown): string => {
+        const cfg = JSON.parse(TINY)
+        cfg.keyboard.lighting = lighting
+        return JSON.stringify(cfg)
+    }
+
+    it('writes one 6-byte entry per target and reads it back', () => {
+        const lighting = {
+            underglow: { effect: 'breathing', hue: 120, brightness: 40, speed: 20 },
+            backlight: { breathing: true },
+        }
+        const b = bytesOf(parseKeymap(withLighting(lighting)))
+        const [start, end] = findTable(b, 35)!
+        expect(Array.from(b.subarray(start, end))).toEqual([
+            2,
+            0, 2, 85, 255, 102, 51, // underglow, breathing, hue 120, sat 100, val 40, speed 20
+            1, 2, 0, 255, 255, 128, // backlight, breathing, the defaults
+        ])
+        const decoded = decodeRemapprBlob(b)
+        expect(decoded.code).toBe(DecodeCode.OK)
+        expect(decoded.config!.keyboard.lighting).toEqual({
+            underglow: { effect: 'breathing', hue: 120, brightness: 40, speed: 20 },
+            backlight: { effect: 'breathing' },
+        })
+    })
+
+    it('warns on an effect Remappr does not have and writes no entry', () => {
+        const r = getCompiler('remappr').compile(parseKeymap(withLighting({ underglow: { effect: 'swirl' } })))
+        expect(r.diagnostics.some((d) => d.level === 'warn' && /swirl/.test(d.message))).toBe(true)
+        expect(r.diagnostics.filter((d) => d.level === 'error')).toEqual([])
     })
 })

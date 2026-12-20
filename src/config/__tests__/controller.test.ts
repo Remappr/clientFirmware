@@ -1,7 +1,13 @@
 // Pattern check: no GoF pattern (-) — rejected — unit tests over the pure
 // resolveController accessor + a controller round-trip; assertions on data.
 import { describe, expect, it } from 'vitest'
-import { parseKeymap, resolveController, serializeKeymap } from '../index'
+import {
+    migrateBoardFields,
+    parseKeymap,
+    preferredSourceJson,
+    resolveController,
+    serializeKeymap,
+} from '../index'
 import type { CanonController, ConfigKeymap } from '../index'
 
 const base = (controller?: CanonController, hardware?: object): ConfigKeymap =>
@@ -57,5 +63,56 @@ describe('resolveController', () => {
         }
         const back = parseKeymap(serializeKeymap(base(controller)))
         expect(back.keyboard.controller).toEqual(controller)
+    })
+})
+
+describe('migrateBoardFields (boards plan J1, J2)', () => {
+    const SRC = JSON.stringify({
+        schemaVersion: 1,
+        kind: 'remappr.keymap',
+        meta: { name: 'B' },
+        keyboard: {
+            id: 'b',
+            name: 'B',
+            keys: [{ x: 0, y: 0 }],
+            hardware: { board: 'pro_micro', shield: 'corne_left', studioAcm: true },
+        },
+        layers: [{ name: 'base', bindings: ['A'] }],
+        firmware: { remappr: { storage: 'nvs', other: 1 }, zmk: { x: 1 } },
+    })
+
+    it('moves the old fields on load', () => {
+        const c = parseKeymap(SRC)
+        expect(c.keyboard.controller).toEqual({ board: 'pro_micro', shield: 'corne_left' })
+        expect(c.keyboard.hardware).toEqual({ studioAcm: true })
+        expect(c.board).toEqual({ storage: 'nvs' })
+        expect(c.firmware).toEqual({ remappr: { other: 1 }, zmk: { x: 1 } })
+    })
+
+    it('drops them on save, even from a config built without loading', () => {
+        const c = base({ board: 'nice_nano_v2' }, { board: 'old_board', shield: 'corne_left' })
+        c.firmware = { remappr: { storage: 'zms' } }
+        c.board = { storage: 'nvs' }
+        const saved = JSON.parse(serializeKeymap(c))
+        expect(saved.keyboard.hardware).toBeUndefined()
+        // The new field wins when both are set.
+        expect(saved.keyboard.controller).toEqual({ board: 'nice_nano_v2', shield: 'corne_left' })
+        expect(saved.board).toEqual({ storage: 'nvs' })
+        expect(saved.firmware).toBeUndefined()
+    })
+
+    it('does not keep an old-field source as the saved text', () => {
+        const c = parseKeymap(SRC)
+        const saved = preferredSourceJson(c, SRC)
+        expect(saved).not.toBe(SRC)
+        expect(saved).not.toContain('pro_micro","shield')
+        expect(JSON.parse(saved).keyboard.hardware).toEqual({ studioAcm: true })
+        // A clean source is still kept verbatim.
+        expect(preferredSourceJson(c, saved)).toBe(saved)
+    })
+
+    it('leaves a config without old fields as it is', () => {
+        const c = base({ board: 'nice_nano_v2' })
+        expect(migrateBoardFields(c)).toBe(c)
     })
 })

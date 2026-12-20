@@ -14,7 +14,21 @@ export interface Diagnostic {
     level: DiagnosticLevel
     message: string
     path: DiagnosticPath
+    /** Structured detail an editor can act on (all optional). */
+    /** Canonical entity, e.g. "macros:my_macro", "combos:3", "altRepeat:1". */
+    entity?: string
+    /** Field within that entity ("steps", "keys", "a", ...). */
+    field?: string
+    /** A capacity shortfall: what the draft needs and what the device holds. */
+    required?: number
+    available?: number
+    /** The (table, resource) limit a capacity diagnostic is about. */
+    table?: number
+    resource?: number
 }
+
+/** The optional structured fields of a Diagnostic. */
+export type DiagnosticDetail = Omit<Diagnostic, 'level' | 'message' | 'path'>
 
 /** Dotted, Zod-style rendering of a path: ['layers', 0, 'bindings', 3] -> "layers.0.bindings.3". */
 export function formatPath(path: DiagnosticPath): string {
@@ -25,12 +39,12 @@ export function formatPath(path: DiagnosticPath): string {
 export class DiagnosticBag {
     private readonly items: Diagnostic[] = []
 
-    error(message: string, path: DiagnosticPath = []): void {
-        this.items.push({ level: 'error', message, path })
+    error(message: string, path: DiagnosticPath = [], detail?: DiagnosticDetail): void {
+        this.items.push({ level: 'error', message, path, ...detail })
     }
 
-    warn(message: string, path: DiagnosticPath = []): void {
-        this.items.push({ level: 'warn', message, path })
+    warn(message: string, path: DiagnosticPath = [], detail?: DiagnosticDetail): void {
+        this.items.push({ level: 'warn', message, path, ...detail })
     }
 
     push(d: Diagnostic): void {

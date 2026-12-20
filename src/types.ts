@@ -1,4 +1,5 @@
 import type { LegendPart } from './paramLabel'
+import type { ControlShape } from './devices/types'
 
 export interface KeyAction {
     kind: string
@@ -54,11 +55,26 @@ export interface EncoderAction {
     ccw: KeyAction
 }
 
+/** A slider's binding on one layer: a level (`map` volume / backlight / …,
+ *  between `min` and `max` in `steps`), or `keys` sent once per step. Map ids
+ *  are the config's SliderMap (see config/sliders.ts). */
+export interface SliderAction {
+    map: string
+    min?: number
+    max?: number
+    steps?: number
+    up?: KeyAction
+    down?: KeyAction
+}
+
 export interface Layer {
     id: number
     name: string
     keys: KeyAction[]
     encoders?: EncoderAction[]
+    /** Slider bindings, index-aligned to the layout's `sliders`; null = as on
+     *  the base layer (on the base layer: nothing set). */
+    sliders?: (SliderAction | null)[]
 }
 
 export interface PhysicalLayoutKey {
@@ -69,12 +85,47 @@ export interface PhysicalLayoutKey {
     r?: number
     rx?: number
     ry?: number
+    /** Not a keycap: a knob, slider or round button at this position. */
+    element?: 'encoder' | 'slider' | 'button'
+    /** A slider with a motor: what moves it. */
+    motor?: { follow: 'level' | 'layer' | 'app' | 'off' }
 }
 
-/** A knob's position, in centi-units (1u = 100) like PhysicalLayoutKey. */
+/** A part on the board that is not a keymap position (a screen, a stick…),
+ *  in centi-units / centi-degrees like the keys. Drawn only. */
+export interface PhysicalLayoutPart {
+    id: string
+    name: string
+    shape: ControlShape
+    x: number
+    y: number
+    w: number
+    h: number
+    r?: number
+    /** Short text on it (a screen's size). */
+    glyph?: string
+}
+
+/** A knob's position, in centi-units (1u = 100) like PhysicalLayoutKey.
+ *  `key` = the keymap position the knob sits on, whose binding is its press;
+ *  absent = a knob with no position of its own. */
 export interface EncoderSlot {
     x: number
     y: number
+    key?: number
+}
+
+/** A slider's place, in centi-units / centi-degrees like PhysicalLayoutKey.
+ *  `key` = the keymap position that is the slider (drawn as that key's cap);
+ *  absent = a slider with no position of its own (a device's fader), drawn at
+ *  x / y, `w` × `h` (default 1 × 1 u). The index is the slider's slot. */
+export interface SliderSlot {
+    x: number
+    y: number
+    w?: number
+    h?: number
+    r?: number
+    key?: number
 }
 
 export interface PhysicalLayout {
@@ -82,6 +133,8 @@ export interface PhysicalLayout {
     name: string
     keys: PhysicalLayoutKey[]
     encoders?: EncoderSlot[]
+    sliders?: SliderSlot[]
+    parts?: PhysicalLayoutPart[]
 }
 
 export interface Keymap {
@@ -120,6 +173,9 @@ export interface ActionType {
      *  metadata derivation yields zero sets: the device then rejects EVERY
      *  setLayerBinding for it (INVALID_PARAMETERS). Undefined = settable. */
     settable?: boolean
+    /** Pressing a key bound to it wipes the device (a factory reset): the
+     *  editor asks before binding it. Undefined = harmless. */
+    destructive?: boolean
 }
 
 // Pattern check: no GoF pattern (-) — rejected — plain data ref {kind, params}
@@ -133,12 +189,7 @@ export interface BehaviorRef {
 }
 
 export type ActionSlotKind =
-    | 'hid'
-    | 'modifier'
-    | 'layer'
-    | 'number'
-    | 'enum'
-    | 'action'
+    'hid' | 'modifier' | 'layer' | 'number' | 'enum' | 'action'
 
 export interface ActionSlot {
     // pattern-check: skip additive optional field on existing interface
@@ -180,6 +231,9 @@ export interface DeviceInfo {
     // pattern-check: skip — additive optional scalar fields for VIA registry cache key
     vid?: number
     pid?: number
+    /** The physical device's identity uid (hex), when the firmware tells it
+     *  after connecting; the same value a listed link's uid carries. */
+    uid?: string
 }
 
 export type LockState = 'locked' | 'unlocking' | 'unlocked' | 'not-applicable'
@@ -286,6 +340,12 @@ export interface DynamicEntryCounts {
     keyOverride: number
 }
 
+// pattern-check: skip — a neutral string union beside MacroAction, no behaviour.
+/** How a macro plays from its trigger: once per press, repeating while the
+ *  trigger is held, repeating until the trigger is pressed again, or
+ *  repeating until any key is pressed. */
+export type MacroPlayMode = 'once' | 'whileHeld' | 'toggle' | 'untilAnyKey'
+
 // pattern-check: skip discriminated-union data shape for macro actions
 export type MacroAction =
     | { kind: 'tap'; keycode: number }
@@ -293,3 +353,14 @@ export type MacroAction =
     | { kind: 'up'; keycode: number }
     | { kind: 'delay'; ms: number }
     | { kind: 'text'; text: string }
+    /** Wait until the triggering key is released. Only on firmwares whose
+     *  {@link MacroApi.actionKinds} lists it. */
+    | { kind: 'pause' }
+    /** Run another macro inline, named by its id (a `listNames()` entry). Only
+     *  on firmwares whose {@link MacroApi.actionKinds} lists it. */
+    | { kind: 'call'; macro: string }
+    /** A step the editor shows but can't change (e.g. a custom press time).
+     *  `label` heads the row, `value` is its setting, `phrase` reads in a
+     *  sentence ("sets the press time to 120 ms"). Never offered for editing;
+     *  a macro holding one is view only (see {@link MacroApi.editBlockedReason}). */
+    | { kind: 'locked'; label: string; value: string; phrase: string }

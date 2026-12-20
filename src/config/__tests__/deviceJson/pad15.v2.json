@@ -1,0 +1,74 @@
+{
+  "remappr": 2,
+  "name": "Pad 15",
+  "author": "wolffyx",
+  "version": "3",
+  "node": {"personality": "keyboard", "role": "coordinator", "link": "gaming", "update": {"confirmChecks": ["usb", "app"]}},
+  "board": {
+    "controller": "promicro_nrf52840",
+    "matrix": {
+      "rows": ["P1.15", "P1.13", "P0.09", "P0.10"],
+      "cols": ["P0.31", "P0.29", "P0.02", "P1.11"],
+      "debounceReleaseMs": 8
+    },
+    "encoders": [{"a": "P0.20", "b": "P0.22", "steps": 4}],
+    "ws2812": {"spi": "spi3", "dataPin": "P0.06", "chainLength": 15, "colorOrder": "GRB"},
+    "battery": {"adc": {"adc": "adc", "channel": 2, "setup": {"gain": "ADC_GAIN_1_6", "reference": "ADC_REF_INTERNAL", "resolution": 12, "inputPositive": "NRF_SAADC_AIN2"}}, "divider": {"outputOhms": 820000, "fullOhms": 2020000}},
+    "statusLeds": [{"function": "link", "pin": "P0.15"}],
+    "allowReservedPins": ["P0.15"],
+    "displays": [{"panel": "ssd1306_128x32"}],
+    "wireless": ["esb", "ble"]
+  },
+  "keys": [
+    [0, 0, 0, 0], [1, 0, 0, 1], [2, 0, 0, 2], [3, 0, 0, 3, {"element": "encoder"}],
+    [0, 1, 1, 0], [1, 1, 1, 1], [2, 1, 1, 2], [3, 1, 1, 3],
+    [0, 2, 2, 0], [1, 2, 2, 1], [2, 2, 2, 2], [3, 2, 2, 3],
+    [0, 3, 3, 0, {"w": 2}], [2, 3, 3, 2], [3, 3, 3, 3]
+  ],
+  "layout": {"encoders": [{"x": 3, "y": 0, "key": 3}]},
+  "defaults": {"tappingTermMs": 180, "comboTimeoutMs": 40},
+  "layers": {
+    "base": {
+      "keys": [
+        {"td": "esc"}, "1", "2", "C_MUTE",
+        {"ht": "hrm", "hold": "LGui", "tap": "A"}, "S", "D", "F",
+        {"mt": "LShift", "tap": "Z"}, "X", "C", {"macro": "hello"},
+        {"mo": "fn"}, "Space", {"tog": "num"}
+      ],
+      "encoders": [["C_VOLUME_UP", "C_VOLUME_DOWN"]]
+    },
+    "fn": {
+      "keys": [
+        "bootloader", {"bt": 0}, {"bt": 1}, "___",
+        {"rgb": "toggle"}, {"rgb": "effect_next"}, {"rgb": "brightness_up"}, {"rgb": "brightness_down"},
+        {"out": "usb"}, {"out": "toggle"}, {"bt": "clear"}, "capsword",
+        "___", {"mm": "shiftdel"}
+      ],
+      "encoders": [[{"rgb": "hue_up"}, {"rgb": "hue_down"}]]
+    },
+    "num": [
+      "7", "8", "9", "___",
+      "4", "5", "6", "___",
+      "1", "2", "3", "___",
+      "0"
+    ],
+    "adjust": ["softoff", "battery", "peerpair"]
+  },
+  "holdTaps": {"hrm": {"flavor": "balanced", "holdTriggerKeyPositions": [1, 2, 3]}},
+  "tapDances": {"esc": {"1": "Esc", "2": "Grave", "hold": "LCtrl"}},
+  "modMorphs": {"shiftdel": {"mods": ["LShift", "RShift"], "base": "Backspace", "morphed": "Delete"}},
+  "macros": {"hello": [{"text": "hello"}, {"wait": 20}, "Enter"]},
+  "combos": [
+    {"keys": [1, 2], "do": "Tab"},
+    {"keys": [5, 6], "do": "Enter", "layers": ["base"]}
+  ],
+  "conditionalLayers": [{"if": ["fn", "num"], "then": "adjust"}],
+  "keyOverrides": [{"trigger": "Backspace", "triggerMods": ["LShift"], "replacement": "Delete"}],
+  "leaderSequences": [{"sequence": ["E", "M"], "do": {"macro": "hello"}}],
+  "autocorrect": {"teh": "the", "adn": "and"},
+  "altRepeat": [["A", "B"]],
+  "lighting": {"underglow": {"effect": "rainbow", "brightness": 40}},
+  "power": {"idleMs": 30000, "sleepMs": 900000},
+  "displays": [{"part": 0, "pages": [{"widgets": [{"kind": "value", "x": 0, "y": 0, "w": 64, "h": 16, "source": "battery"}]}]}],
+  "export": {"vial": {"uid": [1, 2, 3, 4, 5, 6, 7, 8], "unlockKeys": [[0, 0], [0, 1]]}}
+}
