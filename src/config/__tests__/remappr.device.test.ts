@@ -185,6 +185,35 @@ describe('mouse device document (device-config plan, step 3)', () => {
         ).toThrow()
     })
 
+    describe('report rate (TBL_MOUSE v4, device JSON v2 F3)', () => {
+        const RATED = { ...MOUSE_DOC, mouse: { reportRateHz: 500 }, radio: undefined }
+
+        it('writes a v4 table, the rate after an empty stage list', () => {
+            const blob = buildRemapprDeviceBlob(parseDeviceConfig(JSON.stringify(RATED)), {
+                configVersion: 6,
+            })
+            // prettier-ignore
+            expect(Array.from(blob.subarray(32, 32 + 8 + 30))).toEqual([
+                0x08, 0x00, 0x04, 0x00, 0x1e, 0x00, 0x00, 0x00, // TBL_MOUSE v4, 30 B
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00,             // cpi 0, no curve
+                0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0xf4, 0x01,                                     // 500 Hz
+            ])
+        })
+
+        it('round-trips through the decoder', () => {
+            const cfg = parseDeviceConfig(JSON.stringify(RATED))
+            const blob = buildRemapprDeviceBlob(cfg, { configVersion: 6 })
+            const r = decodeRemapprDeviceBlob(blob)
+            expect(r.code).toBe(DecodeCode.OK)
+            expect(r.mouse).toEqual(RATED.mouse)
+            expect(buildRemapprDeviceBlob({ ...cfg, mouse: r.mouse }, { configVersion: 6 })).toEqual(
+                blob,
+            )
+        })
+    })
+
     describe('DPI stages and button actions (input-layout plan §3)', () => {
         const STAGED = {
             ...MOUSE_DOC,

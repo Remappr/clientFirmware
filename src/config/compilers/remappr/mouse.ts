@@ -20,6 +20,7 @@ import {
     MOUSE_TBL_HDR_LEN,
     MOUSE_TBL_V2_TAIL_LEN,
     MOUSE_TBL_V3_TAIL_LEN,
+    MOUSE_TBL_V4_TAIL_LEN,
     MouseFlag,
     type MouseTable,
     SystemAction,
@@ -50,7 +51,8 @@ export function mouseRecord(m: ConfigMouse): MouseTable | undefined {
     const buttonMap = wireMap(m)
     const stages = m.dpiStages ?? []
     const stage = stages.length ? (m.dpiStage ?? 0) : 0
-    const v3 = stages.length > 0
+    const v4 = (m.reportRateHz ?? 0) > 0
+    const v3 = v4 || stages.length > 0
     const v2 =
         v3 ||
         flags !== 0 ||
@@ -65,12 +67,13 @@ export function mouseRecord(m: ConfigMouse): MouseTable | undefined {
     }
     return {
         // With stages the mouse starts on its stage; cpi says the same.
-        cpi: v3 ? stages[stage]! : (m.cpi ?? 0),
+        cpi: stages.length ? stages[stage]! : (m.cpi ?? 0),
         autoLayerTimeoutMs: m.autoLayerTimeoutMs ?? 0,
         flags,
         accel,
         ...(v2 ? { v2: { scrollDivisor, buttonMap } } : {}),
         ...(v3 ? { v3: { stages, stage } } : {}),
+        ...(v4 ? { v4: { reportRateHz: m.reportRateHz! } } : {}),
     }
 }
 
@@ -106,7 +109,8 @@ export function readMouseTable(
     const flags = r.u8()
     const tail =
         (version >= 2 ? MOUSE_TBL_V2_TAIL_LEN : 0) +
-        (version >= 3 ? MOUSE_TBL_V3_TAIL_LEN : 0)
+        (version >= 3 ? MOUSE_TBL_V3_TAIL_LEN : 0) +
+        (version >= 4 ? MOUSE_TBL_V4_TAIL_LEN : 0)
     if (start + MOUSE_TBL_HDR_LEN + count * 4 + tail > end) {
         return 'mouse table truncated'
     }
@@ -129,6 +133,10 @@ export function readMouseTable(
         out.buttonMap = map.map((to) => (to === MOUSE_BUTTON_OFF ? null : to))
     }
     if (version >= 3) readStages(r, out, cpi)
+    if (version >= 4) {
+        const hz = r.u16()
+        if (hz) out.reportRateHz = hz
+    }
     return out
 }
 

@@ -1456,7 +1456,7 @@ function readMouse(
     t: TableFrame,
     diag: DiagnosticBag,
 ): ConfigMouse | undefined {
-    if (t.version < 1 || t.version > 3) {
+    if (t.version < 1 || t.version > 4) {
         diag.error(`mouse table version ${t.version} not supported`)
         return undefined
     }

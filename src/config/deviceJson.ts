@@ -748,7 +748,6 @@ const EXPORT_KEYS = new Set([
 const NOT_YET: readonly [(v: Obj) => boolean, string][] = [
     [(v) => v.host !== undefined, 'host.unicode (needs the unicode mode in the config, firmware F2)'],
     [(v) => isObj(v.defaults) && (v.defaults.mouseKeyStep !== undefined || v.defaults.scrollStep !== undefined), 'defaults.mouseKeyStep / scrollStep (firmware F4)'],
-    [(v) => isObj(v.mouse) && v.mouse.reportRateHz !== undefined, 'mouse.reportRateHz (firmware F3)'],
     [(v) => isObj(v.parts) && Object.keys(v.parts).some((k) => k !== 'sensor'), 'parts other than "sensor" (the firmware numbers parts by build order; part addressing by kind is not built)'],
     [(v) => isObj(v.export) && Object.keys(v.export).some((k) => !EXPORT_KEYS.has(k)), 'export.zmk / export.qmk (not read yet)'],
 ]

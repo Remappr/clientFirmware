@@ -247,23 +247,27 @@ describe('node.link knobs by name', () => {
 
 describe('the full v2 examples (firmware docs/plans/json-v2-examples)', () => {
     /** What each example says that waits for firmware (plan phase 3). */
-    const PHASE3: Record<string, (raw: Record<string, any>) => void> = {
+    // null: the example has no phase 3 fields left and loads unchanged.
+    const PHASE3: Record<string, ((raw: Record<string, any>) => void) | null> = {
         pad15: (r) => {
             delete r.host
             delete r.defaults.mouseKeyStep
             delete r.export.zmk
             r.parts = {}
         },
-        mouse: (r) => delete r.mouse.reportRateHz,
+        mouse: null,
         joystick: (r) => delete r.parts.axes,
-        dongle: () => {},
+        dongle: null,
     }
 
     it.each(Object.keys(PHASE3))('%s refuses only its phase 3 fields, then compiles and round-trips', (name) => {
         const text = readFileSync(join(HERE, 'deviceJson', `${name}.v2-full.json`), 'utf8')
         const raw = JSON.parse(text)
-        if (name !== 'dongle') expect(() => parseKeymap(text)).toThrow(/not supported yet/)
-        PHASE3[name](raw)
+        const strip = PHASE3[name]
+        if (strip) {
+            expect(() => parseKeymap(text)).toThrow(/not supported yet/)
+            strip(raw)
+        }
         const km = parseKeymap(JSON.stringify(raw))
         for (const t of ['remappr', 'remappr-board'] as const)
             expect(getCompiler(t).compile(km).diagnostics.filter((d) => d.level === 'error')).toEqual([])
