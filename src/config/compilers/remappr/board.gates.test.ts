@@ -103,7 +103,17 @@ describe('board build settings (device JSON v2 phase 2)', () => {
         expect(errors(c)).toEqual([])
         expect(conf(c)).toContain('CONFIG_REMAPPR_CONTROL_AUTH_SVC=y\nCONFIG_REMAPPR_CLUSTER_ID=0x7\nCONFIG_REMAPPR_CLUSTER_ID_LOCK=y')
         const device = edit('promicro_uf2', (r) => (r.node = { ...r.node, security: { clusterKey: 'device' } }))
-        expect(errors(device).join()).toMatch(/clusterKey "device"/)
+        expect(errors(device).join()).toMatch(/clusterKey "device" signs the failover election/)
+        const elect = (key: 'device' | 'off') =>
+            edit('split_u5', (r) => {
+                r.communication = { nodeBus: { role: 'main', transport: 'usart', bus: 'uart1', failover: 'election' } }
+                r.node = { ...r.node, security: { clusterKey: key } }
+            })
+        expect(errors(elect('device'))).toEqual([])
+        expect(conf(elect('device'))).toContain('CONFIG_REMAPPR_CLUSTER_KEY_DEVICE=y')
+        const off = compile(elect('off')).diagnostics
+        expect(off.filter((d) => d.level === 'error')).toEqual([])
+        expect(off.some((d) => d.level === 'warn' && /not signed/.test(d.message))).toBe(true)
         const lone = edit('promicro_uf2', (r) => (r.node = { ...r.node, security: { clusterId: 7 } }))
         expect(errors(lone).join()).toMatch(/cluster member/)
     })
