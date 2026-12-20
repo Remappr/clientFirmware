@@ -1349,6 +1349,12 @@ export interface ClusterInfo {
     /** §8.5: this image's peer link is BLE, so pairing the halves adds at least
      *  7.5 ms (BLE_PEER_LATENCY_NOTE); false from firmware before the flag. */
     blePeer: boolean
+    /** This node holds a cluster key (F7). */
+    keyHeld: boolean
+    /** The app makes the key (CLUSTER_KEY_APP): it writes one to the coordinator. */
+    keyApp: boolean
+    /** This node is the cluster's coordinator now. */
+    isCoordinator: boolean
     /** Where the claimed side came from (ClusterSideSource); undefined from
      *  firmware before D7. */
     mySideSource?: number
@@ -1370,6 +1376,9 @@ export function parseClusterInfo(d: Uint8Array): ClusterInfo {
         skew: (d[16] & 0x02) !== 0,
         sideConflict: (d[16] & 0x04) !== 0,
         blePeer: (d[16] & 0x08) !== 0,
+        keyHeld: (d[16] & 0x10) !== 0,
+        keyApp: (d[16] & 0x20) !== 0,
+        isCoordinator: (d[16] & 0x40) !== 0,
         mySideSource: d.length > CLUSTER_INFO_LEN ? d[CLUSTER_INFO_LEN] : undefined,
     }
 }

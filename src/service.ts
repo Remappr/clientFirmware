@@ -1263,6 +1263,12 @@ export interface KeyboardService {
 
     commit(): Promise<void>
 
+    /** Device JSON v2 F7 app mode: write a new random cluster key to this
+     *  device, the coordinator, which hands it to every member. Present on
+     *  firmware that saves configs guarded; it refuses a device that is not an
+     *  app-mode coordinator. The app keeps no copy of the key. */
+    rotateClusterKey?(): Promise<void>
+
     discardChanges(): Promise<void>
 
     resetSettings(): Promise<void>

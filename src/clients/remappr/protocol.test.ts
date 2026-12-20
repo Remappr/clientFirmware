@@ -313,6 +313,14 @@ describe('CLUSTER namespace (§7.1)', () => {
         expect(() => parseClusterInfo(d.slice(0, 16))).toThrow(/needs 17/)
     })
 
+    it('reads the F7 key flags (KEY_HELD, KEY_APP, COORDINATOR)', () => {
+        const d = new Uint8Array(17)
+        d[16] = 0x10 | 0x20 | 0x40
+        expect(parseClusterInfo(d)).toMatchObject({ keyHeld: true, keyApp: true, isCoordinator: true })
+        d[16] = 0x20
+        expect(parseClusterInfo(d)).toMatchObject({ keyHeld: false, keyApp: true, isCoordinator: false })
+    })
+
     it('parses the D7 side conflict flag and side source (§5.2)', () => {
         const d = Uint8Array.from([
             0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 3, 0, 1, 0x02, 0x01, 3, 2, 1, 0x05, 1,

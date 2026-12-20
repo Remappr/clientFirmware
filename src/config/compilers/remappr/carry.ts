@@ -118,6 +118,7 @@ export function carryUnmodeledTables(
     blob: Uint8Array,
     original: Uint8Array,
     diag: DiagnosticBag,
+    clusterKey?: ClusterKeyPlan,
 ): Uint8Array {
     const from = readBlobFrames(original)
     const to = readBlobFrames(blob)
@@ -148,6 +149,12 @@ export function carryUnmodeledTables(
             continue
         }
         if (!isCarriedTable(original, t) || written.has(t.id)) continue
+        if (t.id === TableId.ClusterSec && clusterKey !== undefined) {
+            // 'keep': the device's blanked copy, which a guarded save binds to
+            // its stored key; a new key or 'drop' replaces or removes it.
+            if (clusterKey === 'keep') extra.push(frameBytes(original, t))
+            continue
+        }
         const refusal = carryRefusal(original, t, behaviorsMatch)
         if (refusal) {
             diag.error(`table ${t.id}: ${refusal}`)
@@ -155,10 +162,30 @@ export function carryUnmodeledTables(
         }
         extra.push(frameBytes(original, t))
     }
+    if (clusterKey instanceof Uint8Array) extra.push(clusterSecFrame(clusterKey))
     const part = partTableCarry(original, from.frames, blob, to.frames)
     const kept = part ? to.frames.filter((f) => f.id !== TableId.Sensor) : to.frames
     if (part) extra.push(part)
     return extra.length > 0 ? withFrames(blob, kept, extra) : blob
+}
+
+/** What a save does with the device's TBL_CLUSTER_SEC (device JSON v2 F7):
+ *  write a new key, keep the device's own (a guarded save binds the blanked
+ *  read-back to it), or drop the table (a member's blank copy: its key lives
+ *  outside the config). Unset = refuse a blanked one, as before. */
+export type ClusterKeyPlan = Uint8Array | 'keep' | 'drop'
+
+/** A TBL_CLUSTER_SEC v1 frame: u16 id, u16 version, u32 length, u8 key[16]. */
+function clusterSecFrame(key: Uint8Array): Uint8Array {
+    if (key.length !== CLUSTER_PSK_LEN || key.every((b) => b === 0))
+        throw new Error('a cluster key is 16 bytes, not all zero')
+    const out = new Uint8Array(8 + CLUSTER_PSK_LEN)
+    const dv = new DataView(out.buffer)
+    dv.setUint16(0, TableId.ClusterSec, true)
+    dv.setUint16(2, 1, true)
+    dv.setUint32(4, CLUSTER_PSK_LEN, true)
+    out.set(key, 8)
+    return out
 }
 
 const frameBytes = (b: Uint8Array, t: TableFrame): Uint8Array =>

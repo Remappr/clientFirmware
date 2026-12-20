@@ -122,12 +122,17 @@ import {
     hiddenCalls,
     privateMaps,
     type PrivateCalls,
+    viewOf,
 } from './privateSave'
+import type { ClusterKeyPlan } from '../../config/compilers/remappr/carry'
+import { readBlobFrames } from '../../config/compilers/remappr/decode'
+import { TableId } from '../../config/compilers/remappr/blobWriter'
 import {
     BEHAVIOR_FAMILIES,
     type BehaviorFamilies,
     type TableLimitRecord,
     BLOB_ALIGN,
+    ClusterVerb,
     Cmd,
     CommonVerb,
     Feature,
@@ -135,6 +140,8 @@ import {
     type Limits,
     type LinkLimitKnob,
     Namespace,
+    parseClusterInfo,
+    type ClusterInfo,
     parseDeviceInfo,
     parseLinkLimits,
     powerCapability,
@@ -1362,11 +1369,13 @@ export class RemapprKeyboardService
         const revision = await readConfigRevision((c, a) => this.rpc.callPlain(c, a))
         this.guarded = revision !== null
         if (revision) this.assertBase(revision)
+        const clusterKey = revision ? await this.clusterKeyPlan() : undefined
         const { blob, diagnostics } = buildRemapprBlob(next, {
             configVersion: version,
             parts: await this.partsFor(next),
             tableLimits: compilerLimits(this.tableLimits),
             ...(this.deviceBlob ? { carryFrom: this.deviceBlob } : {}),
+            ...(clusterKey ? { clusterKey } : {}),
             preserveRedacted: revision !== null,
             // Pre-limits firmware advertises nothing, so it runs no macro calls.
             limits: { featureBitmask: this.limits?.featureBitmask ?? 0 },
@@ -1424,6 +1433,88 @@ export class RemapprKeyboardService
                     'Reconnect to reload it before saving again.',
             )
         }
+    }
+
+    /** CLUSTER.GET_INFO of this device, or null without the CLUSTER namespace. */
+    private async clusterInfo(): Promise<ClusterInfo | null> {
+        try {
+            const r = await this.rpc.callUniversalPlain(Namespace.CLUSTER, ClusterVerb.GET_INFO)
+            return r.status === Status.OK ? parseClusterInfo(r.data) : null
+        } catch {
+            return null
+        }
+    }
+
+    /** What a guarded save does with the device's TBL_CLUSTER_SEC (F7 app
+     *  mode): the coordinator keeps its key (the save binds the blanked
+     *  read-back to it); a member drops its blank copy (its key is held outside
+     *  the config, and a blank one would be refused). Undefined elsewhere: a
+     *  blanked key then stops the save, as before. */
+    private async clusterKeyPlan(): Promise<ClusterKeyPlan | undefined> {
+        const frames = this.deviceBlob ? readBlobFrames(this.deviceBlob).frames : []
+        if (!frames.some((f) => f.id === TableId.ClusterSec)) return undefined
+        const info = await this.clusterInfo()
+        if (!info?.keyApp) return undefined
+        return info.isCoordinator ? 'keep' : 'drop'
+    }
+
+    /** F7 app mode: write a new random cluster key into the coordinator's
+     *  config; the coordinator hands it to every member. Saves the committed
+     *  config only (unsaved edits stay a draft). Refused unless this device is
+     *  an app-mode coordinator with guarded saves. The key is not kept. */
+    async rotateClusterKey(): Promise<void> {
+        this.assertWritable()
+        const info = await this.clusterInfo()
+        if (!info?.keyApp || !info.isCoordinator) {
+            throw new ProtocolError('Only the coordinator of a cluster whose key the app makes can take a new key')
+        }
+        const revision = await readConfigRevision((c, a) => this.rpc.callPlain(c, a))
+        if (!revision || !this.deviceBlob) {
+            throw new ProtocolError('This firmware cannot take a cluster key from the app')
+        }
+        this.assertBase(revision)
+        const key = crypto.getRandomValues(new Uint8Array(16))
+        const version = this.nextConfigVersion()
+        let blob: Uint8Array
+        try {
+            const built = buildRemapprBlob(this.config, {
+                configVersion: version,
+                parts: await this.partsFor(this.config),
+                tableLimits: compilerLimits(this.tableLimits),
+                carryFrom: this.deviceBlob,
+                clusterKey: key,
+                preserveRedacted: true,
+                limits: { featureBitmask: this.limits?.featureBitmask ?? 0 },
+            })
+            const errors = built.diagnostics.filter((d) => d.level === 'error')
+            if (errors.length > 0) {
+                throw new ProtocolError(`The cluster key was not set: ${errors.map((d) => d.message).join('; ')}`)
+            }
+            blob = built.blob
+            const padded = padTo(blob, BLOB_ALIGN)
+            try {
+                await this.pushGuardedBlob(blob, padded, this.config, this.committedKeys)
+            } catch (e) {
+                await this.resyncConfigVersion()
+                throw e
+            }
+        } finally {
+            key.fill(0)
+        }
+        // Keep only what the device would read back: the key stays on the device.
+        const view = viewOf(blob)
+        blob.fill(0)
+        const want = expectedRevision(view)
+        const after = await readConfigRevision((c, a) => this.rpc.callPlain(c, a)).catch(() => null)
+        this.configVersion = version
+        this.deviceBlob = view
+        if (after?.version !== version || after.viewCrc !== want.viewCrc) {
+            this.revisionBase = null
+            throw new ProtocolError(
+                'The device took the new cluster key but did not confirm its config. Reconnect before saving again.',
+            )
+        }
+        this.revisionBase = want
     }
 
     /** Refuse a save over a config other than the one the draft was read from. */

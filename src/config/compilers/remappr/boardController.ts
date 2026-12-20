@@ -143,6 +143,10 @@ export function tuningConf(config: ConfigKeymap, target: BoardTarget, diag: Diag
             diag.error('node.security.clusterKey "device" signs the failover election: set communication.nodeBus.failover "election"', path('clusterKey'))
         else lines.push('CONFIG_REMAPPR_CLUSTER_KEY_DEVICE=y')
     }
+    // App mode (the default): the app writes the key to the coordinator, which
+    // hands it on; only a node that runs an election signs with it.
+    if ((sec?.clusterKey ?? 'app') === 'app' && bus?.failover === 'election')
+        lines.push('CONFIG_REMAPPR_CLUSTER_KEY_APP=y')
     if (sec?.clusterKey === 'off' && bus?.failover === 'election')
         diag.warn('node.security.clusterKey "off": election and roster messages are not signed', path('clusterKey'))
     return lines.length ? ['# Build settings the board JSON sets.', ...lines, ''] : []
