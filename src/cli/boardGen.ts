@@ -1,6 +1,7 @@
 // pattern-check: skip — thin CLI over the remappr-board compiler, no abstraction
 //
 // remappr-board-gen <device.json> --out <dir> [--source <dir>]... [--fw <dir>]
+// remappr-board-gen --format [--check] <file>...
 //
 // Board-gen without the app (boards plan J7): the files the `remappr-board`
 // compiler writes (boards/shields/<slug>/…, build.json), byte for byte, so
@@ -18,10 +19,18 @@ import {
     type SourceClass,
 } from '../config/index'
 import { type BuildFacts, parseBuildFacts } from '../config/compilers/remappr/buildFacts'
+import { isDeviceConfig, parseDeviceConfig } from '../config/device'
+import {
+    detectDeviceJsonStyle,
+    deviceSettingsToDeviceJson,
+    formatDeviceJson,
+    serializeDeviceJson,
+} from '../config/deviceJson'
 import { createFolderBoardSource } from './folderSource'
 
 const USAGE =
-    'usage: remappr-board-gen <device.json> --out <dir> [--source <dir>]... [--source-class official|private|local] [--fw <firmware dir>]'
+    'usage: remappr-board-gen <device.json> --out <dir> [--source <dir>]... [--source-class official|private|local] [--fw <firmware dir>]\n' +
+    '       remappr-board-gen --format [--check] <file>...'
 
 export interface BoardGenIo {
     log: (line: string) => void
@@ -35,6 +44,7 @@ const STD_IO: BoardGenIo = {
 
 /** Runs the CLI; resolves to the exit code (0 ok, 1 board or source errors, 2 usage). */
 export async function boardGen(argv: readonly string[], io: BoardGenIo = STD_IO): Promise<number> {
+    if (argv[0] === '--format') return formatFiles(argv.slice(1), io)
     let input: string | undefined
     let out: string | undefined
     const sources: string[] = []
@@ -110,4 +120,47 @@ export async function boardGen(argv: readonly string[], io: BoardGenIo = STD_IO)
         io.log(path)
     }
     return 0
+}
+
+/** The file as device JSON v2, formatted; v1 files are converted, a v2 file
+ *  keeps its own forms (key form, short or long action names). */
+export function formatDeviceFile(text: string): string {
+    const raw: unknown = JSON.parse(text)
+    if (isDeviceConfig(raw)) {
+        return formatDeviceJson(deviceSettingsToDeviceJson(parseDeviceConfig(text) as unknown as Record<string, unknown>))
+    }
+    return serializeDeviceJson(parseKeymap(text), detectDeviceJsonStyle(raw))
+}
+
+/** `--format [--check] <file>...`: rewrite each file as formatted device JSON v2,
+ *  or with --check only list the files that are not (exit 1). */
+function formatFiles(argv: readonly string[], io: BoardGenIo): number {
+    const check = argv.includes('--check')
+    const files = argv.filter((a) => a !== '--check')
+    if (files.length === 0 || files.some((f) => f.startsWith('-'))) {
+        io.error(USAGE)
+        return 2
+    }
+    let bad = 0
+    for (const f of files) {
+        let text: string
+        let formatted: string
+        try {
+            text = readFileSync(f, 'utf8')
+            formatted = formatDeviceFile(text)
+        } catch (e) {
+            io.error(`${f}: ${(e as Error).message}`)
+            bad++
+            continue
+        }
+        if (formatted === text) continue
+        if (check) {
+            io.error(`${f}: not formatted (run remappr-board-gen --format ${f})`)
+            bad++
+        } else {
+            writeFileSync(f, formatted)
+            io.log(f)
+        }
+    }
+    return bad ? 1 : 0
 }

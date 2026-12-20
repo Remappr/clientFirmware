@@ -15,6 +15,9 @@ serialized — omit any field you are happy to leave at the firmware default.
 saved with it and its verbose v1 spelling parse to identical bytes. The legacy
 `serializeKeymap()` still emits v1.
 
+> The one-file format for every device, `"remappr": 2`, is described in
+> [device-json.md](device-json.md); it replaces this one as the format the app writes.
+
 > Status: this file tracks what the migration currently accepts. Sections marked
 > _(planned)_ are reserved surface not yet wired.
 
