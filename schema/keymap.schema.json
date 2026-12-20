@@ -117,6 +117,16 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        },
+        "mouseKeyStep": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "scrollStep": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
         }
       }
     },
@@ -177,7 +187,10 @@
                     "minimum": 0,
                     "maximum": 9007199254740991
                   }
-                ]
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
               },
               "variant": {
                 "description": "Physical-layout variant id this key belongs to (\"\" = common).",
@@ -256,7 +269,10 @@
                     "minimum": 0,
                     "maximum": 9007199254740991
                   }
-                ]
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
               }
             }
           }
@@ -397,7 +413,10 @@
                     "minimum": 0,
                     "maximum": 9007199254740991
                   }
-                ]
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
               }
             },
             "insecure": {
@@ -531,7 +550,10 @@
                         "minimum": 0,
                         "maximum": 9007199254740991
                       }
-                    ]
+                    ],
+                    "items": false,
+                    "minItems": 2,
+                    "maxItems": 2
                   }
                 }
               },
@@ -709,6 +731,7 @@
           "type": "object",
           "properties": {
             "underglow": {
+              "description": "Underglow boot state (Remappr TBL_LIGHTING; ZMK export).",
               "type": "object",
               "properties": {
                 "effect": {
@@ -719,7 +742,17 @@
                   "minimum": 0,
                   "maximum": 360
                 },
+                "sat": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
                 "brightness": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "speed": {
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 100
@@ -727,9 +760,28 @@
               }
             },
             "backlight": {
+              "description": "Backlight boot state (Remappr TBL_LIGHTING).",
               "type": "object",
               "properties": {
+                "effect": {
+                  "type": "string"
+                },
+                "hue": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 360
+                },
+                "sat": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
                 "brightness": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "speed": {
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 100
@@ -1799,6 +1851,19 @@
                         "type"
                       ],
                       "description": "Pair the two halves over their wireless peer link."
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "const": "factory_reset"
+                        }
+                      },
+                      "required": [
+                        "type"
+                      ],
+                      "description": "Wipe the config, bonds and cluster settings, then reboot."
                     },
                     {
                       "type": "object",
@@ -3107,6 +3172,19 @@
                           "properties": {
                             "type": {
                               "type": "string",
+                              "const": "factory_reset"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "description": "Wipe the config, bonds and cluster settings, then reboot."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
                               "const": "studio_unlock"
                             }
                           },
@@ -4403,6 +4481,19 @@
                           "properties": {
                             "type": {
                               "type": "string",
+                              "const": "factory_reset"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "description": "Wipe the config, bonds and cluster settings, then reboot."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
                               "const": "studio_unlock"
                             }
                           },
@@ -5693,6 +5784,19 @@
                             "type"
                           ],
                           "description": "Pair the two halves over their wireless peer link."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "factory_reset"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "description": "Wipe the config, bonds and cluster settings, then reboot."
                         },
                         {
                           "type": "object",
@@ -7010,6 +7114,19 @@
                           "properties": {
                             "type": {
                               "type": "string",
+                              "const": "factory_reset"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "description": "Wipe the config, bonds and cluster settings, then reboot."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
                               "const": "studio_unlock"
                             }
                           },
@@ -8306,6 +8423,19 @@
                           "properties": {
                             "type": {
                               "type": "string",
+                              "const": "factory_reset"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "description": "Wipe the config, bonds and cluster settings, then reboot."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
                               "const": "studio_unlock"
                             }
                           },
@@ -9596,6 +9726,19 @@
                             "type"
                           ],
                           "description": "Pair the two halves over their wireless peer link."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "factory_reset"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "description": "Wipe the config, bonds and cluster settings, then reboot."
                         },
                         {
                           "type": "object",
@@ -10937,6 +11080,19 @@
                               "properties": {
                                 "type": {
                                   "type": "string",
+                                  "const": "factory_reset"
+                                }
+                              },
+                              "required": [
+                                "type"
+                              ],
+                              "description": "Wipe the config, bonds and cluster settings, then reboot."
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
                                   "const": "studio_unlock"
                                 }
                               },
@@ -12233,6 +12389,19 @@
                               "properties": {
                                 "type": {
                                   "type": "string",
+                                  "const": "factory_reset"
+                                }
+                              },
+                              "required": [
+                                "type"
+                              ],
+                              "description": "Wipe the config, bonds and cluster settings, then reboot."
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
                                   "const": "studio_unlock"
                                 }
                               },
@@ -13523,6 +13692,19 @@
                                 "type"
                               ],
                               "description": "Pair the two halves over their wireless peer link."
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "const": "factory_reset"
+                                }
+                              },
+                              "required": [
+                                "type"
+                              ],
+                              "description": "Wipe the config, bonds and cluster settings, then reboot."
                             },
                             {
                               "type": "object",
@@ -14868,6 +15050,19 @@
                           "properties": {
                             "type": {
                               "type": "string",
+                              "const": "factory_reset"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "description": "Wipe the config, bonds and cluster settings, then reboot."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
                               "const": "studio_unlock"
                             }
                           },
@@ -16158,6 +16353,19 @@
                             "type"
                           ],
                           "description": "Pair the two halves over their wireless peer link."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "factory_reset"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "description": "Wipe the config, bonds and cluster settings, then reboot."
                         },
                         {
                           "type": "object",
@@ -17460,6 +17668,19 @@
                           "properties": {
                             "type": {
                               "type": "string",
+                              "const": "factory_reset"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "description": "Wipe the config, bonds and cluster settings, then reboot."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
                               "const": "studio_unlock"
                             }
                           },
@@ -17985,6 +18206,17 @@
               "required": [
                 "map"
               ]
+            }
+          },
+          "rgb": {
+            "description": "Per-key colors while this layer is the top one, by key position, over keyboard.lighting.perKey (TBL_RGB per-layer map).",
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$"
             }
           }
         },
@@ -18780,6 +19012,19 @@
                       "type"
                     ],
                     "description": "Pair the two halves over their wireless peer link."
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "const": "factory_reset"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "description": "Wipe the config, bonds and cluster settings, then reboot."
                   },
                   {
                     "type": "object",
@@ -20122,6 +20367,19 @@
                             "type"
                           ],
                           "description": "Pair the two halves over their wireless peer link."
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
+                              "const": "factory_reset"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "description": "Wipe the config, bonds and cluster settings, then reboot."
                         },
                         {
                           "type": "object",
@@ -21753,6 +22011,19 @@
                         "properties": {
                           "type": {
                             "type": "string",
+                            "const": "factory_reset"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "description": "Wipe the config, bonds and cluster settings, then reboot."
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
                             "const": "studio_unlock"
                           }
                         },
@@ -23049,6 +23320,19 @@
                         "properties": {
                           "type": {
                             "type": "string",
+                            "const": "factory_reset"
+                          }
+                        },
+                        "required": [
+                          "type"
+                        ],
+                        "description": "Wipe the config, bonds and cluster settings, then reboot."
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "type": {
+                            "type": "string",
                             "const": "studio_unlock"
                           }
                         },
@@ -23570,7 +23854,10 @@
                   }
                 ]
               }
-            ]
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
           }
         },
         "required": [
@@ -23628,6 +23915,10 @@
           "holdTriggerOnRelease": {
             "type": "boolean"
           },
+          "holdWhileUndecided": {
+            "description": "Send the hold at once, while tap or hold is still undecided; replaced by the tap if it was one.",
+            "type": "boolean"
+          },
           "retroTap": {
             "type": "boolean"
           },
@@ -23640,7 +23931,10 @@
               {
                 "type": "string"
               }
-            ]
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
           }
         },
         "required": [
@@ -24556,6 +24850,19 @@
                     "properties": {
                       "type": {
                         "type": "string",
+                        "const": "factory_reset"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "description": "Wipe the config, bonds and cluster settings, then reboot."
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
                         "const": "studio_unlock"
                       }
                     },
@@ -25324,6 +25631,47 @@
       ],
       "description": "Autocorrect dictionary stored on the device. An empty list is still sent — that is how a device is told to drop a dictionary it already holds."
     },
+    "altRepeat": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 255,
+            "description": "HID keyboard usage of one key."
+          },
+          "b": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 255,
+            "description": "HID keyboard usage of its opposite."
+          }
+        },
+        "required": [
+          "a",
+          "b"
+        ],
+        "description": "Two keys that are each other's opposite for &altrepeat. Omit the list to keep the built-in pairs; an empty list turns them all off."
+      }
+    },
+    "host": {
+      "description": "What the device assumes about its host (TBL_LAYER v4 tail).",
+      "type": "object",
+      "properties": {
+        "unicode": {
+          "type": "string",
+          "enum": [
+            "off",
+            "linux",
+            "macos",
+            "windows",
+            "wincompose"
+          ]
+        }
+      }
+    },
     "node": {
       "type": "object",
       "properties": {
@@ -25365,7 +25713,10 @@
                     "minimum": 0,
                     "maximum": 65535
                   }
-                ]
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
               }
             },
             "invertX": {
@@ -25425,6 +25776,12 @@
               "minimum": 0,
               "maximum": 4
             },
+            "reportRateHz": {
+              "description": "The report rate the mouse starts at, Hz (0 = unpaced). A rate set on the device wins over it.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 8000
+            },
             "buttonActions": {
               "description": "Mouse image only: what physical button i does instead of what buttonMap says; null = the button map.",
               "minItems": 8,
@@ -25445,7 +25802,8 @@
                           "sniper",
                           "batteryShow",
                           "unpair",
-                          "peerPair"
+                          "peerPair",
+                          "factoryReset"
                         ]
                       },
                       "dpi": {
@@ -25736,6 +26094,7 @@
               "maximum": 254
             }
           },
+          "additionalProperties": false,
           "description": "How a firmware update confirms itself. A field left out keeps the firmware default."
         },
         "sensor": {
@@ -25938,6 +26297,303 @@
             ]
           },
           "description": "What each display shows: its part index and its pages (TBL_DISPLAY)."
+        },
+        "joystick": {
+          "type": "object",
+          "properties": {
+            "hatWays": {
+              "description": "4 or 8 (default 8); a 4-way hat reports a diagonal as its vertical.",
+              "anyOf": [
+                {
+                  "type": "number",
+                  "const": 4
+                },
+                {
+                  "type": "number",
+                  "const": 8
+                }
+              ]
+            },
+            "axes": {
+              "description": "One entry per analog input that differs from its default.",
+              "maxItems": 6,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5
+                  },
+                  "out": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "x",
+                          "y",
+                          "z",
+                          "rx",
+                          "ry",
+                          "rz"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "invert": {
+                    "type": "boolean"
+                  },
+                  "radial": {
+                    "description": "With its partner input (input ^ 1, the other axis of the stick): deadzones and curve on the stick's distance from centre.",
+                    "type": "boolean"
+                  },
+                  "curve": {
+                    "type": "string",
+                    "enum": [
+                      "linear",
+                      "aggressive",
+                      "relaxed",
+                      "precise"
+                    ]
+                  },
+                  "inner": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99
+                  },
+                  "outer": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 99
+                  }
+                },
+                "required": [
+                  "input",
+                  "out"
+                ],
+                "description": "What one analog input does: its axis, invert, curve, deadzones."
+              }
+            },
+            "buttonActions": {
+              "description": "By binding position: what the button does instead of its default; null = the default.",
+              "maxItems": 40,
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "none"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "button"
+                          },
+                          "button": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 32
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "button"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "hat"
+                          },
+                          "dir": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 7
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "dir"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "batteryShow"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "unpair"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "peerPair"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "factoryReset"
+                          }
+                        },
+                        "required": [
+                          "action"
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "const": "axis"
+                          },
+                          "axis": {
+                            "type": "string",
+                            "enum": [
+                              "x",
+                              "y",
+                              "z",
+                              "rx",
+                              "ry",
+                              "rz"
+                            ]
+                          },
+                          "value": {
+                            "type": "integer",
+                            "minimum": -32767,
+                            "maximum": 32767
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "axis",
+                          "value"
+                        ]
+                      }
+                    ],
+                    "description": "A gamepad action on a joystick button."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Joystick settings: hat ways, per-input axis mapping, curve and deadzones, and button actions. Calibration stays on the device."
+        },
+        "dongle": {
+          "type": "object",
+          "properties": {
+            "nkro": {
+              "description": "Route keystrokes out the NKRO interface (true) or the boot 6KRO interface (false, BIOS-safe). A live NKRO switch made after this config is saved stands until the next config.",
+              "type": "boolean"
+            },
+            "pairWindowMs": {
+              "description": "How long the pairing window stays open, ms (default 30000).",
+              "type": "integer",
+              "minimum": 5000,
+              "maximum": 600000
+            },
+            "pairDoneReplayMs": {
+              "description": "After a bond, how long a lost PAIR_DONE is replayed to the node, ms (default 2000).",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 30000
+            },
+            "failsafeMs": {
+              "description": "A node silent this long gets an all-keys-up report, ms (default 100).",
+              "type": "integer",
+              "minimum": 50,
+              "maximum": 2000
+            },
+            "rosterLiveMs": {
+              "description": "A node silent this long is listed offline, ms (default 1500). Not below the failsafe.",
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 60000
+            },
+            "hidSubmitTimeoutMs": {
+              "description": "How long a USB report waits for the host to read the previous one before it is held for later, ms (default 2).",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 50
+            }
+          },
+          "description": "2.4 GHz dongle settings."
+        },
+        "security": {
+          "description": "Security settings built into the image (never a key).",
+          "type": "object",
+          "properties": {
+            "hostAuth": {
+              "description": "Host authentication on the control channel in every build (a release build has it anyway).",
+              "type": "boolean",
+              "const": true
+            },
+            "clusterId": {
+              "description": "A cluster id built in, for halves sold together (an id the app sets beats it).",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "clusterIdLock": {
+              "description": "The app cannot change the built-in cluster id.",
+              "type": "boolean"
+            },
+            "clusterKey": {
+              "description": "Who makes the cluster key that signs the election: the app (default) or the devices; off runs an unauthenticated election. The key itself is never in a file.",
+              "type": "string",
+              "enum": [
+                "app",
+                "device",
+                "off"
+              ]
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": {},
@@ -26050,9 +26706,6 @@
             }
           },
           "additionalProperties": false
-        },
-        "split": {
-          "type": "boolean"
         },
         "storage": {
           "type": "string",
@@ -26339,7 +26992,10 @@
                     "minimum": 0,
                     "maximum": 100
                   }
-                ]
+                ],
+                "items": false,
+                "minItems": 2,
+                "maxItems": 2
               }
             }
           },
@@ -26487,7 +27143,11 @@
                 "properties": {
                   "transport": {
                     "type": "string",
-                    "const": "ble-peer"
+                    "enum": [
+                      "ble-peer",
+                      "esb-peer"
+                    ],
+                    "description": "The radio the halves talk over: BLE (§8.5) or ESB (§8.4)."
                   },
                   "sideStrap": {
                     "description": "Side strap pin fixed by the PCB: asserted = right half.",
@@ -26508,7 +27168,7 @@
                 "required": [
                   "transport"
                 ],
-                "description": "A same-image split's BLE peer link (remappr,cluster-port, §8.5): half to half over BLE, single-chip nRF only. Pairing adds at least 7.5 ms: not for gaming."
+                "description": "A same-image split's radio peer link (remappr,cluster-port): half to half over BLE (§8.5; adds at least 7.5 ms, not for gaming) or ESB (§8.4), single-chip nRF only."
               },
               {
                 "type": "object",
@@ -26629,12 +27289,63 @@
                 "maximum": 100
               },
               "description": "RF channels (0..100, no duplicates, at least 8) the dongle seeds its hop map from (the first 8) and a node hunts; dongle and node should agree."
+            },
+            "txPowerDbm": {
+              "description": "Transmit power of every 2.4 GHz frame, dBm (default +8 on the nRF52840, else 0).",
+              "type": "integer",
+              "minimum": -40,
+              "maximum": 8
+            },
+            "autoPair": {
+              "description": "Pair with a dongle on its own while unbonded (default on); off waits for a pair request.",
+              "type": "boolean"
+            },
+            "rateCapHz": {
+              "description": "A mouse: the highest report rate over the dongle, Hz (default 1000).",
+              "type": "integer",
+              "minimum": 125,
+              "maximum": 8000
+            },
+            "gamepad": {
+              "description": "A dongle: its gamepad interface for joysticks paired over the radio (default on).",
+              "type": "boolean"
             }
           },
-          "required": [
-            "channelSeed"
-          ],
-          "description": "2.4 GHz radio facts (remappr,radio-config)."
+          "additionalProperties": false,
+          "description": "2.4 GHz radio facts (remappr,radio-config) and build settings."
+        },
+        "ble": {
+          "description": "Bluetooth host link settings (needs \"ble\" in the wireless list).",
+          "type": "object",
+          "properties": {
+            "appearance": {
+              "description": "What a host shows the device as (BLE GAP appearance; default keyboard).",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "hid",
+                    "keyboard",
+                    "mouse",
+                    "joystick",
+                    "gamepad"
+                  ]
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 65535
+                }
+              ]
+            },
+            "hosts": {
+              "description": "Hosts the device keeps a bond with, one per profile slot (default 5).",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            }
+          },
+          "additionalProperties": false
         },
         "buttons": {
           "type": "array",
@@ -26782,6 +27493,251 @@
             ],
             "description": "An analog slider on an ADC channel (remappr,slider)."
           }
+        },
+        "analogAxes": {
+          "type": "object",
+          "properties": {
+            "pollMs": {
+              "description": "How often the axes are read (default 15 ms).",
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "axes": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "adc": {
+                    "type": "object",
+                    "properties": {
+                      "adc": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Node label of the ADC, e.g. \"adc\" (nRF) or \"adc1\" (STM32)."
+                      },
+                      "channel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 31,
+                        "description": "ADC channel number."
+                      },
+                      "setup": {
+                        "description": "The channel node to write on the ADC. Leave it out when the board already configures the channel.",
+                        "type": "object",
+                        "properties": {
+                          "gain": {
+                            "type": "string",
+                            "pattern": "^ADC_GAIN_[0-9_]+$",
+                            "description": "zephyr,gain, e.g. \"ADC_GAIN_1_6\"."
+                          },
+                          "reference": {
+                            "type": "string",
+                            "pattern": "^ADC_REF_[A-Z0-9_]+$",
+                            "description": "zephyr,reference, e.g. \"ADC_REF_INTERNAL\"."
+                          },
+                          "acquisitionTime": {
+                            "description": "zephyr,acquisition-time (default ADC_ACQ_TIME_DEFAULT).",
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[A-Z][A-Z0-9_]*$"
+                              },
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            ]
+                          },
+                          "inputPositive": {
+                            "description": "zephyr,input-positive, e.g. \"NRF_SAADC_AIN4\"; required on nRF.",
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^[A-Z][A-Z0-9_]*$"
+                              },
+                              {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            ]
+                          },
+                          "resolution": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 24,
+                            "description": "zephyr,resolution in bits, e.g. 12. Required: without it the channel setup fails and the channel is never read."
+                          },
+                          "oversampling": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 8
+                          }
+                        },
+                        "required": [
+                          "gain",
+                          "reference",
+                          "resolution"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "adc",
+                      "channel"
+                    ],
+                    "description": "One ADC channel, for the board generator."
+                  },
+                  "axis": {
+                    "type": "string",
+                    "enum": [
+                      "x",
+                      "y",
+                      "z",
+                      "rx",
+                      "ry",
+                      "rz"
+                    ],
+                    "description": "The joystick axis it drives (INPUT_ABS_*)."
+                  },
+                  "inMin": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991,
+                    "description": "Raw ADC reading at one end."
+                  },
+                  "inMax": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991,
+                    "description": "Raw ADC reading at the other end."
+                  },
+                  "deadzone": {
+                    "description": "Raw counts around the centre that read as centred.",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "invert": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "adc",
+                  "axis",
+                  "inMin",
+                  "inMax"
+                ]
+              }
+            }
+          },
+          "required": [
+            "axes"
+          ],
+          "description": "A joystick's analog axes, one ADC channel each (Zephyr analog-axis)."
+        },
+        "inputLayout": {
+          "type": "object",
+          "properties": {
+            "form": {
+              "description": "The physical form; default: from the personality.",
+              "type": "string",
+              "enum": [
+                "keyboard",
+                "macropad",
+                "mouse",
+                "gamepad",
+                "flightstick"
+              ]
+            },
+            "controls": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "class": {
+                    "type": "string",
+                    "enum": [
+                      "key",
+                      "button",
+                      "encoder",
+                      "wheel",
+                      "sensor",
+                      "stick",
+                      "trigger",
+                      "hat",
+                      "axis",
+                      "slider",
+                      "display"
+                    ]
+                  },
+                  "shape": {
+                    "type": "string",
+                    "enum": [
+                      "auto",
+                      "key",
+                      "round",
+                      "pill",
+                      "stick",
+                      "dpad",
+                      "hat",
+                      "trigger",
+                      "trigger-side",
+                      "wheel",
+                      "ring",
+                      "knob",
+                      "sensor",
+                      "mouse-left",
+                      "mouse-right",
+                      "screen"
+                    ]
+                  },
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "w": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "h": {
+                    "type": "number",
+                    "exclusiveMinimum": 0
+                  },
+                  "r": {
+                    "description": "Rotation in degrees, clockwise.",
+                    "type": "number"
+                  },
+                  "position": {
+                    "description": "Binding position (a button's index).",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  }
+                },
+                "required": [
+                  "class",
+                  "x",
+                  "y",
+                  "w",
+                  "h"
+                ]
+              }
+            }
+          },
+          "required": [
+            "controls"
+          ],
+          "description": "Where every input of a mouse or joystick sits, for the app to draw it (remappr,input-layout). Key units, top-left corner, like keyboard.keys. A keyboard needs none."
         },
         "haptic": {
           "type": "object",
@@ -27053,6 +28009,25 @@
                   "app"
                 ]
               }
+            },
+            "safeMode": {
+              "description": "Safe mode after a crash loop (a keyboard with a safe-boot button).",
+              "type": "object",
+              "properties": {
+                "threshold": {
+                  "description": "Boots that never get marked good before the next one starts in safe mode (default 3).",
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 255
+                },
+                "markGoodMs": {
+                  "description": "Uptime after which a boot counts as good, in ms (default 8000).",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "additionalProperties": false
             }
           },
           "additionalProperties": false
@@ -27086,6 +28061,37 @@
         "usb": {
           "type": "object",
           "properties": {
+            "vendorId": {
+              "description": "USB vendor id the board maker owns, hex e.g. \"0x1234\" (USB-IF, a chip vendor's PID program, or pid.codes for open hardware). Default: the firmware's development VID 0x1209, for development only.",
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{1,4}$"
+            },
+            "productId": {
+              "description": "USB product id under that vendor id, hex e.g. \"0x0001\". Default: the firmware's development PID for the image.",
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{1,4}$"
+            },
+            "manufacturer": {
+              "description": "USB manufacturer string. Default: the firmware's (\"Remappr\").",
+              "type": "string",
+              "pattern": "^[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]{1,126}$"
+            },
+            "product": {
+              "description": "USB product string; a BLE device advertises it as its name too (29 bytes at most then). Default: the firmware's for the image (\"Remappr Keyboard\"…).",
+              "type": "string",
+              "pattern": "^[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]{1,126}$"
+            },
+            "dfuProductId": {
+              "description": "USB product id of MCUboot's DFU mode (board.update.mcubootDfu \"usb\") under board.usb.vendorId, hex. Default: 0x0005.",
+              "type": "string",
+              "pattern": "^0x[0-9a-fA-F]{1,4}$"
+            },
+            "maxPowerMa": {
+              "description": "Bus power the device asks the host for, mA (default 500).",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 500
+            },
             "maximumSpeed": {
               "description": "The speed the USB device enumerates at (default: the controller's).",
               "type": "string",
@@ -27246,9 +28252,6 @@
                   }
                 },
                 "additionalProperties": false
-              },
-              "split": {
-                "type": "boolean"
               },
               "storage": {
                 "type": "string",
@@ -27535,7 +28538,10 @@
                           "minimum": 0,
                           "maximum": 100
                         }
-                      ]
+                      ],
+                      "items": false,
+                      "minItems": 2,
+                      "maxItems": 2
                     }
                   }
                 },
@@ -27683,7 +28689,11 @@
                       "properties": {
                         "transport": {
                           "type": "string",
-                          "const": "ble-peer"
+                          "enum": [
+                            "ble-peer",
+                            "esb-peer"
+                          ],
+                          "description": "The radio the halves talk over: BLE (§8.5) or ESB (§8.4)."
                         },
                         "sideStrap": {
                           "description": "Side strap pin fixed by the PCB: asserted = right half.",
@@ -27704,7 +28714,7 @@
                       "required": [
                         "transport"
                       ],
-                      "description": "A same-image split's BLE peer link (remappr,cluster-port, §8.5): half to half over BLE, single-chip nRF only. Pairing adds at least 7.5 ms: not for gaming."
+                      "description": "A same-image split's radio peer link (remappr,cluster-port): half to half over BLE (§8.5; adds at least 7.5 ms, not for gaming) or ESB (§8.4), single-chip nRF only."
                     },
                     {
                       "type": "object",
@@ -27825,12 +28835,63 @@
                       "maximum": 100
                     },
                     "description": "RF channels (0..100, no duplicates, at least 8) the dongle seeds its hop map from (the first 8) and a node hunts; dongle and node should agree."
+                  },
+                  "txPowerDbm": {
+                    "description": "Transmit power of every 2.4 GHz frame, dBm (default +8 on the nRF52840, else 0).",
+                    "type": "integer",
+                    "minimum": -40,
+                    "maximum": 8
+                  },
+                  "autoPair": {
+                    "description": "Pair with a dongle on its own while unbonded (default on); off waits for a pair request.",
+                    "type": "boolean"
+                  },
+                  "rateCapHz": {
+                    "description": "A mouse: the highest report rate over the dongle, Hz (default 1000).",
+                    "type": "integer",
+                    "minimum": 125,
+                    "maximum": 8000
+                  },
+                  "gamepad": {
+                    "description": "A dongle: its gamepad interface for joysticks paired over the radio (default on).",
+                    "type": "boolean"
                   }
                 },
-                "required": [
-                  "channelSeed"
-                ],
-                "description": "2.4 GHz radio facts (remappr,radio-config)."
+                "additionalProperties": false,
+                "description": "2.4 GHz radio facts (remappr,radio-config) and build settings."
+              },
+              "ble": {
+                "description": "Bluetooth host link settings (needs \"ble\" in the wireless list).",
+                "type": "object",
+                "properties": {
+                  "appearance": {
+                    "description": "What a host shows the device as (BLE GAP appearance; default keyboard).",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "hid",
+                          "keyboard",
+                          "mouse",
+                          "joystick",
+                          "gamepad"
+                        ]
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 65535
+                      }
+                    ]
+                  },
+                  "hosts": {
+                    "description": "Hosts the device keeps a bond with, one per profile slot (default 5).",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  }
+                },
+                "additionalProperties": false
               },
               "buttons": {
                 "type": "array",
@@ -27978,6 +29039,251 @@
                   ],
                   "description": "An analog slider on an ADC channel (remappr,slider)."
                 }
+              },
+              "analogAxes": {
+                "type": "object",
+                "properties": {
+                  "pollMs": {
+                    "description": "How often the axes are read (default 15 ms).",
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "axes": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "adc": {
+                          "type": "object",
+                          "properties": {
+                            "adc": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "Node label of the ADC, e.g. \"adc\" (nRF) or \"adc1\" (STM32)."
+                            },
+                            "channel": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 31,
+                              "description": "ADC channel number."
+                            },
+                            "setup": {
+                              "description": "The channel node to write on the ADC. Leave it out when the board already configures the channel.",
+                              "type": "object",
+                              "properties": {
+                                "gain": {
+                                  "type": "string",
+                                  "pattern": "^ADC_GAIN_[0-9_]+$",
+                                  "description": "zephyr,gain, e.g. \"ADC_GAIN_1_6\"."
+                                },
+                                "reference": {
+                                  "type": "string",
+                                  "pattern": "^ADC_REF_[A-Z0-9_]+$",
+                                  "description": "zephyr,reference, e.g. \"ADC_REF_INTERNAL\"."
+                                },
+                                "acquisitionTime": {
+                                  "description": "zephyr,acquisition-time (default ADC_ACQ_TIME_DEFAULT).",
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[A-Z][A-Z0-9_]*$"
+                                    },
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  ]
+                                },
+                                "inputPositive": {
+                                  "description": "zephyr,input-positive, e.g. \"NRF_SAADC_AIN4\"; required on nRF.",
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "pattern": "^[A-Z][A-Z0-9_]*$"
+                                    },
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  ]
+                                },
+                                "resolution": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 24,
+                                  "description": "zephyr,resolution in bits, e.g. 12. Required: without it the channel setup fails and the channel is never read."
+                                },
+                                "oversampling": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 8
+                                }
+                              },
+                              "required": [
+                                "gain",
+                                "reference",
+                                "resolution"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "adc",
+                            "channel"
+                          ],
+                          "description": "One ADC channel, for the board generator."
+                        },
+                        "axis": {
+                          "type": "string",
+                          "enum": [
+                            "x",
+                            "y",
+                            "z",
+                            "rx",
+                            "ry",
+                            "rz"
+                          ],
+                          "description": "The joystick axis it drives (INPUT_ABS_*)."
+                        },
+                        "inMin": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Raw ADC reading at one end."
+                        },
+                        "inMax": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991,
+                          "description": "Raw ADC reading at the other end."
+                        },
+                        "deadzone": {
+                          "description": "Raw counts around the centre that read as centred.",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "invert": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "adc",
+                        "axis",
+                        "inMin",
+                        "inMax"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "axes"
+                ],
+                "description": "A joystick's analog axes, one ADC channel each (Zephyr analog-axis)."
+              },
+              "inputLayout": {
+                "type": "object",
+                "properties": {
+                  "form": {
+                    "description": "The physical form; default: from the personality.",
+                    "type": "string",
+                    "enum": [
+                      "keyboard",
+                      "macropad",
+                      "mouse",
+                      "gamepad",
+                      "flightstick"
+                    ]
+                  },
+                  "controls": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "class": {
+                          "type": "string",
+                          "enum": [
+                            "key",
+                            "button",
+                            "encoder",
+                            "wheel",
+                            "sensor",
+                            "stick",
+                            "trigger",
+                            "hat",
+                            "axis",
+                            "slider",
+                            "display"
+                          ]
+                        },
+                        "shape": {
+                          "type": "string",
+                          "enum": [
+                            "auto",
+                            "key",
+                            "round",
+                            "pill",
+                            "stick",
+                            "dpad",
+                            "hat",
+                            "trigger",
+                            "trigger-side",
+                            "wheel",
+                            "ring",
+                            "knob",
+                            "sensor",
+                            "mouse-left",
+                            "mouse-right",
+                            "screen"
+                          ]
+                        },
+                        "x": {
+                          "type": "number"
+                        },
+                        "y": {
+                          "type": "number"
+                        },
+                        "w": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "h": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "r": {
+                          "description": "Rotation in degrees, clockwise.",
+                          "type": "number"
+                        },
+                        "position": {
+                          "description": "Binding position (a button's index).",
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 32
+                        }
+                      },
+                      "required": [
+                        "class",
+                        "x",
+                        "y",
+                        "w",
+                        "h"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "controls"
+                ],
+                "description": "Where every input of a mouse or joystick sits, for the app to draw it (remappr,input-layout). Key units, top-left corner, like keyboard.keys. A keyboard needs none."
               },
               "haptic": {
                 "type": "object",
@@ -28249,6 +29555,25 @@
                         "app"
                       ]
                     }
+                  },
+                  "safeMode": {
+                    "description": "Safe mode after a crash loop (a keyboard with a safe-boot button).",
+                    "type": "object",
+                    "properties": {
+                      "threshold": {
+                        "description": "Boots that never get marked good before the next one starts in safe mode (default 3).",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 255
+                      },
+                      "markGoodMs": {
+                        "description": "Uptime after which a boot counts as good, in ms (default 8000).",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "additionalProperties": false
@@ -28282,6 +29607,37 @@
               "usb": {
                 "type": "object",
                 "properties": {
+                  "vendorId": {
+                    "description": "USB vendor id the board maker owns, hex e.g. \"0x1234\" (USB-IF, a chip vendor's PID program, or pid.codes for open hardware). Default: the firmware's development VID 0x1209, for development only.",
+                    "type": "string",
+                    "pattern": "^0x[0-9a-fA-F]{1,4}$"
+                  },
+                  "productId": {
+                    "description": "USB product id under that vendor id, hex e.g. \"0x0001\". Default: the firmware's development PID for the image.",
+                    "type": "string",
+                    "pattern": "^0x[0-9a-fA-F]{1,4}$"
+                  },
+                  "manufacturer": {
+                    "description": "USB manufacturer string. Default: the firmware's (\"Remappr\").",
+                    "type": "string",
+                    "pattern": "^[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]{1,126}$"
+                  },
+                  "product": {
+                    "description": "USB product string; a BLE device advertises it as its name too (29 bytes at most then). Default: the firmware's for the image (\"Remappr Keyboard\"…).",
+                    "type": "string",
+                    "pattern": "^[\\x20\\x21\\x23-\\x5b\\x5d-\\x7e]{1,126}$"
+                  },
+                  "dfuProductId": {
+                    "description": "USB product id of MCUboot's DFU mode (board.update.mcubootDfu \"usb\") under board.usb.vendorId, hex. Default: 0x0005.",
+                    "type": "string",
+                    "pattern": "^0x[0-9a-fA-F]{1,4}$"
+                  },
+                  "maxPowerMa": {
+                    "description": "Bus power the device asks the host for, mA (default 500).",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 500
+                  },
                   "maximumSpeed": {
                     "description": "The speed the USB device enumerates at (default: the controller's).",
                     "type": "string",
@@ -28390,6 +29746,27 @@
               "description": "The peripheral's node label (\"usart2\", \"uart0\").",
               "type": "string",
               "minLength": 1
+            },
+            "nodeId": {
+              "description": "This node's static node-bus id (the main is 0); a fixed member sets its own.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65534
+            },
+            "priority": {
+              "description": "With failover \"election\": this node's election priority, higher wins (default 0).",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "failover": {
+              "description": "When the main is lost: none; degrade (followers go standalone); election (a scored, authenticated election picks a new main).",
+              "type": "string",
+              "enum": [
+                "none",
+                "degrade",
+                "election"
+              ]
             }
           },
           "required": [
@@ -28401,12 +29778,6 @@
         "wireless": {
           "type": "object",
           "properties": {
-            "role": {
-              "type": "string",
-              "enum": [
-                "receiver"
-              ]
-            },
             "protocols": {
               "type": "array",
               "items": {
@@ -28469,13 +29840,6 @@
                 "ble",
                 "i2c",
                 "spi"
-              ]
-            },
-            "main": {
-              "type": "string",
-              "enum": [
-                "left",
-                "right"
               ]
             }
           },

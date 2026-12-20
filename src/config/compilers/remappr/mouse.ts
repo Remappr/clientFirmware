@@ -158,6 +158,7 @@ const SYSTEM_ACTIONS = {
     batteryShow: SystemAction.battery_show,
     unpair: SystemAction.unpair,
     peerPair: SystemAction.peer_pair,
+    factoryReset: SystemAction.factory_reset,
 } as const
 type SystemButtonAction = keyof typeof SYSTEM_ACTIONS
 const SYSTEM_BY_CODE = new Map<number, SystemButtonAction>(

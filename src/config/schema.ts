@@ -317,6 +317,9 @@ export const ActionObjectSchema = z.discriminatedUnion('type', [
         .object({ type: z.literal('peer_pair') })
         .describe('Pair the two halves over their wireless peer link.'),
     z
+        .object({ type: z.literal('factory_reset') })
+        .describe('Wipe the config, bonds and cluster settings, then reboot.'),
+    z
         .object({ type: z.literal('studio_unlock') })
         .describe('Unlock the keyboard for ZMK Studio live editing.'),
     z
@@ -1479,6 +1482,7 @@ export const MouseButtonActionSchema = z
             'batteryShow',
             'unpair',
             'peerPair',
+            'factoryReset',
         ]),
         dpi: DPI.optional(),
     })
@@ -2215,6 +2219,7 @@ export const JoystickButtonActionSchema = z
         z.object({ action: z.literal('batteryShow') }),
         z.object({ action: z.literal('unpair') }),
         z.object({ action: z.literal('peerPair') }),
+        z.object({ action: z.literal('factoryReset') }),
         z.object({
             action: z.literal('axis'),
             axis: z.enum(JOYSTICK_AXES),

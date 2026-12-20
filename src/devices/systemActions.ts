@@ -12,10 +12,14 @@ export const UNPAIR_ACTION = 'sys:unpair'
 /** The catalog id of "pair the halves over their peer link". */
 export const PEER_PAIR_ACTION = 'sys:peerpair'
 
+/** The catalog id of "wipe the config, bonds and cluster settings, then reboot". */
+export const FACTORY_RESET_ACTION = 'sys:factoryreset'
+
 export const SYSTEM_ACTIONS = {
     batteryShow: { id: BATTERY_SHOW_ACTION, label: 'Show battery' },
     unpair: { id: UNPAIR_ACTION, label: 'Unpair (forget dongle)' },
     peerPair: { id: PEER_PAIR_ACTION, label: 'Pair halves' },
+    factoryReset: { id: FACTORY_RESET_ACTION, label: 'Factory reset' },
 } as const
 
 export type SystemActionName = keyof typeof SYSTEM_ACTIONS

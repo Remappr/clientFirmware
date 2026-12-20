@@ -54,6 +54,8 @@ const KEYWORD_ACTIONS: Record<string, Obj> = {
     battery_show: { type: 'battery_show' },
     peerpair: { type: 'peer_pair' },
     peer_pair: { type: 'peer_pair' },
+    factoryreset: { type: 'factory_reset' },
+    factory_reset: { type: 'factory_reset' },
     graveescape: { type: 'grave_escape' },
     grave_escape: { type: 'grave_escape' },
     layerlock: { type: 'layer_lock' },
@@ -437,6 +439,7 @@ const KEYWORD_BY_TYPE: Record<string, string> = {
     soft_off: 'softoff',
     battery_show: 'battery',
     peer_pair: 'peerpair',
+    factory_reset: 'factoryreset',
     grave_escape: 'graveescape',
     layer_lock: 'layerlock',
 }

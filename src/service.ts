@@ -554,6 +554,11 @@ export interface MembersApi {
      *  with control auth on opens read-only (a sealed frame does not fit the
      *  relay); otherwise edits go through. The view borrows this transport. */
     open(uid: string): Promise<KeyboardService>
+    /** After the user removes a member: the coordinator (`via`, 0 = this
+     *  device) makes a new cluster key and sends it to the members left
+     *  (CLUSTER.REKEY, sealed). Only an image that makes its own key serves it
+     *  (it lists the verb in its manifest); rejects off the coordinator. */
+    rekey(via?: number): Promise<void>
 }
 
 export interface NodesApi {

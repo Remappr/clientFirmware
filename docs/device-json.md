@@ -116,7 +116,7 @@ written short or long (both are read):
 when it reads as one, else a layer name (`"layer:Shift"` forces a layer).
 Keywords: `___`/`transparent`, `xxx`/`none`, `capsword`/`capsWord`,
 `repeat`/`keyRepeat`, `altrepeat`/`altRepeat`, `bootloader`, `reset`,
-`softoff`/`softOff`, `battery`/`batteryShow`, `peerpair`/`peerPair`,
+`softoff`/`softOff`, `battery`/`batteryShow`, `peerpair`/`peerPair`, `factoryreset`/`factoryReset`,
 `graveescape`/`graveEscape`, `layerlock`/`layerLock`, `studiounlock`/`studioUnlock`.
 The v2-sugar strings (`"mo:fn"`) and v1 action objects (`{"type": ...}`) still load.
 

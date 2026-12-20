@@ -1797,6 +1797,34 @@ export const CATALOG_DATA: CatalogData = {
                     ]
                 ]
             }
+        },
+        {
+            "id": 153,
+            "name": "factoryreset",
+            "const": "FACTORYRESET",
+            "family": "core",
+            "category": "system",
+            "summary": "Wipe the config, bonds and cluster settings, then reboot",
+            "params": [],
+            "recommendedFor": [
+                "joystick",
+                "keyboard",
+                "mouse"
+            ],
+            "requires": [],
+            "token": true,
+            "editor": "binding",
+            "latches": false,
+            "alias": {
+                "target": "system",
+                "targetId": 16,
+                "fixed": [
+                    [
+                        "tap",
+                        "FACTORY_RESET"
+                    ]
+                ]
+            }
         }
     ],
     "tables": [

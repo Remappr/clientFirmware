@@ -19,6 +19,7 @@ import {
     REMAPPR_KIND_BATTERY_SHOW,
     REMAPPR_KIND_KEPT,
     REMAPPR_KIND_PEER_PAIR,
+    REMAPPR_KIND_FACTORY_RESET,
     REMAPPR_KIND_TRANSPARENT,
 } from './actions'
 import { lowerConfigToNeutral, raiseNeutralToConfig } from './configBridge'
@@ -65,6 +66,24 @@ describe('config bridge: pair halves', () => {
         expect(layers[0].keys[0].label.primary).toBe('Pair Halves')
         const raised = raiseNeutralToConfig(layers, PAIR)
         expect(raised.layers[0].bindings[0]).toEqual({ type: 'peer_pair' })
+    })
+})
+
+describe('config bridge: factory reset', () => {
+    const FR = parseKeymap(`{
+        "schemaVersion": 1, "kind": "remappr.keymap",
+        "meta": { "name": "F", "target": "remappr" },
+        "keyboard": { "id": "f", "name": "F", "keys": [{"x":0,"y":0}] },
+        "layers": [{ "name": "base", "bindings": [{ "type": "factory_reset" }] }]
+    }`)
+
+    it('lowers factory_reset to its own kind and raises it back', () => {
+        const { layers, diagnostics } = lowerConfigToNeutral(FR)
+        expect(diagnostics).toHaveLength(0)
+        expect(layers[0].keys[0].kind).toBe(REMAPPR_KIND_FACTORY_RESET)
+        expect(layers[0].keys[0].label.primary).toBe('Factory Reset')
+        const raised = raiseNeutralToConfig(layers, FR)
+        expect(raised.layers[0].bindings[0]).toEqual({ type: 'factory_reset' })
     })
 })
 

@@ -109,7 +109,10 @@
                 "minimum": 0,
                 "maximum": 65535
               }
-            ]
+            ],
+            "items": false,
+            "minItems": 2,
+            "maxItems": 2
           }
         },
         "invertX": {
@@ -169,6 +172,12 @@
           "minimum": 0,
           "maximum": 4
         },
+        "reportRateHz": {
+          "description": "The report rate the mouse starts at, Hz (0 = unpaced). A rate set on the device wins over it.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8000
+        },
         "buttonActions": {
           "description": "Mouse image only: what physical button i does instead of what buttonMap says; null = the button map.",
           "minItems": 8,
@@ -189,7 +198,8 @@
                       "sniper",
                       "batteryShow",
                       "unpair",
-                      "peerPair"
+                      "peerPair",
+                      "factoryReset"
                     ]
                   },
                   "dpi": {
@@ -419,6 +429,18 @@
                       "action": {
                         "type": "string",
                         "const": "peerPair"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "factoryReset"
                       }
                     },
                     "required": [
@@ -714,6 +736,36 @@
         ]
       },
       "description": "What each display shows: its part index and its pages (TBL_DISPLAY)."
+    },
+    "update": {
+      "type": "object",
+      "properties": {
+        "confirmWindowS": {
+          "description": "Seconds a new image has to pass its checks before it reverts (5..600; default 60).",
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 600
+        },
+        "confirmChecks": {
+          "description": "What a new image waits for before it keeps itself: usb (a host configured it), app (the app confirmed it). Default: the board's.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "usb",
+              "app"
+            ]
+          }
+        },
+        "bootloaderRoute": {
+          "description": "The update route the bootloader key enters (default: the first software can enter).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 254
+        }
+      },
+      "additionalProperties": false,
+      "description": "How a firmware update confirms itself. A field left out keeps the firmware default."
     }
   },
   "required": [

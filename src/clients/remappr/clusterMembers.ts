@@ -156,5 +156,14 @@ export function buildMembersApi(rpc: RemapprRpc, opts: { viaNodes?: boolean } = 
             if (!m) throw new Error('No cluster member with this id is connected')
             return openMember(rpc, m)
         },
+        async rekey(via = 0): Promise<void> {
+            const r = await rpc.callMutation(
+                Namespace.CLUSTER,
+                ClusterVerb.REKEY,
+                undefined,
+                via ? { targetNode: via } : undefined,
+            )
+            if (r.status !== Status.OK) throw new Error(`CLUSTER.REKEY → ${statusName(r.status)}`)
+        },
     }
 }

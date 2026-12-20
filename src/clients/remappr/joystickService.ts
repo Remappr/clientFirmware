@@ -379,6 +379,8 @@ export class RemapprJoystickService extends KeylessServiceBase {
             // the peer link); gate on the CLUSTER.PEER_PAIR manifest verb once
             // the services read the manifest.
             peerPair: radio || bound('peerPair'),
+            // Every image has it (shared device runtime), radio or not.
+            factoryReset: true,
         }
         return (Object.keys(offered) as SystemActionName[]).filter((n) => offered[n])
     }
