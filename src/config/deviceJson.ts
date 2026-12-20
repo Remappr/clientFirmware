@@ -13,7 +13,7 @@
 //   board    v1 board + ws2812, wireless, coproc, axes, form, controls
 //   keys     [x, y, row, col, {extra}?] | [x, y, "pin", {extra}?] | objects; omitted = matrix grid
 //   layout   keyboard leftovers: encoders/sliders geometry, parts, options, legacy pins
-//   defaults, layers {name: keys | {keys, encoders, sliders, description}}
+//   defaults, layers {name: keys | {keys, encoders, sliders, rgb, description}}
 //   holdTaps / tapDances / modMorphs / macros (dicts), combos, conditionalLayers,
 //   keyOverrides, leaderSequences, autocorrect (map), altRepeat (key pairs),
 //   actionBindings, lighting, mouse, radio, power, displays, parts, joystick, dongle
@@ -24,7 +24,12 @@
 // short or long name: {"mo": "fn"} = {"momentary": "fn"}.
 
 import { HID_USAGE_BY_CANONICAL } from '../catalog/entries'
+import { LINK_KNOB_WORDS, LinkProfileKnob } from '../clients/remappr/protocol'
+import { boardWithoutDefaults } from './canonicalize'
 import { resolveKeycode, resolveModifier, type Modifier } from './keycodes'
+import { liftTransform } from './matrix'
+import { socOf } from './compilers/remappr/boardPins'
+import { withoutNameProduct } from './canonicalize'
 import { migrateAction, migrateMacroStep } from './migrate'
 import { FRIENDLY_MOD, toSurfaceObject } from './serialize'
 import type { ConfigKeymap } from './types'
@@ -379,6 +384,43 @@ function isGrid(keys: Obj[], board: unknown): boolean {
     })
 }
 
+/* ── encoder keys: {"encoder": i} on the key is the knob slot ─────────────── */
+
+/** Keys with `encoder: i` are knob i's key (element "encoder"); without a
+ *  written `layout.encoders`, the slots sit on those keys. */
+function encodersFromV2(keyboard: Obj): Obj[] {
+    const keys = keyboard.keys as Obj[]
+    const slots: Obj[] = []
+    const out = keys.map((k, i) => {
+        if (!isObj(k) || typeof k.encoder !== 'number') return k
+        const { encoder, ...rest } = k
+        slots[encoder as number] = { x: rest.x ?? 0, y: rest.y ?? 0, key: i }
+        return { ...rest, element: 'encoder' }
+    })
+    if (keyboard.encoders === undefined && slots.length) keyboard.encoders = slots
+    return out
+}
+
+/** The keys with each knob slot that only sits on its key folded back into
+ *  `encoder: i`; such slots leave `keyboard.encoders` (in place, on a copy). */
+function encodersToV2(kb: Obj): Obj[] {
+    const keys = ((Array.isArray(kb.keys) ? kb.keys : []) as Obj[]).map((k) => ({ ...k }))
+    const slots = Array.isArray(kb.encoders) ? (kb.encoders as Obj[]) : []
+    const onKey = (s: Obj): boolean => {
+        const k = isObj(s) && typeof s.key === 'number' ? keys[s.key] : undefined
+        return !!k && Object.keys(s).length === 3 && k.element === 'encoder' && (k.x ?? 0) === s.x && (k.y ?? 0) === s.y
+    }
+    const encoderKeys = keys.filter((k) => k.element === 'encoder').length
+    if (!slots.length || !slots.every(onKey) || encoderKeys !== slots.length) return keys
+    slots.forEach((s, i) => {
+        const k = keys[s.key as number]
+        delete k.element
+        k.encoder = i
+    })
+    delete kb.encoders
+    return keys
+}
+
 /* ── behaviors ─────────────────────────────────────────────────────────────── */
 
 const dict = (arr: unknown, lift: (def: Obj) => unknown): Obj | undefined => {
@@ -399,6 +441,7 @@ const HOLD_TAP_FIELDS = [
     'requirePriorIdleMs',
     'holdTriggerKeyPositions',
     'holdTriggerOnRelease',
+    'holdWhileUndecided',
     'retroTap',
 ] as const
 
@@ -486,15 +529,92 @@ function usageForKey(k: unknown): unknown {
 
 /* ── board / node / communication ──────────────────────────────────────────── */
 
+/* ── buttons and axes: what a v2 file may leave out ───────────────────────── */
+
+/** An nRF SAADC channel read against VDD/4 at 12 bits, on AIN<channel>: what a
+ *  joystick's pot axis uses. A v2 axis with `"adc": <channel>` means this.
+ *  shortcut: nRF only (by controller name); other SoCs write the channel out. */
+function nrfAxisAdc(channel: number): Obj {
+    return {
+        adc: 'adc',
+        channel,
+        setup: { gain: 'ADC_GAIN_1_4', reference: 'ADC_REF_VDD_1_4', resolution: 12, inputPositive: `NRF_SAADC_AIN${channel}` },
+    }
+}
+
+/** Deep equality of two JSON values, key order ignored. */
+const sameJson = (a: unknown, b: unknown): boolean => {
+    if (isObj(a) && isObj(b)) {
+        const ka = Object.keys(a).filter((k) => a[k] !== undefined)
+        const kb = Object.keys(b).filter((k) => b[k] !== undefined)
+        return ka.length === kb.length && ka.every((k) => sameJson(a[k], b[k]))
+    }
+    if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => sameJson(x, b[i]))
+    return a === b
+}
+
+const fullScale = (adc: unknown): number => {
+    const res = isObj(adc) && isObj(adc.setup) ? Number(adc.setup.resolution ?? 12) : 12
+    return 2 ** res - 1
+}
+
+function axisFromV2(a: unknown, nrf: boolean): unknown {
+    if (!isObj(a)) return a
+    const adc = typeof a.adc === 'number' && nrf ? nrfAxisAdc(a.adc) : a.adc
+    return { ...a, adc, inMin: a.inMin ?? 0, inMax: a.inMax ?? fullScale(adc) }
+}
+
+function axisToV2(a: unknown, nrf: boolean): unknown {
+    if (!isObj(a)) return a
+    const out: Obj = { ...a }
+    const adc = a.adc as Obj
+    if (out.inMin === 0) delete out.inMin
+    if (out.inMax === fullScale(adc)) delete out.inMax
+    if (nrf && isObj(adc) && sameJson(adc, nrfAxisAdc(adc.channel as number))) out.adc = adc.channel
+    return out
+}
+
+/** A button's code without the INPUT_BTN_ prefix (`"SOUTH"`) is a button code. */
+const codeFromV2 = (c: unknown): unknown => (typeof c === 'string' && /^[A-Z][A-Z0-9_]*$/.test(c) && !c.startsWith('INPUT_') ? `INPUT_BTN_${c}` : c)
+const codeToV2 = (c: unknown): unknown => (typeof c === 'string' && c.startsWith('INPUT_BTN_') ? c.slice('INPUT_BTN_'.length) : c)
+
+/** Buttons on a board with no matrix are the keys in order: button i is key i. */
+function buttonsFromV2(buttons: unknown, matrix: boolean): unknown {
+    if (!Array.isArray(buttons)) return buttons
+    return buttons.map((btn, i) => {
+        if (!isObj(btn)) return btn
+        const out: Obj = { ...btn }
+        if (out.key === undefined && !matrix) out.key = i
+        if (out.code !== undefined) out.code = codeFromV2(out.code)
+        return out
+    })
+}
+
+function buttonsToV2(buttons: unknown, matrix: boolean): unknown {
+    if (!Array.isArray(buttons)) return buttons
+    return buttons.map((btn, i) => {
+        if (!isObj(btn)) return btn
+        const out: Obj = { ...btn }
+        if (out.key === i && !matrix) delete out.key
+        if (out.code !== undefined) out.code = codeToV2(out.code)
+        return out
+    })
+}
+
 function boardFromV2(b: Obj, km: Obj): Obj {
     const board = omit(b, ['ws2812', 'wireless', 'coproc', 'axes', 'form', 'controls'])
-    if (b.axes !== undefined) board.analogAxes = Array.isArray(b.axes) ? { axes: b.axes } : b.axes
+    const nrf = socOf(b.controller as string | undefined) === 'nrf'
+    if (b.buttons !== undefined) board.buttons = buttonsFromV2(b.buttons, b.matrix !== undefined)
+    const axes = Array.isArray(b.axes) ? { axes: b.axes } : b.axes
+    if (isObj(axes)) board.analogAxes = { ...axes, ...(Array.isArray(axes.axes) ? { axes: axes.axes.map((a) => axisFromV2(a, nrf)) } : {}) }
+    else if (axes !== undefined) board.analogAxes = axes
     if (b.form !== undefined || b.controls !== undefined) {
         board.inputLayout = { ...(b.form !== undefined ? { form: b.form } : {}), controls: b.controls ?? [] }
     }
     if (b.ws2812 !== undefined) {
         const kb = km.keyboard as Obj
-        kb.hardware = { ...(isObj(kb.hardware) ? kb.hardware : {}), ws2812: b.ws2812 }
+        const ws = isObj(b.ws2812) && b.ws2812.chainLength === undefined ? { ...b.ws2812, chainLength: zonesLength(b) } : b.ws2812
+        kb.hardware = { ...(isObj(kb.hardware) ? kb.hardware : {}), ws2812: ws }
     }
     const comm = (km.communication ?? {}) as Obj
     if (b.wireless !== undefined || b.coproc !== undefined) {
@@ -509,9 +629,12 @@ function boardFromV2(b: Obj, km: Obj): Obj {
 
 function boardToV2(board: Obj | undefined, km: Obj): Obj | undefined {
     const out: Obj = board ? omit(board, ['analogAxes', 'inputLayout']) : {}
+    const nrf = socOf(board?.controller as string | undefined) === 'nrf'
+    if (board?.buttons !== undefined) out.buttons = buttonsToV2(board.buttons, board.matrix !== undefined)
     if (board?.analogAxes !== undefined) {
         const a = board.analogAxes as Obj
-        out.axes = Object.keys(a).length === 1 && Array.isArray(a.axes) ? a.axes : a
+        const lifted = Array.isArray(a.axes) ? { ...a, axes: a.axes.map((x) => axisToV2(x, nrf)) } : a
+        out.axes = Object.keys(lifted).length === 1 && Array.isArray(lifted.axes) ? lifted.axes : lifted
     }
     if (isObj(board?.inputLayout)) {
         const il = board.inputLayout
@@ -519,15 +642,85 @@ function boardToV2(board: Obj | undefined, km: Obj): Obj | undefined {
         if (Array.isArray(il.controls) && il.controls.length > 0) out.controls = il.controls
     }
     const hw = isObj(km.keyboard) && isObj((km.keyboard as Obj).hardware) ? ((km.keyboard as Obj).hardware as Obj) : undefined
-    if (hw?.ws2812 !== undefined) out.ws2812 = hw.ws2812
+    if (hw?.ws2812 !== undefined) {
+        const ws = hw.ws2812 as Obj
+        out.ws2812 = ws.chainLength === zonesLength(out) ? omit(ws, ['chainLength']) : ws
+    }
     const w = isObj(km.communication) && isObj((km.communication as Obj).wireless) ? ((km.communication as Obj).wireless as Obj) : undefined
     if (w?.protocols !== undefined) out.wireless = w.protocols
     if (w?.coproc !== undefined) out.coproc = w.coproc
     return nonEmpty(out)
 }
 
+/** The LEDs the board's zones cover: a ws2812 chain length the file need not
+ *  write (plan rule 11). Undefined without zones. */
+function zonesLength(board: Obj): number | undefined {
+    const zones = Array.isArray(board.ledZones) ? (board.ledZones as Obj[]) : []
+    if (!zones.length) return undefined
+    return Math.max(...zones.map((z) => Number(z.offset ?? 0) + Number(z.length ?? 0)))
+}
+
+/* ── node.link: a profile name, or the profile with knobs by name ───────────── */
+
+const KNOB_NAMES = Object.keys(LinkProfileKnob) as (keyof typeof LinkProfileKnob)[]
+
+/** `"gaming"` or `{"profile": "gaming", "usartBaud": 1000000, "powerTier": "wired"}`
+ *  -> v1 linkProfile {profile, overrides[{knob, value}]}. A v1 `overrides` list
+ *  is read too. */
+function linkFromV2(link: unknown): unknown {
+    if (typeof link === 'string') return { profile: link }
+    if (!isObj(link)) return link
+    const overrides: unknown[] = Array.isArray(link.overrides) ? [...link.overrides] : []
+    for (const name of KNOB_NAMES) {
+        const v = link[name]
+        if (v === undefined) continue
+        const word = typeof v === 'string' ? LINK_KNOB_WORDS[name]?.indexOf(v) : undefined
+        overrides.push({ knob: LinkProfileKnob[name], value: word !== undefined && word >= 0 ? word : v })
+    }
+    return { profile: link.profile ?? 'balanced', ...(overrides.length ? { overrides } : {}) }
+}
+
+function linkToV2(lp: Obj): unknown {
+    const overrides = Array.isArray(lp.overrides) ? (lp.overrides as Obj[]) : []
+    if (!overrides.length) return lp.profile
+    const out: Obj = lp.profile !== 'balanced' ? { profile: lp.profile } : {}
+    const unnamed: Obj[] = []
+    for (const o of overrides) {
+        const name = KNOB_NAMES.find((k) => LinkProfileKnob[k] === o.knob)
+        if (!name || name in out) unnamed.push(o)
+        else out[name] = LINK_KNOB_WORDS[name]?.[o.value as number] ?? o.value
+    }
+    if (unnamed.length) out.overrides = unnamed
+    return out
+}
+
+/* ── buttonActions: by button index, an action alone as its name ─────────── */
+
+/** A mouse lists all 8 buttons; a joystick up to its last one. */
+const BUTTON_SLOTS: Record<string, number | undefined> = { mouse: 8, joystick: undefined }
+
+/** `{"4": "dpiCycle"}` -> the v1 list `[null, null, null, null, {action: "dpiCycle"}, ...]`. */
+function buttonActionsFromV2(section: unknown, kind: string): unknown {
+    if (!isObj(section) || !isObj(section.buttonActions)) return section
+    const entries = Object.entries(section.buttonActions).map(([k, v]) => [Number(k), typeof v === 'string' ? { action: v } : v] as const)
+    const n = BUTTON_SLOTS[kind] ?? Math.max(0, ...entries.map(([i]) => i + 1))
+    const list: unknown[] = Array.from({ length: n }, () => null)
+    for (const [i, v] of entries) list[i] = v
+    return { ...section, buttonActions: list }
+}
+
+function buttonActionsToV2(section: unknown): unknown {
+    if (!isObj(section) || !Array.isArray(section.buttonActions)) return section
+    const out: Obj = {}
+    section.buttonActions.forEach((v, i) => {
+        if (v === null || v === undefined) return
+        out[String(i)] = isObj(v) && Object.keys(v).length === 1 && typeof v.action === 'string' ? v.action : v
+    })
+    return { ...section, buttonActions: out }
+}
+
 /** v1 `node` keys that become top-level v2 sections. */
-const NODE_SECTIONS = ['mouse', 'radio', 'power', 'displays'] as const
+const NODE_SECTIONS = ['mouse', 'radio', 'power', 'displays', 'joystick', 'dongle'] as const
 
 /** Shield-style id of a name (board-gen's shieldSlug): `Pad 15` -> `pad_15`. */
 const slug = (s: unknown): string =>
@@ -537,12 +730,49 @@ const slug = (s: unknown): string =>
         .replace(/[^a-z0-9]+/g, '_')
         .replace(/^_+|_+$/g, '')
 
+/* ── what a v2 file may say that nothing reads yet ─────────────────────────── */
+
+const TOP_KEYS = new Set([
+    ...['remappr', '$schema', 'name', 'id', 'author', 'version', 'description', 'node', 'board', 'keys', 'layout'],
+    ...['defaults', 'layers', 'holdTaps', 'tapDances', 'modMorphs', 'macros', 'combos', 'conditionalLayers'],
+    ...['keyOverrides', 'leaderSequences', 'autocorrect', 'altRepeat', 'actionBindings', 'lighting'],
+    ...['mouse', 'radio', 'power', 'displays', 'joystick', 'dongle', 'parts', 'export', 'communication', 'host'],
+])
+const EXPORT_KEYS = new Set([
+    ...['target', 'vendorId', 'productId', 'features', 'firmwareConfig', 'vial', 'layouts', 'controller'],
+    ...['firmwareList', 'firmware'],
+])
+
+/** Fields of the v2 format the firmware cannot take yet (plan F1-F7), and
+ *  where they wait. Refused rather than dropped, so nothing is faked. */
+const NOT_YET: readonly [(v: Obj) => boolean, string][] = [
+    [(v) => v.host !== undefined, 'host.unicode (needs the unicode mode in the config, firmware F2)'],
+    [(v) => isObj(v.defaults) && (v.defaults.mouseKeyStep !== undefined || v.defaults.scrollStep !== undefined), 'defaults.mouseKeyStep / scrollStep (firmware F4)'],
+    [(v) => isObj(v.mouse) && v.mouse.reportRateHz !== undefined, 'mouse.reportRateHz (firmware F3)'],
+    [(v) => isObj(v.parts) && Object.keys(v.parts).some((k) => k !== 'sensor'), 'parts other than "sensor" (the firmware numbers parts by build order; part addressing by kind is not built)'],
+    [(v) => isObj(v.export) && Object.keys(v.export).some((k) => !EXPORT_KEYS.has(k)), 'export.zmk / export.qmk (not read yet)'],
+]
+
+/** Throws on what a v2 file says that would otherwise be dropped. */
+function refuseUnread(v: Obj): void {
+    const unknown = Object.keys(v).filter((k) => !TOP_KEYS.has(k))
+    const notYet = NOT_YET.filter(([has]) => has(v)).map(([, what]) => what)
+    if (!unknown.length && !notYet.length) return
+    throw new Error(
+        [
+            ...(unknown.length ? [`device JSON v2: unknown section${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => `"${k}"`).join(', ')}`] : []),
+            ...notYet.map((w) => `device JSON v2: not supported yet: ${w}`),
+        ].join('; '),
+    )
+}
+
 /* ── down: v2 -> v1 surface ────────────────────────────────────────────────── */
 
 /** Lower a device JSON v2 document to the v1 keymap surface (before validation). */
 export function fromDeviceJson(raw: unknown): unknown {
     if (!isDeviceJson(raw)) return raw
     const v = raw as Obj
+    refuseUnread(v)
     const name = String(v.name ?? '')
     const exp = isObj(v.export) ? v.export : {}
     const layout = isObj(v.layout) ? v.layout : {}
@@ -582,7 +812,7 @@ export function fromDeviceJson(raw: unknown): unknown {
 
     if (v.defaults !== undefined) km.defaults = v.defaults
 
-    // layers: {name: keys | {keys, encoders, sliders, description}} or a list.
+    // layers: {name: keys | {keys, encoders, sliders, rgb, description}} or a list.
     const layerEntries: [string, unknown][] = Array.isArray(v.layers)
         ? v.layers.map((l) => [String(isObj(l) ? l.name : ''), l])
         : isObj(v.layers)
@@ -601,12 +831,16 @@ export function fromDeviceJson(raw: unknown): unknown {
             )
         }
         if (body.sliders !== undefined) layer.sliders = body.sliders
+        if (body.rgb !== undefined) layer.rgb = body.rgb
         return layer
     })
     if ((km.layers as unknown[]).length === 0) km.layers = [{ name: 'base', bindings: [] }]
 
+    if (Array.isArray(keyboard.keys)) keyboard.keys = encodersFromV2(keyboard)
     if (!Array.isArray(keyboard.keys)) {
-        const n = Math.max(1, ...(km.layers as Obj[]).map((l) => (l.bindings as unknown[]).length))
+        // A board of buttons only has one key per button.
+        const buttons = isObj(v.board) && Array.isArray(v.board.buttons) && v.board.matrix === undefined ? v.board.buttons.length : 0
+        const n = Math.max(1, buttons, ...(km.layers as Obj[]).map((l) => (l.bindings as unknown[]).length))
         keyboard.keys = Array.from({ length: n }, (_, i) => ({ x: i, y: 0 }))
     }
 
@@ -654,13 +888,13 @@ export function fromDeviceJson(raw: unknown): unknown {
 
     // node: identity + cluster in `node`, settings as top-level sections.
     const n = isObj(v.node) ? v.node : {}
-    const node: Obj = omit(n, ['link', 'sides', 'bus', 'security'])
-    if (n.link !== undefined) node.linkProfile = typeof n.link === 'string' ? { profile: n.link } : n.link
+    const node: Obj = omit(n, ['link', 'sides', 'bus'])
+    if (n.link !== undefined) node.linkProfile = linkFromV2(n.link)
     if (n.sides !== undefined) node.clusterSides = n.sides
     if (n.bus !== undefined) {
         km.communication = { ...((km.communication as Obj | undefined) ?? {}), nodeBus: n.bus }
     }
-    for (const s of NODE_SECTIONS) if (v[s] !== undefined) node[s] = v[s]
+    for (const s of NODE_SECTIONS) if (v[s] !== undefined) node[s] = s in BUTTON_SLOTS ? buttonActionsFromV2(v[s], s) : v[s]
     if (isObj(v.parts) && isObj(v.parts.sensor)) {
         const { part, ...defaults } = v.parts.sensor
         node.sensor = { ...(part !== undefined ? { part } : {}), ...(Object.keys(defaults).length ? { defaults } : {}) }
@@ -681,7 +915,7 @@ const needsLayerList = (names: string[]): boolean =>
 /** Lift a v1 surface object (serialize's toSurfaceObject output) to device JSON v2. */
 export function toDeviceJson(s: Obj, style: DeviceJsonStyle = {}): Obj {
     const meta = (s.meta ?? {}) as Obj
-    const kb = (s.keyboard ?? {}) as Obj
+    const kb = { ...((s.keyboard ?? {}) as Obj) }
     const out: Obj = { remappr: 2, name: meta.name }
     if (kb.id !== undefined && kb.id !== (slug(meta.name) || meta.name)) out.id = kb.id
     Object.assign(out, pick(meta, ['author', 'version', 'description']))
@@ -689,10 +923,7 @@ export function toDeviceJson(s: Obj, style: DeviceJsonStyle = {}): Obj {
     // node
     const n = isObj(s.node) ? s.node : {}
     const node: Obj = omit(n, ['linkProfile', 'clusterSides', 'sensor', ...NODE_SECTIONS])
-    if (isObj(n.linkProfile)) {
-        const lp = n.linkProfile
-        node.link = Object.keys(lp).length === 1 && lp.profile !== undefined ? lp.profile : lp
-    }
+    if (isObj(n.linkProfile)) node.link = linkToV2(n.linkProfile)
     if (n.clusterSides !== undefined) node.sides = n.clusterSides
     const comm = isObj(s.communication) ? s.communication : undefined
     if (comm?.nodeBus !== undefined) node.bus = comm.nodeBus
@@ -708,7 +939,7 @@ export function toDeviceJson(s: Obj, style: DeviceJsonStyle = {}): Obj {
     if (Object.keys(restComm).length > 0) out.communication = restComm
 
     // keys
-    const keys = (Array.isArray(kb.keys) ? kb.keys : []) as Obj[]
+    const keys = encodersToV2(kb)
     const form = style.keys ?? 'tuple'
     if (!(form === 'grid' && isGrid(keys, s.board))) {
         out.keys = keys.map((k) => keyToV2(k, form === 'object' ? 'object' : 'tuple'))
@@ -736,6 +967,7 @@ export function toDeviceJson(s: Obj, style: DeviceJsonStyle = {}): Obj {
             })
         }
         if (l.sliders !== undefined) extra.sliders = l.sliders
+        if (l.rgb !== undefined) extra.rgb = l.rgb
         return [String(l.name), Object.keys(extra).length > 0 ? { keys: cells, ...extra } : cells] as const
     })
     if (needsLayerList(lifted.map(([nm]) => nm))) {
@@ -783,7 +1015,7 @@ export function toDeviceJson(s: Obj, style: DeviceJsonStyle = {}): Obj {
     if (s.actionBindings !== undefined) out.actionBindings = s.actionBindings
     if (kb.lighting !== undefined) out.lighting = kb.lighting
 
-    for (const sec of NODE_SECTIONS) if (n[sec] !== undefined) out[sec] = n[sec]
+    for (const sec of NODE_SECTIONS) if (n[sec] !== undefined) out[sec] = sec in BUTTON_SLOTS ? buttonActionsToV2(n[sec]) : n[sec]
     if (isObj(n.sensor)) {
         const sensor = n.sensor
         out.parts = { sensor: { ...(isObj(sensor.defaults) ? sensor.defaults : {}), ...pick(sensor, ['part']) } }
@@ -806,13 +1038,17 @@ export function toDeviceJson(s: Obj, style: DeviceJsonStyle = {}): Obj {
 export function deviceSettingsFromDeviceJson(raw: unknown): unknown {
     if (!isDeviceSettingsJson(raw)) return raw
     const v = raw as Obj
+    refuseUnread(v)
     const node = v.node as Obj
     const doc: Obj = {
         schemaVersion: 1,
         kind: 'remappr.device',
         meta: { name: String(v.name ?? ''), ...pick(v, ['author', 'version', 'description']) },
         personality: node.personality,
-        ...pick(v, ['dongle', 'mouse', 'radio', 'joystick', 'power', 'displays']),
+        ...pick(v, ['dongle', 'radio', 'power', 'displays']),
+        ...(isObj(node) && node.update !== undefined ? { update: node.update } : {}),
+        ...(v.mouse !== undefined ? { mouse: buttonActionsFromV2(v.mouse, 'mouse') } : {}),
+        ...(v.joystick !== undefined ? { joystick: buttonActionsFromV2(v.joystick, 'joystick') } : {}),
     }
     if (isObj(v.parts) && isObj(v.parts.sensor)) {
         const { part, ...settings } = v.parts.sensor
@@ -825,8 +1061,10 @@ export function deviceSettingsFromDeviceJson(raw: unknown): unknown {
 export function deviceSettingsToDeviceJson(d: Obj): Obj {
     const meta = (d.meta ?? {}) as Obj
     const out: Obj = { remappr: 2, name: meta.name, ...pick(meta, ['author', 'version', 'description']) }
-    out.node = { personality: d.personality }
-    Object.assign(out, pick(d, ['dongle', 'mouse', 'radio', 'joystick', 'power', 'displays']))
+    out.node = { personality: d.personality, ...(d.update !== undefined ? { update: d.update } : {}) }
+    Object.assign(out, pick(d, ['dongle', 'radio', 'power', 'displays']))
+    if (d.mouse !== undefined) out.mouse = buttonActionsToV2(d.mouse)
+    if (d.joystick !== undefined) out.joystick = buttonActionsToV2(d.joystick)
     if (isObj(d.sensor)) {
         out.parts = { sensor: { ...(isObj(d.sensor.settings) ? d.sensor.settings : {}), ...(d.sensor.index !== undefined ? { part: d.sensor.index } : {}) } }
     }
@@ -939,5 +1177,13 @@ export function formatDeviceJson(doc: Obj, width = 100): string {
 /** Serialize a keymap as a formatted device JSON v2 file. Pass the style of the
  *  file it was loaded from (detectDeviceJsonStyle) to keep its forms. */
 export function serializeDeviceJson(km: ConfigKeymap, style: DeviceJsonStyle = {}): string {
-    return formatDeviceJson(toDeviceJson(toSurfaceObject(km), style))
+    return formatDeviceJson(toDeviceJson(toSurfaceObject(withoutDerived(km)), style))
+}
+
+/** What a v2 file never writes because the build derives it (plan rules 10, 11):
+ *  a transform the keys' cells spell (R4), the default diode direction, a USB
+ *  product equal to the name. */
+export function withoutDerived(km: ConfigKeymap): ConfigKeymap {
+    const lifted = liftTransform(km)
+    return { ...lifted, board: withoutNameProduct(boardWithoutDefaults(lifted), km) }
 }

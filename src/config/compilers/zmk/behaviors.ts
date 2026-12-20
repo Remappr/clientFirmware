@@ -254,6 +254,7 @@ export function emitHoldTapDefs(defs: CanonHoldTapDef[], ctx: Ctx): string[] {
             )
         if (h.holdTriggerOnRelease)
             out.push(`            hold-trigger-on-release;`)
+        if (h.holdWhileUndecided) out.push(`            hold-while-undecided;`)
         if (h.retroTap) out.push(`            retro-tap;`)
         out.push(`        };`)
     })

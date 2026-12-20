@@ -12,6 +12,12 @@ export interface BuildFacts {
     configBytes: Record<string, number>
     /** The firmware's snippets (snippets/<name>/snippet.yml). */
     snippets?: string[]
+    /** Pool sizes board-gen may raise for a config that needs more (buildGates):
+     *  each Kconfig symbol's default and the top of its range. */
+    capacities?: Record<string, { default: number; max: number }>
+    /** The behavior options (REMAPPR_BH_<name>) a mouse or joystick's standard engine
+     *  builds by default; a keyboard builds those recommended for it. */
+    presetBehaviors?: Record<string, string[]>
 }
 
 export const BUILTIN_BUILD_FACTS = builtin as BuildFacts

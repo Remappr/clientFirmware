@@ -958,6 +958,26 @@ export const LinkProfileKnob = {
     bleHostMode: 8,
 } as const
 
+/** Each knob's inclusive range, as the firmware checks it at COMMIT
+ *  (lib/config_blob/link_profile.c knob_limits). */
+export const LINK_KNOB_RANGE: Record<keyof typeof LinkProfileKnob, readonly [number, number]> = {
+    usartBaud: [115200, 2000000],
+    tElectMs: [20, 1000],
+    electHeartbeatMs: [40, 1000],
+    electMissLimit: [1, 16],
+    candidacyStableMs: [40, 5000],
+    demotionDelayMs: [100, 10000],
+    handoverMinIntervalMs: [100, 20000],
+    powerTier: [0, 1],
+    bleHostMode: [0, 1],
+}
+
+/** Word values of the enum knobs (enum remappr_power_tier, remappr_ble_host_mode). */
+export const LINK_KNOB_WORDS: Partial<Record<keyof typeof LinkProfileKnob, readonly string[]>> = {
+    powerTier: ['any', 'wired'],
+    bleHostMode: ['battery', 'fast'],
+}
+
 // The DTO itself is firmware-neutral (see ../configEditing); only the wire
 // parse below is Remappr-specific. Re-exported so existing protocol importers
 // keep working.

@@ -337,6 +337,9 @@ export interface CanonLayer {
      *  `keyboard.sliders[]`. `null` = as on the base layer (on the base layer:
      *  nothing set). */
     sliders?: (CanonSliderBinding | null)[]
+    /** Per-key colors on this layer over `keyboard.lighting.perKey`, by key
+     *  position (TBL_RGB per-layer map). */
+    rgb?: Record<number, string>
 }
 
 export interface CanonCombo {
@@ -407,6 +410,7 @@ export interface CanonHoldTapDef {
     requirePriorIdleMs?: number
     holdTriggerKeyPositions?: number[]
     holdTriggerOnRelease?: boolean
+    holdWhileUndecided?: boolean
     retroTap?: boolean
     bindings: [string, string]
 }
@@ -1088,7 +1092,19 @@ export interface ConfigBoard {
     /** The radio chip on SPI (remappr,spi-link). */
     radioLink?: BoardRadioLink
     /** 2.4 GHz radio facts (remappr,radio-config). */
-    radio?: { channelSeed: number[] }
+    radio?: {
+        channelSeed?: number[]
+        /** REMAPPR_ESB_TX_POWER_DBM. */
+        txPowerDbm?: number
+        /** REMAPPR_RADIO_AUTOPAIR. */
+        autoPair?: boolean
+        /** A mouse: REMAPPR_MOUSE_RADIO_RATE_CAP_HZ. */
+        rateCapHz?: number
+        /** A dongle: REMAPPR_DONGLE_HID_GAMEPAD. */
+        gamepad?: boolean
+    }
+    /** Bluetooth host link: GAP appearance, host profile slots. */
+    ble?: { appearance?: 'hid' | 'keyboard' | 'mouse' | 'joystick' | 'gamepad' | number; hosts?: number }
     /** Off-matrix buttons on their own pins (remappr,extra-input). */
     buttons?: BoardButton[]
     /** Analog sliders (remappr,slider). */
@@ -1128,6 +1144,8 @@ export interface ConfigBoard {
         /** What a new image waits for before it keeps itself (default: the
          *  controller's `update.confirmChecks`; a config's TBL_UPDATE wins). */
         confirmChecks?: ('usb' | 'app')[]
+        /** Safe mode after a crash loop: REMAPPR_SAFE_MODE_THRESHOLD / _MARK_GOOD_MS. */
+        safeMode?: { threshold?: number; markGoodMs?: number }
     }
     /** Node label of the button held at power-on for safe mode (the
      *  `safe-boot` alias); false for none. Default: the controller's. */
@@ -1149,6 +1167,8 @@ export interface ConfigBoard {
         manufacturer?: string
         /** USB product string; a BLE device advertises it as its name. */
         product?: string
+        /** REMAPPR_USBD_MAX_POWER, in mA. */
+        maxPowerMa?: number
         maximumSpeed?: 'full' | 'high'
         interfaces?: (string | { name: string; enabled?: boolean; in?: number; out?: number })[]
     }
@@ -1173,6 +1193,8 @@ export interface ConfigCommunication {
         /** When the main is lost: none, degrade (followers go standalone),
          *  election (scored, authenticated election of a new main). */
         failover?: 'none' | 'degrade' | 'election'
+        /** With failover election: REMAPPR_NODE_BUS_MAIN_PRIORITY. */
+        priority?: number
     }
     /** 2.4 GHz / Bluetooth, on the SoC or on a coprocessor radio MCU. */
     wireless?: {
@@ -1678,6 +1700,13 @@ export interface ConfigNode {
     sensor?: ConfigNodeSensor
     /** What the device's displays show (TBL_DISPLAY). */
     displays?: ConfigDisplay[]
+    /** A joystick's axes, hat and button actions (TBL_JOYSTICK). */
+    joystick?: ConfigJoystick
+    /** Security built into the image: host auth, the cluster id, who makes the
+     *  cluster key (never the key itself). */
+    security?: { hostAuth?: true; clusterId?: number; clusterIdLock?: boolean; clusterKey?: 'app' | 'device' | 'off' }
+    /** A dongle's settings (TBL_DONGLE). */
+    dongle?: import('./device').DongleSettings
     [k: string]: unknown
 }
 

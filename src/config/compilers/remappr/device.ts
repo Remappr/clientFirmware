@@ -19,6 +19,7 @@ import type {
     ConfigMouse,
     ConfigPowerSettings,
     ConfigRadioSettings,
+    ConfigUpdateSettings,
 } from '../../types'
 import {
     BLOB_READER_VERSION,
@@ -31,6 +32,7 @@ import {
     RADIO_TBL_LEN_V1,
     type SensorTableEntry,
     TableId,
+    UPDATE_TBL_LEN,
 } from './blobWriter'
 import {
     ByteReader,
@@ -48,6 +50,7 @@ import {
     readMouseTable,
 } from './mouse'
 import { powerRecord, readPower } from './power'
+import { readUpdate, updateRecord } from './update'
 import {
     displaySettingEntries,
     encodeDisplays,
@@ -84,7 +87,7 @@ function dongleSetBits(d: DongleSettings): number {
     return fields.reduce((set, [v, bit]) => (v === undefined ? set : set | bit), 0)
 }
 
-function addDongle(builder: BlobBuilder, d: DongleSettings): void {
+export function addDongle(builder: BlobBuilder, d: DongleSettings): void {
     builder.dongleTable({
         set: dongleSetBits(d),
         nkro: d.nkro ?? false,
@@ -163,6 +166,8 @@ export function buildRemapprDeviceBlob(
     const power = config.power ? powerRecord(config.power) : undefined
     if (power) builder.powerTable(power)
     if (config.displays?.length) builder.displayTable(displayPayload(config.displays))
+    const update = config.update ? updateRecord(config.update) : undefined
+    if (update) builder.updateTable(update)
     return builder.finalize(
         config.schemaVersion,
         BLOB_READER_VERSION,
@@ -185,6 +190,8 @@ export interface DeviceDecodeResult {
     /** The joystick's settings (a joystick blob with TBL_JOYSTICK or button
      *  actions). */
     joystick?: ConfigJoystick
+    /** Firmware update settings (a blob that carries TBL_UPDATE). */
+    update?: ConfigUpdateSettings
     /** The sensor's settings (a mouse blob that carries TBL_SENSOR). */
     sensor?: ConfigDeviceSensor
     /** Idle / sleep / off timeouts (a mouse or joystick blob with TBL_POWER). */
@@ -426,10 +433,15 @@ export function decodeRemapprDeviceBlob(
         throw e
     }
     if (typeof tables === 'number') return { code: tables }
+    // TBL_UPDATE: any device's (firmware update plan, phase 2).
+    const ut = table(TableId.Update)
+    if (ut && (ut.version !== 1 || ut.end - ut.start < UPDATE_TBL_LEN))
+        return { code: ut.version !== 1 ? DecodeCode.TABLE_VER : DecodeCode.TABLE_FRAME }
     return {
         code: DecodeCode.OK,
         personality,
         ...tables,
+        ...(ut ? { update: readUpdate(bytes, ut.start) } : {}),
         configVersion: parsed.configVersion,
     }
 }

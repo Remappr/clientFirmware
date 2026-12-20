@@ -421,6 +421,7 @@ export function toSurfaceObject(km: ConfigKeymap): Record<string, unknown> {
                       ),
                   }
                 : {}),
+            ...(l.rgb && Object.keys(l.rgb).length ? { rgb: { ...l.rgb } } : {}),
         })),
         ...(km.combos
             ? {
@@ -502,6 +503,9 @@ export function toSurfaceObject(km: ConfigKeymap): Record<string, unknown> {
                           : {}),
                       ...(h.holdTriggerOnRelease !== undefined
                           ? { holdTriggerOnRelease: h.holdTriggerOnRelease }
+                          : {}),
+                      ...(h.holdWhileUndecided !== undefined
+                          ? { holdWhileUndecided: h.holdWhileUndecided }
                           : {}),
                       ...(h.retroTap !== undefined
                           ? { retroTap: h.retroTap }

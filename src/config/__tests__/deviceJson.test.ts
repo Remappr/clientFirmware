@@ -12,6 +12,7 @@ import { getCompiler, parseKeymap } from '../index'
 import { buildViaJson } from '../compilers/viaJson'
 import { buildVialJson } from '../compilers/vialJson'
 import { isDeviceConfig, parseDeviceConfig } from '../device'
+import { buildRemapprDeviceBlob, decodeRemapprDeviceBlob } from '../compilers/remappr/device'
 import {
     actionFromV2,
     actionToV2,
@@ -20,6 +21,7 @@ import {
     formatDeviceJson,
     isDeviceJson,
     serializeDeviceJson,
+    withoutDerived,
 } from '../deviceJson'
 import { serializeKeymap } from '../serialize'
 import type { ConfigKeymap } from '../types'
@@ -64,8 +66,8 @@ describe.each(FIXTURES)('device JSON v2 round trip: %s', (_name, path) => {
         expect(isDeviceJson(JSON.parse(text))).toBe(true)
     })
 
-    it('loads back to the same document', () => {
-        expect(serializeKeymap(v2)).toBe(serializeKeymap(v1))
+    it('loads back to the same document (derived facts in their one place)', () => {
+        expect(serializeKeymap(v2)).toBe(serializeKeymap(withoutDerived(v1)))
     })
 
     it('gives every compiler the same output', () => {
@@ -144,7 +146,7 @@ describe('file forms', () => {
         const raw = JSON.parse(text)
         expect(raw.keys[0]).toEqual({ x: 0, y: 0, row: 0, col: 0 })
         expect(detectDeviceJsonStyle(raw)).toEqual({ keys: 'object', names: 'long' })
-        expect(serializeKeymap(parseKeymap(text))).toBe(serializeKeymap(v1))
+        expect(serializeKeymap(parseKeymap(text))).toBe(serializeKeymap(withoutDerived(v1)))
     })
 
     it('leaves keys out on a full matrix grid, and reads the grid back', () => {
@@ -169,6 +171,16 @@ describe('file forms', () => {
 })
 
 describe('settings-only files (mouse, joystick, dongle)', () => {
+    it('carry node.update and buttonActions by index, into the blob and back', () => {
+        const raw = { remappr: 2, name: 'Pad', node: { personality: 'joystick', update: { confirmWindowS: 30 } }, joystick: { buttonActions: { '2': 'batteryShow' } } }
+        const doc = parseDeviceConfig(JSON.stringify(raw))
+        expect(doc.update).toEqual({ confirmWindowS: 30 })
+        expect(doc.joystick?.buttonActions).toEqual([null, null, { action: 'batteryShow' }])
+        expect(deviceSettingsToDeviceJson(doc as unknown as Record<string, unknown>)).toEqual(raw)
+        const back = decodeRemapprDeviceBlob(buildRemapprDeviceBlob(doc, { configVersion: 1 }))
+        expect(back.update).toEqual({ confirmWindowS: 30 })
+    })
+
     it('load as remappr.device documents and lift back', () => {
         const raw = { remappr: 2, name: 'Travel mouse', node: { personality: 'mouse' }, mouse: { cpi: 1600 }, parts: { sensor: { angleSnap: false } } }
         expect(isDeviceConfig(raw)).toBe(true)
@@ -185,5 +197,78 @@ describe('formatter', () => {
         expect(text).toContain('"keys": [\n    [0, 0, 0, 0],\n    [1, 0, 0, 1],')
         expect(text).toMatch(/"C_MUTE",\n\s+\{"ht"/)
         expect(formatDeviceJson(JSON.parse(text))).toBe(text)
+    })
+})
+
+describe('phase 2 fields', () => {
+    const pad = (): Record<string, any> => JSON.parse(readFileSync(join(HERE, 'deviceJson', 'pad15.v2.json'), 'utf8'))
+    const roundTrip = (raw: Record<string, any>): ConfigKeymap => {
+        const km = parseKeymap(JSON.stringify(raw))
+        const again = parseKeymap(serializeDeviceJson(km))
+        expect(serializeKeymap(again)).toBe(serializeKeymap(km))
+        expect(outputs(again)).toEqual(outputs(km))
+        return km
+    }
+
+    it('holdWhileUndecided reaches the hold-tap record, ZMK and back', () => {
+        const raw = pad()
+        raw.holdTaps.hrm.holdWhileUndecided = true
+        const km = roundTrip(raw)
+        expect(km.holdTaps?.[0].holdWhileUndecided).toBe(true)
+        const zmk = getCompiler('zmk').compile(km).files.map((f) => String(f.content)).join('\n')
+        expect(zmk).toContain('hold-while-undecided;')
+    })
+
+    it('per-layer RGB round-trips', () => {
+        const raw = pad()
+        raw.layers.fn.rgb = { '0': '#ff0000', '1': '#00ff00' }
+        const km = roundTrip(raw)
+        expect(km.layers[1].rgb).toEqual({ 0: '#ff0000', 1: '#00ff00' })
+    })
+})
+
+describe('node.link knobs by name', () => {
+    const base = { remappr: 2, name: 'L', layers: { base: ['A'] } }
+    it('reads names and words, writes them back, and keeps a bare profile a string', () => {
+        const raw = { ...base, node: { personality: 'keyboard', link: { profile: 'gaming', usartBaud: 1000000, powerTier: 'any' } } }
+        const km = parseKeymap(JSON.stringify(raw))
+        expect(km.node?.linkProfile).toEqual({ profile: 'gaming', overrides: [{ knob: 0, value: 1000000 }, { knob: 7, value: 0 }] })
+        expect(JSON.parse(serializeDeviceJson(km)).node.link).toEqual(raw.node.link)
+        const plain = parseKeymap(JSON.stringify({ ...base, node: { personality: 'keyboard', link: 'powerSave' } }))
+        expect(JSON.parse(serializeDeviceJson(plain)).node.link).toBe('powerSave')
+    })
+
+    it('refuses a knob outside the firmware range', () => {
+        const km = parseKeymap(JSON.stringify({ ...base, node: { personality: 'keyboard', link: { electMissLimit: 40 } } }))
+        const errs = getCompiler('remappr').compile(km).diagnostics.filter((d) => d.level === 'error')
+        expect(errs.map((d) => d.message).join()).toMatch(/electMissLimit is 40; the firmware takes 1\.\.16/)
+    })
+})
+
+describe('the full v2 examples (firmware docs/plans/json-v2-examples)', () => {
+    /** What each example says that waits for firmware (plan phase 3). */
+    const PHASE3: Record<string, (raw: Record<string, any>) => void> = {
+        pad15: (r) => {
+            delete r.host
+            delete r.defaults.mouseKeyStep
+            delete r.export.zmk
+            r.parts = {}
+        },
+        mouse: (r) => delete r.mouse.reportRateHz,
+        joystick: (r) => delete r.parts.axes,
+        dongle: () => {},
+    }
+
+    it.each(Object.keys(PHASE3))('%s refuses only its phase 3 fields, then compiles and round-trips', (name) => {
+        const text = readFileSync(join(HERE, 'deviceJson', `${name}.v2-full.json`), 'utf8')
+        const raw = JSON.parse(text)
+        if (name !== 'dongle') expect(() => parseKeymap(text)).toThrow(/not supported yet/)
+        PHASE3[name](raw)
+        const km = parseKeymap(JSON.stringify(raw))
+        for (const t of ['remappr', 'remappr-board'] as const)
+            expect(getCompiler(t).compile(km).diagnostics.filter((d) => d.level === 'error')).toEqual([])
+        const again = parseKeymap(serializeDeviceJson(km))
+        expect(serializeKeymap(again)).toBe(serializeKeymap(km))
+        expect(outputs(again)).toEqual(outputs(km))
     })
 })

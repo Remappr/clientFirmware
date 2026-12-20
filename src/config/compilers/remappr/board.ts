@@ -38,7 +38,7 @@ import {
     matrixWiring,
     type SourcedPin,
 } from './boardMatrix'
-import { emitControllerFacts, emitUsbInterfaces, lowerCommunication, usbIdsConf } from './boardController'
+import { emitControllerFacts, emitUsbInterfaces, lowerCommunication, tuningConf, usbIdsConf } from './boardController'
 import { boardTarget, PinBook } from './boardPins'
 import { emitClusterPorts, emitNodeBus, emitRadioConfig, emitRadioLink, radioSnippets } from './boardLink'
 import {
@@ -57,6 +57,7 @@ import { emitSideParts, sameImageView, sideSuffix, sideViews } from './boardSide
 import { dtComment } from './dtText'
 import { emitIdentity, emitUpdate, type FlashmapFile, hardwareHash, updateRecipe } from './boardUpdate'
 import { BUILTIN_BUILD_FACTS, type BuildFacts } from './buildFacts'
+import { buildGates, type BuildGates } from './buildGates'
 import { emitBattery as emitPartBattery, emitScreen } from '../zephyrParts'
 
 /** HID Usage Page 0x07 (Keyboard/Keypad) — the only page a `&key` action emits. */
@@ -481,7 +482,7 @@ const SPLIT_DEFCONFIG = [
 function emitShield(
     config: ConfigKeymap,
     slug: string,
-    place: { origin: Origin; split: boolean; sameImage?: number; hash: string; sourceClass?: SourceClass; catalog: Catalog },
+    place: { origin: Origin; split: boolean; sameImage?: number; hash: string; sourceClass?: SourceClass; catalog: Catalog; gates: BuildGates },
     diag: DiagnosticBag,
 ): ExportedFile[] {
     const { origin, split, sameImage, hash, sourceClass } = place
@@ -595,7 +596,12 @@ function emitShield(
     ].join('\n')
 
     const dir = `boards/shields/${slug}`
-    const conf = [...usbIdsConf(config), ...engineLayersConf(config)]
+    const conf = [
+        ...usbIdsConf(config, !!target.socEntry?.usb),
+        ...tuningConf(config, target, diag),
+        ...engineLayersConf(config),
+        ...(place.gates.conf.length ? ['# What the config uses (derived by board-gen).', ...place.gates.conf, ''] : []),
+    ]
     return [
         { filename: `${dir}/${slug}.overlay`, mime: 'text/plain', content: overlay.join('\n') },
         { filename: `${dir}/Kconfig.shield`, mime: 'text/plain', content: kconfigShield },
@@ -646,8 +652,10 @@ function emitBoard(raw: ConfigKeymap, diag: DiagnosticBag, opts?: CompileOptions
     const config = lowerCommunication(raw, boardTarget(raw, new DiagnosticBag(), catalog), diag)
     const slug = shieldSlug(config)
     const origin = layoutOrigin(config.keyboard.keys)
-    const place = { origin, hash, sourceClass, catalog }
-    const recipe = { hash, catalog, facts: opts?.buildFacts }
+    const facts = opts?.buildFacts ?? BUILTIN_BUILD_FACTS
+    const gates = buildGates(config, facts, diag)
+    const place = { origin, hash, sourceClass, catalog, gates }
+    const recipe = { hash, catalog, facts, gates }
     const same = sameImageView(config, diag)
     if (same)
         return withRecipe(
@@ -676,6 +684,24 @@ function emitBoard(raw: ConfigKeymap, diag: DiagnosticBag, opts?: CompileOptions
     )
 }
 
+/** The keyboard's USB mouse interface (snippet remappr-hid-mouse) on the image
+ *  facing the host, when the keymap drives a pointer or board.usb.interfaces
+ *  names it. A follower forwards pointer actions; it needs none. */
+function pointerSnippet(c: ConfigKeymap, gates: BuildGates, facts: BuildFacts, diag: DiagnosticBag): string[] {
+    if ((c.node?.personality ?? 'keyboard') !== 'keyboard' || c.node?.role === 'follower') return []
+    const written = c.board?.usb?.interfaces
+    const named = written?.some((w) => (typeof w === 'string' ? w === 'mouse' : w.name === 'mouse' && w.enabled !== false))
+    if (gates.pointer && written && !named)
+        diag.error(
+            'the keymap moves the pointer or clicks a mouse button, but board.usb.interfaces leaves out "mouse"',
+            ['board', 'usb', 'interfaces'],
+        )
+    if (!gates.pointer && !named) return []
+    if (facts.snippets && !facts.snippets.includes('remappr-hid-mouse'))
+        diag.error('the firmware has no snippet "remappr-hid-mouse" (build-facts.json): build a newer firmware', ['board'])
+    return ['remappr-hid-mouse']
+}
+
 /** build.json (track J1): per image, what `west build` needs. The firmware's
  *  tools/recipe/build_from_json.py turns it into the command. A coprocessor
  *  (communication.wireless.coproc) is one more image, with no shield. The
@@ -684,7 +710,7 @@ function withRecipe(
     shields: readonly (readonly [ConfigKeymap, string, string])[],
     files: ExportedFile[],
     config: ConfigKeymap,
-    opts: { hash: string; catalog: Catalog; facts?: BuildFacts },
+    opts: { hash: string; catalog: Catalog; facts: BuildFacts; gates: BuildGates },
     diag: DiagnosticBag,
 ): ExportedFile[] {
     const maps = new Map<string, FlashmapFile>()
@@ -704,7 +730,7 @@ function withRecipe(
             board,
             preset,
             shield,
-            snippets: radioSnippets(c, (opts.facts ?? BUILTIN_BUILD_FACTS).snippets, diag),
+            snippets: [...radioSnippets(c, opts.facts.snippets, diag), ...pointerSnippet(c, opts.gates, opts.facts, diag)],
             extraConf: [],
             ...r,
         }

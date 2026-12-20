@@ -10,7 +10,7 @@ import {
     TableId,
     type BehaviorRecord,
 } from '../compilers/remappr/blobWriter'
-import { DecodeCode, decodeRemapprBlob } from '../compilers/remappr/decode'
+import { DecodeCode, decodeRemapprBlob, readBlobFrames } from '../compilers/remappr/decode'
 
 // The same locked golden bytes asserted in remappr.compile.test.ts + the
 // firmware fixture tests/config_blob/src/golden_canonical.h.
@@ -347,17 +347,21 @@ describe('decodeRemapprBlob TBL_RGB emit + TBL_PERSONALITY (§4c)', () => {
         expect(config?.node?.personality).toBe('keyboard')
     })
 
-    it('warns and skips a reserved personality (joystick)', () => {
+    it('declares a joystick or dongle and writes its settings tables (device JSON v2: one file)', () => {
         const cfg = parseKeymap(`{
             "schemaVersion": 1, "kind": "remappr.keymap",
             "meta": { "name": "P", "target": "zmk" }, ${kb(2)},
             "layers": [{ "name": "base", "bindings": ["A", "B"] }],
-            "node": { "personality": "joystick" }
+            "node": { "personality": "joystick", "joystick": { "hatWays": 4 } }
         }`)
         const { blob, diagnostics } = buildRemapprBlob(cfg, { configVersion: 1 })
-        expect(diagnostics.some((d) => /device type/.test(d.message))).toBe(true)
+        expect(diagnostics.filter((d) => d.level === 'error')).toEqual([])
         const { config } = decodeRemapprBlob(blob)
-        expect(config?.node?.personality).toBeUndefined()
+        expect(config?.node?.personality).toBe('joystick')
+        const ids = readBlobFrames(blob).frames.map((f) => f.id)
+        expect(ids).toContain(TableId.Joystick)
+        const dongle = parseKeymap(JSON.stringify({ ...JSON.parse(JSON.stringify(cfg)), node: { personality: 'dongle', dongle: { nkro: true } } }))
+        expect(readBlobFrames(buildRemapprBlob(dongle, { configVersion: 1 }).blob).frames.map((f) => f.id)).toContain(TableId.Dongle)
     })
 })
 

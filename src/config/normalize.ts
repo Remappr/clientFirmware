@@ -583,6 +583,7 @@ function canonKeymap(km: SurfaceKeymap): ConfigKeymap {
                       ),
                   }
                 : {}),
+            ...(l.rgb && Object.keys(l.rgb).length ? { rgb: { ...l.rgb } } : {}),
         })),
         ...(km.combos
             ? {
@@ -664,6 +665,9 @@ function canonKeymap(km: SurfaceKeymap): ConfigKeymap {
                           : {}),
                       ...(h.holdTriggerOnRelease !== undefined
                           ? { holdTriggerOnRelease: h.holdTriggerOnRelease }
+                          : {}),
+                      ...(h.holdWhileUndecided !== undefined
+                          ? { holdWhileUndecided: h.holdWhileUndecided }
                           : {}),
                       ...(h.retroTap !== undefined
                           ? { retroTap: h.retroTap }

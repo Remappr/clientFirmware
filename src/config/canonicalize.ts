@@ -7,6 +7,7 @@
 // keys sorted. `hardwareHash` runs `pruneEmpty` and `boardWithDefaults`
 // over its view, so stripping never changes the hash.
 import type { ControllerEntry } from './boards/types'
+import { nameAsProduct } from './compilers/remappr/boardController'
 import { migrateBoardFields } from './controller'
 import type { ConfigBoard, ConfigKeymap, DiodeDirection } from './types'
 
@@ -96,6 +97,16 @@ export function boardWithDefaults(config: ConfigKeymap): ConfigBoard | undefined
     const b = config.board
     if (!b?.matrix) return b
     return { ...b, matrix: { ...b.matrix, diode: b.matrix.diode ?? (inheritedDiode(config) as DiodeDirection) } }
+}
+
+/** `board` without a USB product that only repeats the name board-gen would use
+ *  anyway (nameAsProduct): a default, so no change to the hash either. */
+export function withoutNameProduct(board: ConfigBoard | undefined, config: ConfigKeymap): ConfigBoard | undefined {
+    const usb = board?.usb
+    if (!board || !usb?.product || usb.product !== nameAsProduct(config)) return board
+    const { product: _p, ...rest } = usb
+    const { usb: _u, ...b } = board
+    return Object.keys(rest).length ? { ...b, usb: rest } : b
 }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b))

@@ -1083,9 +1083,19 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
 
     // ── RGB (optional, id 7) → per-key colors (decode-only; preps Phase 4c emit) ──
     const rgbT = table(TableId.Rgb)
-    const perKey = rgbT
-        ? readRgb(bytes, rgbT, numLayers, numPositions, diag)
-        : undefined
+    const rgb = rgbT ? readRgb(bytes, rgbT, numLayers, numPositions, diag) : undefined
+    const perKey = rgb?.[0] && Object.keys(rgb[0]).length ? rgb[0] : undefined
+    // A per-layer map: layer 0's colors are the flat map, each layer's own
+    // `rgb` what differs from it (the writer lays it back over the flat map).
+    if (rgb && rgb.length > 1)
+        rgb.forEach((map, i) => {
+            const own: Record<number, string> = {}
+            for (let pos = 0; pos < numPositions; pos++) {
+                const c = map[pos] ?? '#000000'
+                if (c !== (rgb[0][pos] ?? '#000000')) own[pos] = c
+            }
+            if (i > 0 && layers[i] && Object.keys(own).length) layers[i].rgb = own
+        })
 
     // ── MOUSE (optional, id 8, §4b) → v2 node.mouse pointer settings ──
     const mouseT = table(TableId.Mouse)
@@ -1250,7 +1260,8 @@ function holdTapUse(
             : rec.type === BehaviorType.ModTap && (hold === 'kp' || hold === 'sk')
     const flags =
         (def.retroTap ? BehaviorFlags.RETRO_TAP : 0) |
-        (def.holdTriggerOnRelease ? BehaviorFlags.HOLD_TRIGGER_ON_RELEASE : 0)
+        (def.holdTriggerOnRelease ? BehaviorFlags.HOLD_TRIGGER_ON_RELEASE : 0) |
+        (def.holdWhileUndecided ? BehaviorFlags.HOLD_WHILE_UNDECIDED : 0)
     const flavor = FLAVOR_BY_CODE[rec.flavor] ?? 'balanced'
     if (
         !typeOk ||
@@ -1341,7 +1352,7 @@ function readAltRepeat(
 }
 
 // u16 count + count × 16-byte records (BEHAVIOR / SUBS framing). null on overrun.
-function readRecordTable(bytes: Uint8Array, t: TableFrame): BehaviorRecord[] | null {
+export function readRecordTable(bytes: Uint8Array, t: TableFrame): BehaviorRecord[] | null {
     const r = ByteReader.frame(bytes, t)
     const count = r.u16()
     if (t.start + 2 + count * 16 > t.end) return null
@@ -1404,7 +1415,7 @@ function readRgb(
     numLayers: number,
     numPositions: number,
     diag: DiagnosticBag,
-): Record<number, string> | undefined {
+): Record<number, string>[] | undefined {
     if (t.end - t.start < 8) {
         diag.error('rgb table header truncated')
         return undefined
@@ -1423,21 +1434,17 @@ function readRgb(
         diag.error('rgb color data truncated')
         return undefined
     }
-    // The config holds one color map, so a per-layer table stays out of it and
-    // a save carries the table as read (compilers/remappr/carry.ts) instead of
-    // flattening it to layer 0.
-    if (perLayer) {
-        diag.warn('per-layer RGB is kept as read; it is not editable here yet')
-        return undefined
-    }
-    const out: Record<number, string> = {}
-    for (let pos = 0; pos < positions; pos++) {
-        const rr = r.u8()
-        const gg = r.u8()
-        const bb = r.u8()
-        if (rr || gg || bb) out[pos] = rgbHex(rr, gg, bb)
-    }
-    return Object.keys(out).length ? out : undefined
+    // One map, or one per layer (flags bit 0): unlit positions left out.
+    return Array.from({ length: perLayer ? layers : 1 }, () => {
+        const out: Record<number, string> = {}
+        for (let pos = 0; pos < positions; pos++) {
+            const rr = r.u8()
+            const gg = r.u8()
+            const bb = r.u8()
+            if (rr || gg || bb) out[pos] = rgbHex(rr, gg, bb)
+        }
+        return out
+    })
 }
 
 // TBL_MOUSE (id 8, §4b; version 2 adds inverts / swap / scroll divisor / button
@@ -1475,7 +1482,7 @@ function readPersonality(
     if (len < 1) return {}
     const r = ByteReader.frame(bytes, t)
     const out: Pick<ConfigNode, 'personality' | 'role' | 'forwardMode' | 'clusterMode' | 'clusterPower'> = {}
-    const p = ({ 1: 'keyboard', 2: 'mouse' } as Record<
+    const p = ({ 1: 'keyboard', 2: 'mouse', 4: 'dongle', 5: 'joystick' } as Record<
         number,
         ConfigNode['personality']
     >)[r.u8()]

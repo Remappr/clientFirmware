@@ -261,6 +261,45 @@ export function resolveKeyMatrix(config: ConfigKeymap): [number, number][] {
     })
 }
 
+/** The electrical transform: `keyboard.hardware.transform`, else the one each
+ *  key's own `matrix` cell spells (device JSON v2 R4: a v2 file writes cells on
+ *  the keys only), sized like matrixDims. Undefined while any key has no cell. */
+export function keyTransform(
+    config: ConfigKeymap,
+): { rows: number; columns: number; map: [number, number][] } | undefined {
+    const t = config.keyboard.hardware?.transform
+    if (t) return t
+    const keys = config.keyboard.keys
+    if (!keys.length || !keys.every((k) => k.matrix)) return undefined
+    const { rows, cols } = matrixDims(config)
+    return { rows, columns: cols, map: keys.map((k) => k.matrix!) }
+}
+
+/** The config with each key's transform cell on the key itself and the
+ *  transform dropped when the keys' cells spell it exactly (keyTransform). One
+ *  form for both spellings: the hardware hash and the v2 writer use it. */
+export function liftTransform(config: ConfigKeymap): ConfigKeymap {
+    const hw = config.keyboard.hardware
+    const t = hw?.transform
+    if (!t || t.map.length !== config.keyboard.keys.length) return config
+    const { transform: _t, ...rest } = hw
+    const lifted: ConfigKeymap = {
+        ...config,
+        keyboard: {
+            ...config.keyboard,
+            keys: config.keyboard.keys.map((k, i) => (k.matrix ? k : { ...k, matrix: t.map[i] })),
+            hardware: rest,
+        },
+    }
+    const d = keyTransform(lifted)
+    const same =
+        !!d &&
+        d.rows === t.rows &&
+        d.columns === t.columns &&
+        d.map.every(([r, c], i) => r === t.map[i][0] && c === t.map[i][1])
+    return same ? lifted : config
+}
+
 /** `[r, c]`, or the nearest free column in row `r` when it is taken. */
 function freeCell(taken: Set<string>, r: number, c: number): [number, number] {
     for (let d = 0; d < 256; d++) {

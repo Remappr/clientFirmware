@@ -53,6 +53,7 @@ import {
     SystemAction,
     TableId,
     CFG_ROLE_VALID,
+    Personality,
     CFG_ROLE_COORD,
     FWD_MODE_PHYSICAL,
     CLUSTER_MODE_ALONE,
@@ -119,11 +120,13 @@ import { updateRecord } from './update'
 import { displaySettingEntries, encodeDisplays } from './display'
 import { radioRecord } from './radio'
 import { mouseRecord } from './mouse'
+import { addDongle } from './device'
+import { JOYSTICK_ACTION_POSITIONS, joystickActionRecords, joystickTables } from './joystick'
 import { mergePartEntries, sensorEntries } from './sensor'
 import { type MatrixField, type MatrixFold, matrixPartEntries } from './matrix'
 import type { SensorInfo } from '../../../devices/types'
 import { clusterSidesFor } from './boardSides'
-import { Feature } from '../../../clients/remappr/protocol'
+import { Feature, LINK_KNOB_RANGE, LinkProfileKnob } from '../../../clients/remappr/protocol'
 import type { CanonicalKeyId } from '../../../catalog/types'
 import type {
     CanonAltRepeatPair,
@@ -801,7 +804,8 @@ function lowerHoldTap(
             (def.retroTap ? BehaviorFlags.RETRO_TAP : 0) |
             (def.holdTriggerOnRelease
                 ? BehaviorFlags.HOLD_TRIGGER_ON_RELEASE
-                : 0),
+                : 0) |
+            (def.holdWhileUndecided ? BehaviorFlags.HOLD_WHILE_UNDECIDED : 0),
         // §28 positional hold: rides the record into TBL_POSHOLD (annotation,
         // not part of the 16-byte record).
         ...(def.holdTriggerKeyPositions?.length
@@ -2200,46 +2204,61 @@ function encodeBlob(
     // One TBL_PART: those defaults, the displays' settings, then the matrix
     // timing (the user's own tuning wins over a product default for the same
     // setting).
+    // A joystick's axes, hat and button actions (TBL_JOYSTICK, its axes'
+    // shaping in TBL_PART), and a dongle's settings: the same tables its
+    // settings-only document writes (compilers/remappr/device.ts).
+    const joystick = config.node?.joystick ? joystickTables(config.node.joystick, undefined) : undefined
+    if (joystick?.table) builder.joystickTable(joystick.table)
+    if (config.node?.dongle) addDongle(builder, config.node.dongle)
     const partTable = mergePartEntries(
         sensor.entries,
         shownParts.entries,
         matrix.entries,
+        joystick?.parts ?? [],
     )
     if (partTable.length > 0) builder.sensorTable(partTable)
     // TBL_RGB (§4c): per-key static colors from keyboard.lighting.perKey, emitted
-    // as a flat (non-per-layer) RGB888 map over every physical position; unset
-    // positions stay black (0,0,0). The firmware LED sink renders it locally.
+    // as a flat RGB888 map over every physical position; unset positions stay
+    // black (0,0,0). A layer with its own `rgb` makes it one map per layer, each
+    // the flat map with that layer's colors over it. The firmware LED sink
+    // renders it locally.
     const perKey = config.keyboard.lighting?.perKey
-    if (perKey && Object.keys(perKey).length > 0) {
-        const colors = new Uint8Array(numPositions * 3)
-        for (const [posStr, hex] of Object.entries(perKey)) {
-            const pos = Number(posStr)
-            if (!Number.isInteger(pos) || pos < 0 || pos >= numPositions) {
-                diag.warn(`per-key RGB position ${posStr} is out of range`, [
-                    'keyboard',
-                    'lighting',
-                    'perKey',
-                ])
-                continue
+    // One layer's own colors are just the flat map.
+    const perLayer = config.layers.length > 1 && config.layers.some((l) => l.rgb && Object.keys(l.rgb).length > 0)
+    if ((perKey && Object.keys(perKey).length > 0) || perLayer) {
+        const maps = perLayer ? config.layers.map((l) => ({ ...perKey, ...l.rgb })) : [{ ...perKey, ...config.layers[0]?.rgb }]
+        const colors = new Uint8Array(maps.length * numPositions * 3)
+        maps.forEach((map, layer) => {
+            for (const [posStr, hex] of Object.entries(map)) {
+                const pos = Number(posStr)
+                if (!Number.isInteger(pos) || pos < 0 || pos >= numPositions) {
+                    diag.warn(`per-key RGB position ${posStr} is out of range`, [
+                        'keyboard',
+                        'lighting',
+                        'perKey',
+                    ])
+                    continue
+                }
+                const m = /^#?([0-9a-fA-F]{6})$/.exec(hex)
+                if (!m) {
+                    diag.warn(`per-key RGB color '${hex}' is not #rrggbb`, [
+                        'keyboard',
+                        'lighting',
+                        'perKey',
+                    ])
+                    continue
+                }
+                const n = parseInt(m[1], 16)
+                const at = (layer * numPositions + pos) * 3
+                colors[at] = (n >> 16) & 0xff
+                colors[at + 1] = (n >> 8) & 0xff
+                colors[at + 2] = n & 0xff
             }
-            const m = /^#?([0-9a-fA-F]{6})$/.exec(hex)
-            if (!m) {
-                diag.warn(`per-key RGB color '${hex}' is not #rrggbb`, [
-                    'keyboard',
-                    'lighting',
-                    'perKey',
-                ])
-                continue
-            }
-            const n = parseInt(m[1], 16)
-            colors[pos * 3] = (n >> 16) & 0xff
-            colors[pos * 3 + 1] = (n >> 8) & 0xff
-            colors[pos * 3 + 2] = n & 0xff
-        }
+        })
         builder.rgbTable({
             mode: 1, // REMAPPR_RGB_MODE_PER_KEY
-            perLayer: false,
-            numLayers: 1,
+            perLayer,
+            numLayers: maps.length,
             numPositions,
             colors,
         })
@@ -2255,15 +2274,7 @@ function encodeBlob(
     // rides byte 0 = 0 (unknown). Only keyboard/mouse have a firmware identity.
     const nodeCfg = config.node
     const personality = nodeCfg?.personality
-    const personalityCode = personality
-        ? ({ keyboard: 1, mouse: 2 } as Record<string, number>)[personality]
-        : undefined
-    if (personality && personalityCode === undefined) {
-        diag.warn(
-            `The device type '${personality}' is set in the device file, not the keymap, so it was left out.`,
-            ['node', 'personality'],
-        )
-    }
+    const personalityCode = personality ? Personality[personality] : undefined
     const role = nodeCfg?.role
     const roleFlags = role
         ? CFG_ROLE_VALID | (role === 'coordinator' ? CFG_ROLE_COORD : 0)
@@ -2329,6 +2340,18 @@ function encodeBlob(
         const overrides: LinkProfileOverrideRecord[] = (
             linkProfile.overrides ?? []
         ).map((o) => ({ knob: o.knob, value: o.value >>> 0 }))
+        const knobName = Object.entries(LinkProfileKnob)
+        overrides.forEach((o, i) => {
+            const name = knobName.find(([, k]) => k === o.knob)?.[0] as keyof typeof LinkProfileKnob | undefined
+            const range = name && LINK_KNOB_RANGE[name]
+            if (range && (o.value < range[0] || o.value > range[1]))
+                diag.error(`link knob ${name} is ${o.value}; the firmware takes ${range[0]}..${range[1]}`, [
+                    'node',
+                    'linkProfile',
+                    'overrides',
+                    i,
+                ])
+        })
         if (overrides.length > LINK_PROFILE_OVR_MAX)
             diag.error(
                 `link profile has ${overrides.length} overrides; the firmware ` +
@@ -2380,8 +2403,15 @@ function encodeBlob(
                 warnDeadUsage(b.action.usage, diag, ['actionBindings', i], 'the action')
             return { position: b.position, ...lowerSemanticAction(b.action) }
         })
+    const joyActions = config.node?.joystick ? joystickActionRecords(config.node.joystick) : []
+    if (joyActions.length && actionBindings.length)
+        diag.error('a joystick\'s button actions and actionBindings both fill TBL_ACTION_BINDING: keep one', [
+            'node',
+            'joystick',
+        ])
     if (actionBindings.length > 0)
         builder.actionBindingTable(numPositions, actionBindings)
+    else if (joyActions.length > 0) builder.actionBindingTable(JOYSTICK_ACTION_POSITIONS, joyActions)
     // AUTOCORRECT (§5.2-E, TBL_AUTOCORRECT): the serialized dictionary trie. The
     // section is emitted whenever it is PRESENT, empty entry list included —
     // that empty table is the only way to tell a device to drop the dictionary

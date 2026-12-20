@@ -1,0 +1,7 @@
+{
+  "remappr": 2,
+  "name": "Desk dongle",
+  "node": {"personality": "dongle"},
+  "board": {"controller": "nrf52840dongle", "radio": {"gamepad": true}},
+  "dongle": {"nkro": true, "pairWindowMs": 60000, "failsafeMs": 150, "rosterLiveMs": 1500}
+}

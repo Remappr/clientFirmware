@@ -69,11 +69,13 @@ describe('controller facts', () => {
         expect(o).toContain('entry-retained-mem = <&my_retained>;')
     })
 
-    it('writes the board maker\'s USB ids into the shield .conf, none by default', () => {
+    it('writes the board maker\'s USB ids into the shield .conf, only the name by default', () => {
         const confOf = (c: ConfigKeymap) =>
             compile(c).files.find((f) => f.filename.endsWith('.conf'))?.content
         const c = clone(golden('remappr_bench14'))
-        expect(confOf(c)).toBeUndefined()
+        // The product (and BLE) name defaults to the device name (device JSON v2 rule 11).
+        expect(confOf(c)).toBe('# USB ids and names the board maker owns (board.usb).\nCONFIG_REMAPPR_USBD_PRODUCT="Remappr Bench 14"\n')
+        expect(confOf({ ...c, meta: { ...c.meta, name: 'Name "quoted"' } })).toBeUndefined()
         c.board = { ...c.board, usb: { vendorId: '0x1D50', productId: '0x61AB' } }
         const conf = String(confOf(c))
         expect(conf).toContain('CONFIG_REMAPPR_USBD_VID=0x1d50')

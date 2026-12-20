@@ -8,6 +8,7 @@
 // and how `communication` lowers onto the board fields the emitters already
 // read (lowerCommunication): the node-bus port, the coprocessor's SPI link.
 import type { DiagnosticBag, DiagnosticPath } from '../../diagnostics'
+import { USB_STRING } from '../../schema'
 import type { ConfigKeymap } from '../../types'
 import type { PeripheralFragment } from './boardHardware'
 import type { BoardTarget, PinBook } from './boardPins'
@@ -39,16 +40,109 @@ export function emitControllerFacts(config: ConfigKeymap, book: PinBook, diag: D
  *  defaults are read before a shield's Kconfig.defconfig and would win. Only
  *  what is set: an image without USB refuses the assignment. Empty: the
  *  firmware keeps its development ids (and warns at build time) and names. */
-export function usbIdsConf(config: ConfigKeymap): string[] {
+export function usbIdsConf(config: ConfigKeymap, hasUsb: boolean): string[] {
     const usb = config.board?.usb
+    const product = usb?.product ?? (hasUsb ? nameAsProduct(config) : undefined)
     const lines = [
         ...(usb?.vendorId ? [`CONFIG_REMAPPR_USBD_VID=${usb.vendorId.toLowerCase()}`] : []),
         ...(usb?.productId ? [`CONFIG_REMAPPR_USBD_PID=${usb.productId.toLowerCase()}`] : []),
         // The schema keeps both to Kconfig-safe ASCII. The BLE name follows the product.
         ...(usb?.manufacturer ? [`CONFIG_REMAPPR_USBD_MANUFACTURER="${usb.manufacturer}"`] : []),
-        ...(usb?.product ? [`CONFIG_REMAPPR_USBD_PRODUCT="${usb.product}"`] : []),
+        ...(product ? [`CONFIG_REMAPPR_USBD_PRODUCT="${product}"`] : []),
     ]
     return lines.length ? ['# USB ids and names the board maker owns (board.usb).', ...lines, ''] : []
+}
+
+/** Bytes of a name a BLE device advertises (legacy scan response). */
+export const BLE_NAME_MAX = 29
+
+/** The device name as its USB product (and BLE) name, the default board.usb.product
+ *  (device JSON v2 rule 11): when it is a valid USB string a BLE name can hold. */
+export function nameAsProduct(config: ConfigKeymap): string | undefined {
+    const name = config.meta.name.trim()
+    return USB_STRING.test(name) && name.length <= BLE_NAME_MAX ? name : undefined
+}
+
+/** GAP appearance values (Bluetooth assigned numbers, HID subcategories). */
+const BLE_APPEARANCE: Record<string, number> = { hid: 960, keyboard: 961, mouse: 962, joystick: 963, gamepad: 964 }
+
+/** The shield's .conf lines for the board's build settings: radio tuning,
+ *  the Bluetooth host link, USB bus power and safe-mode timing (device JSON v2,
+ *  gaps 5, 7, 8, 10). Each only on an image that builds the setting: a Kconfig
+ *  assignment the image does not have stops the build. */
+export function tuningConf(config: ConfigKeymap, target: BoardTarget, diag: DiagnosticBag): string[] {
+    const b = config.board
+    const p = config.node?.personality ?? 'keyboard'
+    const wireless = config.communication?.wireless?.protocols ?? []
+    const esb = p === 'dongle' || wireless.includes('esb')
+    const lines: string[] = []
+    const where = (...k: string[]) => ['board', ...k]
+    const r = b?.radio
+    if (r?.txPowerDbm !== undefined) {
+        if (b?.radioLink) diag.error('board.radio.txPowerDbm: with the radio chip on SPI (board.radioLink) set it in the radio chip\'s board JSON', where('radio', 'txPowerDbm'))
+        else if (!esb || target.soc !== 'nrf') diag.error('board.radio.txPowerDbm needs the 2.4 GHz radio of an nRF chip ("esb" in board.wireless)', where('radio', 'txPowerDbm'))
+        else lines.push(`CONFIG_REMAPPR_ESB_TX_POWER_DBM=${r.txPowerDbm}`)
+    }
+    if (r?.autoPair !== undefined) {
+        if (p === 'dongle' || !wireless.includes('esb')) diag.error('board.radio.autoPair is for a node with "esb" in board.wireless', where('radio', 'autoPair'))
+        else lines.push(`CONFIG_REMAPPR_RADIO_AUTOPAIR=${r.autoPair ? 'y' : 'n'}`)
+    }
+    if (r?.rateCapHz !== undefined) {
+        if (p !== 'mouse') diag.error('board.radio.rateCapHz is a mouse\'s', where('radio', 'rateCapHz'))
+        else lines.push(`CONFIG_REMAPPR_MOUSE_RADIO_RATE_CAP_HZ=${r.rateCapHz}`)
+    }
+    if (r?.gamepad !== undefined) {
+        if (p !== 'dongle') diag.error('board.radio.gamepad is a dongle\'s', where('radio', 'gamepad'))
+        else lines.push(`CONFIG_REMAPPR_DONGLE_HID_GAMEPAD=${r.gamepad ? 'y' : 'n'}`)
+    }
+    const ble = b?.ble
+    if (ble && !wireless.includes('ble')) diag.error('board.ble needs "ble" in board.wireless', where('ble'))
+    else if (ble) {
+        if (ble.appearance !== undefined)
+            lines.push(`CONFIG_BT_DEVICE_APPEARANCE=${typeof ble.appearance === 'number' ? ble.appearance : BLE_APPEARANCE[ble.appearance]}`)
+        if (ble.hosts !== undefined) lines.push(`CONFIG_REMAPPR_PROFILE_SLOT_COUNT=${ble.hosts}`)
+    }
+    const ma = b?.usb?.maxPowerMa
+    if (ma !== undefined) {
+        if (!target.socEntry?.usb) diag.error('board.usb.maxPowerMa: this controller has no USB', where('usb', 'maxPowerMa'))
+        else lines.push(`CONFIG_REMAPPR_USBD_MAX_POWER=${Math.ceil(ma / 2)}`)
+    }
+    const sm = b?.update?.safeMode
+    if (sm) {
+        // The safe-mode service builds on a keyboard with a safe-boot button (Kconfig.hw).
+        const safeBoot = b?.safeBoot ?? target.controller?.data.safeBoot
+        if (p !== 'keyboard' || !safeBoot)
+            diag.error('board.update.safeMode needs a keyboard with a safe-boot button (board.safeBoot)', where('update', 'safeMode'))
+        else {
+            if (sm.threshold !== undefined) lines.push(`CONFIG_REMAPPR_SAFE_MODE_THRESHOLD=${sm.threshold}`)
+            if (sm.markGoodMs !== undefined) lines.push(`CONFIG_REMAPPR_SAFE_MODE_MARK_GOOD_MS=${sm.markGoodMs}`)
+        }
+    }
+    const bus = config.communication?.nodeBus
+    if (bus?.priority !== undefined) {
+        if (bus.failover !== 'election') diag.error('communication.nodeBus.priority needs failover "election"', ['communication', 'nodeBus', 'priority'])
+        else lines.push(`CONFIG_REMAPPR_NODE_BUS_MAIN_PRIORITY=${bus.priority}`)
+    }
+    const sec = config.node?.security
+    const path = (k: string) => ['node', 'security', k]
+    if (sec?.hostAuth) lines.push('CONFIG_REMAPPR_CONTROL_AUTH_SVC=y')
+    if (sec?.clusterId !== undefined || sec?.clusterIdLock) {
+        // REMAPPR_CLUSTER builds on a cluster member: a node bus or a cluster port.
+        const member = !!bus || !!b?.nodeBus?.length || !!b?.clusterPorts?.length || !!b?.sides?.length
+        if (!member) diag.error('node.security.clusterId is for a cluster member (node-bus ports, cluster ports or sides)', path('clusterId'))
+        else if (sec.clusterIdLock && sec.clusterId === undefined) diag.error('node.security.clusterIdLock locks a clusterId: set one', path('clusterIdLock'))
+        else {
+            lines.push(`CONFIG_REMAPPR_CLUSTER_ID=0x${sec.clusterId!.toString(16)}`)
+            if (sec.clusterIdLock) lines.push('CONFIG_REMAPPR_CLUSTER_ID_LOCK=y')
+        }
+    }
+    // shortcut: "device" needs the firmware to make and send the key (plan F7);
+    // "off" with an election needs a way past the election snippet's MAC.
+    if (sec?.clusterKey === 'device')
+        diag.error('node.security.clusterKey "device" needs firmware that makes the cluster key (not built yet)', path('clusterKey'))
+    if (sec?.clusterKey === 'off' && bus?.failover === 'election')
+        diag.error('node.security.clusterKey "off": the election build always signs its messages (not buildable yet)', path('clusterKey'))
+    return lines.length ? ['# Build settings the board JSON sets.', ...lines, ''] : []
 }
 
 interface HidInterface {
