@@ -12,6 +12,7 @@ import { getCompiler, parseKeymap } from '../index'
 import { buildViaJson } from '../compilers/viaJson'
 import { buildVialJson } from '../compilers/vialJson'
 import { isDeviceConfig, parseDeviceConfig } from '../device'
+import { buildRemapprDeviceBlob, decodeRemapprDeviceBlob } from '../compilers/remappr/device'
 import {
     actionFromV2,
     actionToV2,
@@ -170,6 +171,16 @@ describe('file forms', () => {
 })
 
 describe('settings-only files (mouse, joystick, dongle)', () => {
+    it('carry node.update and buttonActions by index, into the blob and back', () => {
+        const raw = { remappr: 2, name: 'Pad', node: { personality: 'joystick', update: { confirmWindowS: 30 } }, joystick: { buttonActions: { '2': 'batteryShow' } } }
+        const doc = parseDeviceConfig(JSON.stringify(raw))
+        expect(doc.update).toEqual({ confirmWindowS: 30 })
+        expect(doc.joystick?.buttonActions).toEqual([null, null, { action: 'batteryShow' }])
+        expect(deviceSettingsToDeviceJson(doc as unknown as Record<string, unknown>)).toEqual(raw)
+        const back = decodeRemapprDeviceBlob(buildRemapprDeviceBlob(doc, { configVersion: 1 }))
+        expect(back.update).toEqual({ confirmWindowS: 30 })
+    })
+
     it('load as remappr.device documents and lift back', () => {
         const raw = { remappr: 2, name: 'Travel mouse', node: { personality: 'mouse' }, mouse: { cpi: 1600 }, parts: { sensor: { angleSnap: false } } }
         expect(isDeviceConfig(raw)).toBe(true)

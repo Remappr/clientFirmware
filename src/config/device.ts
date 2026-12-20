@@ -52,6 +52,7 @@ import {
     DisplaysSchema,
     RadioSettingsSchema,
     DongleSettingsSchema,
+    UpdateSettingsSchema,
 } from './schema'
 
 export { DongleSettingsSchema }
@@ -79,6 +80,7 @@ export const DeviceConfigSchema = z
         sensor: DeviceSensorSchema.optional(),
         power: PowerSettingsSchema.optional(),
         displays: DisplaysSchema.optional(),
+        update: UpdateSettingsSchema.optional(),
     })
     .superRefine((d, ctx) => {
         // A section another device reads would be silently ignored: refuse it.

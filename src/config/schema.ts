@@ -2401,7 +2401,7 @@ export const PowerSettingsSchema = z
 // pattern-check: skip plain zod wire-DTO schema mirroring TBL_UPDATE
 // Ranges mirror the firmware (config_blob.h REMAPPR_UPDATE_*).
 export const UpdateSettingsSchema = z
-    .object({
+    .strictObject({
         confirmWindowS: z
             .number()
             .int()
