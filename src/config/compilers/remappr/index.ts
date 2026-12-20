@@ -120,6 +120,7 @@ import { updateRecord } from './update'
 import { displaySettingEntries, encodeDisplays } from './display'
 import { radioRecord } from './radio'
 import { mouseRecord } from './mouse'
+import { lightingEntries } from './lighting'
 import { addDongle } from './device'
 import { JOYSTICK_ACTION_POSITIONS, joystickActionRecords, joystickTables } from './joystick'
 import { mergePartEntries, sensorEntries } from './sensor'
@@ -2263,6 +2264,9 @@ function encodeBlob(
             colors,
         })
     }
+    // TBL_LIGHTING (device JSON v2 F6): underglow / backlight boot state.
+    const lighting = lightingEntries(config.keyboard.lighting, diag)
+    if (lighting) builder.lightingTable(lighting)
     // TBL_PERSONALITY (§4c): the declared node identity. Only keyboard/mouse take
     // a keymap blob; a joystick or a dongle is configured by its device document
     // (config/device.ts), so they warn instead of emitting a lossy identity.

@@ -56,6 +56,7 @@ export const TableId = {
     Slider: 32, // what each slider does, per layer (slider part design §4b)
     AltRepeat: 33, // &altrepeat pairs; absent = built-in pairs, empty = none
     DefDir: 34, // client-only definition directory (defDir.ts); firmware ignores it
+    Lighting: 35, // boot lighting state per target (device JSON v2 F6)
 } as const
 
 /** enum remappr_personality (firmware include/remappr/role.h). */
@@ -1229,6 +1230,17 @@ export class BlobBuilder {
      *  decoder lib/config_blob/decode_autocorrect.c. OPTIONAL — omit it for a
      *  board that does not correct; emit it EMPTY to clear a device's existing
      *  dictionary without dropping the table. */
+    // pattern-check: skip one more table-emit method on the existing Builder
+    /** TBL_LIGHTING (35) v1: u8 count, then count × { u8 target, u8 effect,
+     *  u8 hue, u8 sat, u8 val, u8 speed } (firmware decode_lighting.c). */
+    lightingTable(entries: readonly number[][]): this {
+        this.tableBegin(TableId.Lighting, 1)
+        this.w.u8(entries.length)
+        for (const e of entries) for (const b of e) this.w.u8(b)
+        this.tableEnd()
+        return this
+    }
+
     // pattern-check: skip one more table-emit method on the existing Builder
     /** TBL_ALT_REPEAT (33) v1: u16 count, then count × { u8 a, u8 b }. */
     altRepeatTable(pairs: readonly { a: number; b: number }[]): this {
