@@ -59,6 +59,7 @@ export type {
     MotionConfig,
     MouseMotionApi,
     MembersApi,
+    ClusterKeyStatus,
     MemberLink,
     MemberView,
     NodesApi,

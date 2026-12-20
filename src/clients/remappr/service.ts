@@ -31,6 +31,7 @@ import type {
     SensorApi,
     SliderApi,
     UnicodeApi,
+    ClusterKeyStatus,
 } from '../../service'
 import type {
     ActionType,
@@ -1456,6 +1457,18 @@ export class RemapprKeyboardService
         const info = await this.clusterInfo()
         if (!info?.keyApp) return undefined
         return info.isCoordinator ? 'keep' : 'drop'
+    }
+
+    async clusterKeyStatus(): Promise<ClusterKeyStatus | null> {
+        const info = await this.clusterInfo()
+        return info
+            ? {
+                  appMakes: info.keyApp,
+                  held: info.keyHeld,
+                  coordinator: info.isCoordinator,
+                  nodes: info.memberCount,
+              }
+            : null
     }
 
     /** F7 app mode: write a new random cluster key into the coordinator's
