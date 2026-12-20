@@ -11,6 +11,7 @@
 
 import { z } from 'zod'
 import { MODIFIERS, isKnownKeycode, isKnownKeyToken } from './keycodes'
+import { fromDeviceJson } from './deviceJson'
 import { migrateToV1 } from './migrate'
 import { BUILTIN_TARGETS } from './types'
 import {
@@ -2958,7 +2959,7 @@ export const ACTION_TYPES = [
  * document passes through untouched.
  */
 export function migrate(raw: unknown): unknown {
-    return dropRetiredFields(migrateToV1(raw))
+    return dropRetiredFields(migrateToV1(fromDeviceJson(raw)))
 }
 
 /** Fields board-gen never read, taken out of the schema (json-config-coverage

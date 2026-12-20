@@ -41,6 +41,7 @@
 // ranges mirror the firmware decoders (config_blob.h, radio_settings.h), so a
 // config that passes here is never refused for a range. A mouse's DPI must also
 // sit inside its board's range, which only the device knows (GET_MOTION_CONFIG).
+import { deviceSettingsFromDeviceJson, isDeviceSettingsJson } from './deviceJson'
 import type { DeviceForm } from '../devices/types'
 import { z } from 'zod'
 import {
@@ -180,7 +181,7 @@ export type ConfigDeviceSensor = z.infer<typeof DeviceSensorSchema>
 /** Parse + validate a device config document. Throws a ZodError (or a
  *  SyntaxError for bad JSON) like parseKeymap does. */
 export function parseDeviceConfig(src: string): ConfigDevice {
-    return DeviceConfigSchema.parse(JSON.parse(src))
+    return DeviceConfigSchema.parse(deviceSettingsFromDeviceJson(JSON.parse(src)))
 }
 
 /** True when @p json is a device config document rather than a keymap. */
@@ -188,7 +189,7 @@ export function isDeviceConfig(json: unknown): boolean {
     return (
         typeof json === 'object' &&
         json !== null &&
-        (json as { kind?: unknown }).kind === 'remappr.device'
+        ((json as { kind?: unknown }).kind === 'remappr.device' || isDeviceSettingsJson(json))
     )
 }
 

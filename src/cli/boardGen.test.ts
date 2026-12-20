@@ -135,3 +135,28 @@ describe('remappr-board-gen arguments', () => {
         expect(r.error.join()).toContain('board.update.bootloader')
     })
 })
+
+describe('remappr-board-gen --format', () => {
+    it('rewrites a v1 file as formatted v2, then --check passes and the board is unchanged', async () => {
+        const file = join(TMP, 'fmt.json')
+        writeFileSync(file, readFileSync(join(GOLDEN, 'u5_knob_pad.json'), 'utf8'))
+        expect((await run(['--format', '--check', file])).code).toBe(1)
+        expect((await run(['--format', file])).code).toBe(0)
+        expect(JSON.parse(readFileSync(file, 'utf8')).remappr).toBe(2)
+        expect((await run(['--format', '--check', file])).code).toBe(0)
+        const a = join(TMP, 'fmt-v1')
+        const b = join(TMP, 'fmt-v2')
+        await run([join(GOLDEN, 'u5_knob_pad.json'), '--out', a])
+        await run([file, '--out', b])
+        for (const f of readdirSync(a, { recursive: true }) as string[]) {
+            if (f.includes('.')) expect(readFileSync(join(b, f), 'utf8')).toBe(readFileSync(join(a, f), 'utf8'))
+        }
+    })
+
+    it('formats a settings-only device document', async () => {
+        const file = join(TMP, 'mouse.json')
+        writeFileSync(file, JSON.stringify({ schemaVersion: 1, kind: 'remappr.device', meta: { name: 'M' }, personality: 'mouse', mouse: { cpi: 800 } }))
+        expect((await run(['--format', file])).code).toBe(0)
+        expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ remappr: 2, name: 'M', node: { personality: 'mouse' }, mouse: { cpi: 800 } })
+    })
+})
