@@ -57,7 +57,7 @@ import { emitSideParts, sameImageView, sideSuffix, sideViews } from './boardSide
 import { dtComment } from './dtText'
 import { emitIdentity, emitUpdate, type FlashmapFile, hardwareHash, updateRecipe } from './boardUpdate'
 import { BUILTIN_BUILD_FACTS, type BuildFacts } from './buildFacts'
-import { buildGates, type BuildGates } from './buildGates'
+import { buildGates, type BuildGates, checkUnsupported } from './buildGates'
 import { emitBattery as emitPartBattery, emitScreen } from '../zephyrParts'
 
 /** HID Usage Page 0x07 (Keyboard/Keypad) — the only page a `&key` action emits. */
@@ -487,6 +487,7 @@ function emitShield(
 ): ExportedFile[] {
     const { origin, split, sameImage, hash, sourceClass } = place
     const SHIELD = slug.toUpperCase()
+    checkUnsupported(config, diag)
     const target = boardTarget(config, diag, place.catalog)
     const book = new PinBook(target, diag)
     book.reserve(config.board?.reservedPins ?? [])

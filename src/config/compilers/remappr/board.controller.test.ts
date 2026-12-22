@@ -164,7 +164,7 @@ describe('controller facts', () => {
             expect(overlay(m)).toContain(`&${label} {\n\tstatus = "disabled";\n};`)
         const j = clone(golden('pointer'))
         j.node = { ...j.node, personality: 'joystick' }
-        j.board = { ...j.board, usb: { interfaces: ['gamepad', 'keyboard', 'control'] } }
+        j.board = { ...j.board, sensor: undefined, usb: { interfaces: ['gamepad', 'keyboard', 'control'] } }
         expect(diags(j, 'error')).toEqual([])
         expect(overlay(j)).toContain('&hid_consumer {\n\tstatus = "disabled";\n};')
     })

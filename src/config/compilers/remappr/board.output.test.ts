@@ -106,10 +106,9 @@ describe('board.haptic', () => {
         expect(file(r, 'Kconfig.defconfig')).toContain('config REMAPPR_HAPTIC_SVC')
     })
 
-    it('without a node bus nothing drives it: warned, service left off', () => {
+    it('without a node bus nothing drives it: refused', () => {
         const r = compile(pad({ haptic: { pwm: 'pwm0', channel: 0, periodNs: 20000000 } }))
-        expect(warnings(r).join()).toMatch(/no node-bus port/)
-        expect(file(r, 'Kconfig.defconfig')).not.toContain('HAPTIC')
+        expect(errors(r).join()).toMatch(/haptic actuator \(board\.haptic\).*board\.nodeBus/)
     })
 
     it('needs the period: it is a fact of the actuator', () => {
@@ -178,6 +177,7 @@ describe('board.displays', () => {
         expect(o).not.toContain('com-invdir')
         expect(o).toContain('display = <&oled>;')
         expect(file(r, 'Kconfig.defconfig')).toContain('config REMAPPR_DISPLAY_PART')
+        expect(warnings(r).join()).toMatch(/nothing draws on it/)
     })
 
     it('checks the panel strings it writes', () => {

@@ -377,8 +377,8 @@ They do not affect the keymap blob yet; each is consumed by a later phase.
 - `board.haptic` is a haptic actuator (`remappr,haptic`) on a PWM channel:
   `pwm` (the controller's label), `channel`, `periodNs` (a fact of the
   actuator, so it has no default), optional `inverted` and `pinctrl`. The
-  haptic service takes its triggers over the node bus, so it is turned on only
-  with a node-bus port.
+  haptic service takes its triggers over the node bus, so a board without one
+  is an error, and so is an actuator on a mouse or joystick.
 - `board.ledZones` slice the WS2812 strip by lighting role
   (`remappr,led-zone`): `[{ "target", "offset", "length" }]`, `target` one of
   `underglow`, `backlight`, `per-key`, `indicator`. A zone past the chain, two

@@ -15,7 +15,7 @@ import { dtCompatible, dtLabel, dtPhandleOk, dtString } from './dtText'
 const EMPTY: PeripheralFragment = { includes: [], nodes: [], kconfig: [] }
 
 /** remappr,haptic from board.haptic. The haptic service runs over the node
- *  bus (a trigger is a flooded verb), so without a port it is not turned on. */
+ *  bus (a trigger is a flooded verb): without one checkUnsupported refuses it. */
 export function emitHaptic(config: ConfigKeymap, diag: DiagnosticBag): PeripheralFragment {
     const h = config.board?.haptic
     if (!h) return EMPTY
@@ -26,13 +26,6 @@ export function emitHaptic(config: ConfigKeymap, diag: DiagnosticBag): Periphera
         if (!dtPhandleOk(p))
             diag.error(`pinctrl entry "${p}" is not a phandle like "&pwm0_default"`, [...path, 'pinctrl', i])
     })
-    const bus = (config.board?.nodeBus ?? []).length > 0
-    if (!bus)
-        diag.warn(
-            `the haptic service takes its triggers over the node bus, and the board ` +
-                `has no node-bus port: the actuator is declared but nothing drives it`,
-            path,
-        )
     const polarity = h.inverted ? 'PWM_POLARITY_INVERTED' : 'PWM_POLARITY_NORMAL'
     return {
         includes: [`#include <zephyr/dt-bindings/pwm/pwm.h>`],
@@ -54,7 +47,7 @@ export function emitHaptic(config: ConfigKeymap, diag: DiagnosticBag): Periphera
             `\t};`,
             `};`,
         ],
-        kconfig: bus ? [``, `# The haptic actuator (remappr,haptic).`, `config REMAPPR_HAPTIC_SVC`, `\tdefault y`] : [],
+        kconfig: [``, `# The haptic actuator (remappr,haptic).`, `config REMAPPR_HAPTIC_SVC`, `\tdefault y`],
     }
 }
 
@@ -139,6 +132,11 @@ function panelBlock(
 export function emitDisplays(config: ConfigKeymap, diag: DiagnosticBag): PeripheralFragment {
     const displays = config.board?.displays
     if (!displays || displays.length === 0) return EMPTY
+    diag.warn(
+        `the panel is declared, but nothing draws on it: the generated image does not ` +
+            `turn on the firmware's screen service (REMAPPR_SCREEN)`,
+        ['board', 'displays'],
+    )
     const panels: string[] = []
     const parts: string[] = []
     displays.forEach((d, i) => {
