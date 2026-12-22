@@ -84,6 +84,58 @@ describe('Remappr screen', () => {
         expect(kconfig).toContain('config REMAPPR_SCREEN\n\tdefault y\n')
         expect(kconfig).toContain('config I2C')
     })
+
+    const remappr = (display: CanonDisplay, controller: string, pins?: Record<string, string>): ConfigKeymap =>
+        board({ display, controller, pins, firmware: ['remappr'] })
+    const errors = (c: ConfigKeymap): string[] =>
+        buildProjectBundle(c, 'remappr').diagnostics.filter((d) => d.level === 'error').map((d) => d.message)
+    const target = (c: ConfigKeymap): string => JSON.parse(file(c, 'remappr', 'build.json')).images[0].board
+
+    it('moves the nice!nano’s Zephyr I²C onto D2/D3 and turns the other one off', () => {
+        const c = remappr(SSD1306_32, 'nice_nano_v2')
+        const overlay = file(c, 'remappr', '.overlay')
+        expect(errors(c)).toEqual([])
+        expect(overlay).not.toContain('pro_micro')
+        expect(overlay).toContain('&i2c0 {\n\tstatus = "okay";')
+        expect(overlay).toContain('&i2c1 {\n\tstatus = "disabled";')
+        const psels = 'psels = <NRF_PSEL(TWIM_SDA, 0, 17)>, <NRF_PSEL(TWIM_SCL, 0, 20)>;'
+        expect(overlay).toContain(`&i2c0_default {\n\tgroup1 {\n\t\t${psels}`)
+        expect(overlay).toContain(`&i2c0_sleep {\n\tgroup1 {\n\t\t${psels}`)
+    })
+
+    it('moves the nice!nano’s Zephyr SPI onto D15/D16/D14, with the chip select on its SoC pin', () => {
+        const overlay = file(remappr(NICE_VIEW, 'nice_nano_v2', { cs: 'D7' }), 'remappr', '.overlay')
+        expect(overlay).not.toContain('pro_micro')
+        expect(overlay).toContain('&spi2 {\n\tstatus = "okay";\n\tcs-gpios = <&gpio0 11 GPIO_ACTIVE_HIGH>;')
+        expect(overlay).toContain(
+            'psels = <NRF_PSEL(SPIM_SCK, 1, 13)>, <NRF_PSEL(SPIM_MOSI, 0, 10)>, <NRF_PSEL(SPIM_MISO, 1, 11)>;',
+        )
+    })
+
+    it('keeps the bus labels Zephyr’s boards do have, under Zephyr’s board name', () => {
+        const at = (controller: string): [string, string | undefined] => {
+            const c = remappr(SSD1306_32, controller)
+            // D4/D5 are the XIAO's I²C.
+            c.keyboard.pins = { rows: ['D7'], cols: ['D8', 'D9'] }
+            expect(errors(c)).toEqual([])
+            const overlay = file(c, 'remappr', '.overlay')
+            expect(overlay).not.toContain('NRF_PSEL')
+            return [target(c), /&(\w+) \{\n\tstatus = "okay";\n\n\tremappr_screen/.exec(overlay)?.[1]]
+        }
+        expect(at('seeeduino_xiao_ble')).toEqual(['xiao_ble/nrf52840', 'xiao_i2c'])
+        expect(at('seeeduino_xiao_rp2040')).toEqual(['xiao_rp2040', 'xiao_i2c'])
+        expect(at('sparkfun_pro_micro_rp2040')).toEqual(['sparkfun_pro_micro_rp2040', 'pro_micro_i2c'])
+    })
+
+    it('refuses a matrix pin the screen’s bus uses', () => {
+        const c = remappr(SSD1306_32, 'nice_nano_v2')
+        c.keyboard.pins = { rows: ['D4'], cols: ['D2', 'D6'] }
+        expect(errors(c).join()).toMatch(/&gpio0 17 is used twice/)
+    })
+
+    it('refuses the AVR Pro Micro, which Zephyr has no board for', () => {
+        expect(errors(remappr(SSD1306_32, 'pro_micro')).join()).toContain('Zephyr does not support')
+    })
 })
 
 describe('QMK screen', () => {

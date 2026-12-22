@@ -52,17 +52,20 @@ export function catalogFamilies(catalog: Catalog): SocFamily[] {
 /**
  * The controller `ref` names: a catalog id (or `<source>:<id>`), else a
  * Zephyr target whose board part is an id, else a controller whose target or
- * a variant's target it is. Undefined when none matches. Throws when the
+ * a variant's target it is, else the one ZMK calls `ref` (`seeeduino_xiao_ble`
+ * is Zephyr's `xiao_ble`). Undefined when none matches. Throws when the
  * controller's file is bad.
  */
 export function resolveCatalogController(catalog: Catalog, ref: string): ResolvedController | undefined {
     const byTarget = () =>
         [...catalog.entries.controllers.values()].find((r) => r.entry.target === ref)?.entry.id
+    const byZmkName = () =>
+        [...catalog.entries.controllers.keys()].find((k) => catalog.file('controllers', k)?.data.zmk?.board === ref)
     const id = catalog.resolve('controllers', ref)
         ? ref
         : catalog.resolve('controllers', ref.split('/')[0])
           ? ref.split('/')[0]
-          : byTarget()
+          : (byTarget() ?? byZmkName())
     const row = id === undefined ? undefined : catalog.file('controllers', id)
     if (!row) return undefined
     let data = row.data

@@ -58,7 +58,7 @@ describe('board.pinMap', () => {
         )
         const o = overlayOf(r)
         expect(o).toContain('<&gpio1 4 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>')
-        expect(o).toContain('<&pro_micro 5 GPIO_ACTIVE_HIGH>')
+        expect(o).toContain('<&gpio0 24 GPIO_ACTIVE_HIGH>')
     })
 
     it('catches two labels for one pin, like any pin used twice', () => {

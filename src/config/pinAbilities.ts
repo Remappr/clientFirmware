@@ -39,6 +39,10 @@ export interface BoardBus {
     /** Devicetree node label of the bus. */
     node: string
     pins: Readonly<Record<string, string>>
+    /** Zephyr's own board (Remappr), where it has no `node` label: the nRF
+     *  controller to move onto these pins, and the ones to turn off because
+     *  the board puts them on other header pins. */
+    zephyr?: { node: string; off?: readonly string[] }
 }
 
 export interface BoardPinAbilities {
@@ -64,7 +68,8 @@ const PRO_MICRO_I2C = { SDA: 'D2', SCL: 'D3' }
 export const BOARD_PIN_ABILITIES: Readonly<Record<string, BoardPinAbilities>> = {
     // nRF52840. Only D19/D20/D21 are analog (the "A6–A10" silkscreen names
     // are AVR leftovers); D10/D16 are the NFC pads. The battery is read
-    // on-chip (VDDH/5).
+    // on-chip (VDDH/5). Zephyr's promicro_nrf52840 has i2c0 on D6/D7, i2c1 on
+    // D8/D9 and spi2 on the pads under the board.
     nice_nano_v2: {
         pins: {
             D0: {}, D1: {}, D2: {}, D3: {}, D4: {}, D5: {}, D6: {}, D7: {},
@@ -72,8 +77,8 @@ export const BOARD_PIN_ABILITIES: Readonly<Record<string, BoardPinAbilities>> = 
             D16: { limited: NFC }, D18: {},
             D19: { adc: 0 }, D20: { adc: 5 }, D21: { adc: 7 },
         },
-        spi: { node: 'pro_micro_spi', pins: PRO_MICRO_SPI },
-        i2c: { node: 'pro_micro_i2c', pins: PRO_MICRO_I2C },
+        spi: { node: 'pro_micro_spi', pins: PRO_MICRO_SPI, zephyr: { node: 'spi2' } },
+        i2c: { node: 'pro_micro_i2c', pins: PRO_MICRO_I2C, zephyr: { node: 'i2c0', off: ['i2c1'] } },
         batteryOnBoard: true,
     },
     // RP2040: D18–D21 = GP26–29 = ADC0–3.

@@ -16,10 +16,11 @@
 // Which chips each firmware drives is its own table (FIRMWARE_SWITCHES `displays`).
 import type { DiagnosticBag } from '../diagnostics'
 import { FIRMWARE_SWITCHES } from '../firmwareSwitches'
-import { BOARD_PIN_ABILITIES } from '../pinAbilities'
-import { resolveStPin, resolveZmkPin } from '../pinmaps'
+import { BOARD_PIN_ABILITIES, type BoardBus } from '../pinAbilities'
+import { nrfPinOf, resolveStPin, resolveZmkPin } from '../pinmaps'
 import { resolveController } from '../controller'
 import type { CanonDisplay, CanonPart, ConfigKeymap } from '../types'
+import type { PinBook } from './remappr/boardPins'
 import { boardSoc } from './zmk/hardware'
 
 export type ZephyrFirmware = 'zmk' | 'remappr'
@@ -154,10 +155,48 @@ function partPin(part: CanonPart, board: string | undefined): Pin {
     }
 }
 
+/** NRF_PSEL function of each bus signal. */
+const NRF_FUN: Readonly<Record<string, string>> = {
+    SDA: 'TWIM_SDA',
+    SCL: 'TWIM_SCL',
+    SCK: 'SPIM_SCK',
+    MOSI: 'SPIM_MOSI',
+    MISO: 'SPIM_MISO',
+}
+
+/** Move Zephyr's nRF controller onto the header pins the design tool shows:
+ *  the board's own pinctrl groups with other pins. */
+function moveBus(board: string | undefined, bus: BoardBus, tab: string): string[] {
+    if (!bus.zephyr) return []
+    const { node, off = [] } = bus.zephyr
+    const psels = Object.entries(bus.pins).flatMap(([signal, label]) => {
+        const at = nrfPinOf(board, label)
+        return at ? [`<NRF_PSEL(${NRF_FUN[signal]}, ${at.port}, ${at.pin})>`] : []
+    })
+    return [
+        ...off.flatMap((n) => [`&${n} {`, `${tab}status = "disabled";`, `};`, ``]),
+        ...['default', 'sleep'].flatMap((state) => [
+            `&${node}_${state} {`,
+            `${tab}group1 {`,
+            `${tab}${tab}psels = ${psels.join(', ')};`,
+            `${tab}};`,
+            `};`,
+            ``,
+        ]),
+    ]
+}
+
 /** The board's screen as a node on its bus + `chosen zephyr,display`. A
  *  screen this firmware has no driver (or no cited node) for is left out with
- *  a warning saying why. */
-export function emitScreen(config: ConfigKeymap, fw: ZephyrFirmware, diag: DiagnosticBag, tab = '    '): DtFragment {
+ *  a warning saying why. Remappr gives its `book`: the board, buses and pins
+ *  are then Zephyr's own, and the pins used are recorded in it. */
+export function emitScreen(
+    config: ConfigKeymap,
+    fw: ZephyrFirmware,
+    diag: DiagnosticBag,
+    tab = '    ',
+    book?: PinBook,
+): DtFragment {
     const screen = boardScreen(config)
     if (!screen) return NONE
     const d = screen.display
@@ -170,20 +209,29 @@ export function emitScreen(config: ConfigKeymap, fw: ZephyrFirmware, diag: Diagn
     const node = NODE[d.chip]
     if (!node) return skip(`set up its panel node by hand (its init values depend on the panel)`)
     if (!node.buses.includes(d.bus)) return skip(`its ${d.bus.toUpperCase()} node is not written yet`)
-    const board = resolveController(config).board
+    const board = book
+        ? (book.target.controller?.data.zmk?.board ?? book.target.ref)
+        : resolveController(config).board
     const bus = d.bus === 'spi' ? BOARD_PIN_ABILITIES[board ?? '']?.spi : BOARD_PIN_ABILITIES[board ?? '']?.i2c
     if (!bus) return skip(`remappr does not know ${board ?? 'the controller'}'s ${d.bus.toUpperCase()} bus`)
-    const pin = partPin(screen, board)
+    const pin: Pin = book
+        ? (key, flags) => {
+              const label = screen.pins?.[key]?.trim()
+              return label ? book.spec(label, flags, [...path, 'pins', key]) : null
+          }
+        : partPin(screen, board)
     const cs = node.cs ? pin('cs', node.cs) : null
     if (node.cs && !cs) return skip('set its chip-select pin')
     const body = node.body(d, pin)
     if (!body) return skip('set its DC, BUSY and RST pins')
     if (d.rotation) diag.warn(`${screen.name}: turn the picture ${d.rotation}° in the firmware's display settings`, path)
+    for (const label of Object.values(bus.pins)) book?.claim(label, path)
     const t2 = tab + tab
     return {
         includes: [`#include <zephyr/dt-bindings/gpio/gpio.h>`],
         nodes: [
-            `&${bus.node} {`,
+            ...(book ? moveBus(board, bus, tab) : []),
+            `&${(book && bus.zephyr?.node) ?? bus.node} {`,
             `${tab}status = "okay";`,
             ...(cs ? [`${tab}cs-gpios = <${cs}>;`] : []),
             ``,
