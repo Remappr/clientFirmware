@@ -518,6 +518,10 @@ function emitShield(
     // Optional peripheral overlay nodes (empty fragments when unconfigured).
     const adc = new AdcBook(target.soc, diag)
     const frags: PeripheralFragment[] = [
+        // The design tool's screen part and battery sense pin, where the board
+        // JSON does not describe its own (board.displays / board.battery win).
+        // First: a part below may turn a bus back on that the screen turned off.
+        ...designParts(config, book, diag),
         emitRgb(config, book, diag),
         emitEncoders(config, book, diag),
         emitSensor(config, book, diag),
@@ -536,9 +540,6 @@ function emitShield(
         emitHaptic(config, diag),
         emitLedZones(config, diag),
         emitDisplays(config, diag),
-        // The design tool's screen part and battery sense pin, where the board
-        // JSON does not describe its own (board.displays / board.battery win).
-        ...designParts(config, diag),
         emitUpdate(config, book, diag),
         emitControllerFacts(config, book, diag),
         emitUsbInterfaces(config, book, diag),
@@ -615,10 +616,10 @@ function emitShield(
 /** The screen (keyboard.parts) and battery sense pin (keyboard.hardware.battery)
  *  the design tool places, as fragments; none where the board JSON has its own
  *  board.displays / board.battery, which the generator writes instead. */
-function designParts(config: ConfigKeymap, diag: DiagnosticBag): PeripheralFragment[] {
+function designParts(config: ConfigKeymap, book: PinBook, diag: DiagnosticBag): PeripheralFragment[] {
     const out: PeripheralFragment[] = []
     if (!config.board?.displays?.length) {
-        const screen = emitScreen(config, 'remappr', diag, '\t')
+        const screen = emitScreen(config, 'remappr', diag, '\t', book)
         out.push({ ...screen, kconfig: screenKconfig(config, screen.nodes.length > 0) })
     }
     if (!config.board?.battery) {

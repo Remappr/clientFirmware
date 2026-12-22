@@ -67,6 +67,9 @@ export function socOf(name: string | undefined): Soc {
     return SOC_NAMES.find(([, re]) => re.test(n))?.[0] ?? 'unknown'
 }
 
+/** ZMK board names of controllers the catalog does not carry → Zephyr's. */
+const ZEPHYR_NAMES: Readonly<Record<string, string>> = { seeeduino_xiao_rp2040: 'xiao_rp2040' }
+
 const socOfFamily = (f: SocFamily | undefined): Soc | undefined => VENDOR_SOC[f?.vendor ?? '']
 
 /** The board and SoC from `board.controller`, else `keyboard.controller`. */
@@ -149,7 +152,14 @@ export function boardOnly(
     if (ref === undefined) return { soc: 'unknown' }
     if (ref !== fromKeyboard) mismatch(fromKeyboard, ref, diag)
     const controller = catalogController(catalog, ref, diag)
-    if (!controller) return { board: ref, ref, soc: socOf(ref) }
+    if (!controller) {
+        if (ref === 'pro_micro')
+            diag?.error(
+                'controller "pro_micro" is an ATmega32U4, which Zephyr does not support: Remappr cannot build for it',
+                ['board', 'controller'],
+            )
+        return { board: ZEPHYR_NAMES[ref] ?? ref, ref, soc: socOf(ref) }
+    }
     return {
         board: controller.target,
         ref,
@@ -188,8 +198,10 @@ const FORM_HINT: Record<Soc, string> = {
     unknown: 'a port pin ("PA3", "P0.13")',
 }
 
-/** A label's phandle+pin core: the JSON's board.pinMap, then a known
- *  board's pin table, then the SoC's port-pin form. Null when none knows it. */
+/** A label's phandle+pin core: the JSON's board.pinMap, then the catalog
+ *  controller's labels and header, then a known board's pin table (ZMK's
+ *  connector, which Zephyr's board may not have), then the SoC's port-pin
+ *  form. Null when none knows it. */
 export function resolvePinCore(
     label: string,
     target: BoardTarget,
@@ -198,8 +210,8 @@ export function resolvePinCore(
     return (
         target.pinMap?.[up] ??
         controllerLabel(target, up) ??
-        resolveZmkPin(target.ref ?? target.board, label) ??
         headerPin(target, up) ??
+        resolveZmkPin(target.ref ?? target.board, label) ??
         LABEL_FORMS[target.soc](label)
     )
 }

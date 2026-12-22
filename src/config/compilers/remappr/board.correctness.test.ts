@@ -146,7 +146,7 @@ describe('L1.5 board.controller and hardware.kscan are read', () => {
         const res = compile(
             pad({ controller: 'nice_nano_v2', matrix: { rows: ['D4'], cols: ['D5', 'D6'] } }),
         )
-        expect(overlayOf(res)).toContain('<&pro_micro 4 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>')
+        expect(overlayOf(res)).toContain('<&gpio0 22 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>')
         expect(errorsOf(res)).toEqual([])
     })
 
