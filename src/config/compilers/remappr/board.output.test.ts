@@ -106,9 +106,10 @@ describe('board.haptic', () => {
         expect(file(r, 'Kconfig.defconfig')).toContain('config REMAPPR_HAPTIC_SVC')
     })
 
-    it('without a node bus nothing drives it: refused', () => {
+    it('needs no node bus: the device plays it on its own', () => {
         const r = compile(pad({ haptic: { pwm: 'pwm0', channel: 0, periodNs: 20000000 } }))
-        expect(errors(r).join()).toMatch(/haptic actuator \(board\.haptic\).*board\.nodeBus/)
+        expect(errors(r)).toEqual([])
+        expect(file(r, 'Kconfig.defconfig')).toContain('config REMAPPR_HAPTIC_SVC')
     })
 
     it('needs the period: it is a fact of the actuator', () => {

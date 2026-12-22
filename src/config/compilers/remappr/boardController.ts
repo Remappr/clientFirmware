@@ -109,10 +109,10 @@ export function tuningConf(config: ConfigKeymap, target: BoardTarget, diag: Diag
     }
     const sm = b?.update?.safeMode
     if (sm) {
-        // The safe-mode service builds on a keyboard with a safe-boot button (Kconfig.hw).
+        // The safe-mode service builds on an input node with a safe-boot button (Kconfig.hw).
         const safeBoot = b?.safeBoot ?? target.controller?.data.safeBoot
-        if (p !== 'keyboard' || !safeBoot)
-            diag.error('board.update.safeMode needs a keyboard with a safe-boot button (board.safeBoot)', where('update', 'safeMode'))
+        if (!['keyboard', 'mouse', 'joystick'].includes(p) || !safeBoot)
+            diag.error('board.update.safeMode needs a keyboard, mouse or joystick with a safe-boot button (board.safeBoot)', where('update', 'safeMode'))
         else {
             if (sm.threshold !== undefined) lines.push(`CONFIG_REMAPPR_SAFE_MODE_THRESHOLD=${sm.threshold}`)
             if (sm.markGoodMs !== undefined) lines.push(`CONFIG_REMAPPR_SAFE_MODE_MARK_GOOD_MS=${sm.markGoodMs}`)
