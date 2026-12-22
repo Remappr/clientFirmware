@@ -175,10 +175,9 @@ runs the feature on that image):
 
 | Image | Refused |
 |---|---|
-| mouse, joystick | a key matrix, sliders, encoder bindings, lighting settings, per-key colors and lighting keys, a haptic |
+| mouse, joystick | a key matrix, sliders, encoder bindings |
 | joystick | `board.encoders` |
 | keyboard, joystick | `board.sensor` |
-| keyboard without a node bus | `board.haptic` |
 
 ## Board build settings
 
@@ -194,7 +193,7 @@ image that builds them, and refuses them elsewhere:
 | `board.ble.appearance` (`hid` `keyboard` `mouse` `joystick` `gamepad` or a number) | `BT_DEVICE_APPEARANCE` |
 | `board.ble.hosts` (1..5) | `REMAPPR_PROFILE_SLOT_COUNT` |
 | `board.usb.maxPowerMa` (0..500) | `REMAPPR_USBD_MAX_POWER` (2 mA units) |
-| `board.update.safeMode.threshold` / `markGoodMs` (a keyboard with a safe-boot button) | `REMAPPR_SAFE_MODE_THRESHOLD` / `_MARK_GOOD_MS` |
+| `board.update.safeMode.threshold` / `markGoodMs` (a keyboard, mouse or joystick with a safe-boot button) | `REMAPPR_SAFE_MODE_THRESHOLD` / `_MARK_GOOD_MS` |
 | `node.bus.priority` (0..255, with failover `election`) | `REMAPPR_NODE_BUS_MAIN_PRIORITY` |
 | `node.security.hostAuth: true` | `REMAPPR_CONTROL_AUTH_SVC` |
 | `node.security.clusterId`, `clusterIdLock` (a cluster member) | `REMAPPR_CLUSTER_ID`, `REMAPPR_CLUSTER_ID_LOCK` |

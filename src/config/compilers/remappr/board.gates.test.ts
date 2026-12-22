@@ -89,9 +89,12 @@ describe('board build settings (device JSON v2 phase 2)', () => {
         expect(errors(wrong).join('\n')).toMatch(/rateCapHz is a mouse's[\s\S]*gamepad is a dongle's[\s\S]*board\.ble needs "ble"/)
     })
 
-    it('writes safe-mode timing on a keyboard with a safe-boot button only', () => {
+    it('writes safe-mode timing on a node with a safe-boot button only', () => {
         const ok = edit('remappr_bench14', (r) => (r.board.update = { ...r.board.update, safeMode: { threshold: 5, markGoodMs: 10000 } }))
         expect(conf(ok)).toContain('CONFIG_REMAPPR_SAFE_MODE_THRESHOLD=5\nCONFIG_REMAPPR_SAFE_MODE_MARK_GOOD_MS=10000')
+        const mouse = edit('pointer', (r) => Object.assign(r.board, { safeBoot: 'button3', update: { safeMode: { threshold: 5 } } }))
+        expect(errors(mouse)).toEqual([])
+        expect(conf(mouse)).toContain('CONFIG_REMAPPR_SAFE_MODE_THRESHOLD=5')
         const no = edit('promicro_uf2', (r) => (r.board.update = { safeMode: { threshold: 5 } }))
         expect(errors(no).join()).toMatch(/safe-boot button/)
     })
@@ -154,13 +157,6 @@ describe('features the image cannot run', () => {
         ['encoder', JOY, 'board.encoders', board({ encoders: KNOB })],
         ['encoder binding', MOUSE, 'layers.0.encoders.0', knobBinding('A')],
         ['encoder binding', JOY, 'layers.0.encoders.0', knobBinding('A')],
-        ['underglow', MOUSE, 'keyboard.lighting.underglow', lighting({ underglow: { effect: 'solid' } })],
-        ['per-key colors', JOY, 'keyboard.lighting.perKey', lighting({ perKey: { 0: '#ff0000' } })],
-        ['layer colors', MOUSE, 'layers.0.rgb', (r) => (r.layers[0].rgb = { 0: '#ff0000' })],
-        ['lighting key', MOUSE, 'layers.0.bindings.1', (r) => (r.layers[0].bindings[1] = LIGHT_KEY)],
-        ['lighting key in a combo', JOY, 'layers', (r) => (r.combos = [{ name: 'c', keys: [0, 1], action: LIGHT_KEY }])],
-        ['haptic', KB, 'board.haptic', board({ haptic: HAPTIC })],
-        ['haptic, even with a bus', MOUSE, 'board.haptic', board({ haptic: HAPTIC, nodeBus: BUS })],
         ['pointer sensor', KB, 'board.sensor', board({ sensor: SENSOR })],
         ['pointer sensor', JOY, 'board.sensor', board({ sensor: SENSOR })],
         ['slider', MOUSE, 'board.sliders', board({ sliders: SLIDER })],
@@ -177,8 +173,20 @@ describe('features the image cannot run', () => {
     it.each<[string, string, (r: Raw) => void]>([
         ['a wheel on a mouse', MOUSE, board({ encoders: KNOB })],
         ['an unbound encoder slot on a mouse', MOUSE, knobBinding({ type: 'transparent' })],
-        ['LEDs the app lights live on a mouse', MOUSE, (r) => (r.keyboard.hardware = STRIP)],
+        ['LEDs, their settings and a lighting key on a mouse', MOUSE, (r) => {
+            r.keyboard.hardware = STRIP
+            lighting({ underglow: { effect: 'solid' } })(r)
+            r.layers[0].rgb = { 0: '#ff0000' }
+            r.layers[0].bindings[1] = LIGHT_KEY
+        }],
+        ['per-key colors and a lighting key in a combo on a joystick', JOY, (r) => {
+            lighting({ perKey: { 0: '#ff0000' } })(r)
+            r.combos = [{ name: 'c', keys: [0, 1], action: LIGHT_KEY }]
+        }],
+        ['a haptic with no node bus', KB, board({ haptic: HAPTIC })],
         ['a haptic over a node bus', KB, board({ haptic: HAPTIC, nodeBus: BUS })],
+        ['a haptic on a mouse', MOUSE, board({ haptic: HAPTIC })],
+        ['a haptic on a joystick', JOY, board({ haptic: HAPTIC })],
         ['a screen with no node bus', KB, (r) => (r.keyboard.parts = SCREEN)],
         ['a screen beside a node bus', KB, (r) => ((r.keyboard.parts = SCREEN), (r.board.nodeBus = BUS))],
         ['a screen on a mouse', MOUSE, (r) => (r.keyboard.parts = SCREEN)],

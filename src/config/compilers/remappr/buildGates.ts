@@ -14,7 +14,6 @@
 // image has no code behind it. Those are errors, not a device that ignores them.
 import { catalogById } from '../../../clients/remappr/behaviorCatalog'
 import { DiagnosticBag, type DiagnosticPath, formatPath } from '../../diagnostics'
-import { compiledActions } from '../../featureWarnings'
 import type { CanonAction, ConfigKeymap } from '../../types'
 import { TableId } from './blobWriter'
 import { matrixWiring } from './boardMatrix'
@@ -123,10 +122,6 @@ interface UnsupportedFeature {
 
 const POINTER_NODES = ['mouse', 'joystick'] as const
 
-/** The node bus is in the image: a port of its own, or a same-image split's link. */
-const hasNodeBus = (c: ConfigKeymap): boolean =>
-    !!c.board?.nodeBus?.length || !!c.board?.clusterPorts?.length
-
 const binds = (a: CanonAction | undefined): boolean => !!a && a.type !== 'transparent' && a.type !== 'none'
 
 /** The first layer entry `find` picks out, as a path under `layers`. */
@@ -158,44 +153,6 @@ const UNSUPPORTED: readonly UnsupportedFeature[] = [
         message:
             'its keymap has buttons only, and it refuses a config with one. Remove the binding (a ' +
             'board.encoders wheel on a mouse scrolls without one), or bind the knob on a keyboard node',
-    },
-    {
-        feature: 'lighting settings',
-        images: POINTER_NODES,
-        asks: (c) => {
-            const l = c.keyboard.lighting
-            const key = (['underglow', 'backlight', 'perKey'] as const).find((k) => Object.keys(l?.[k] ?? {}).length)
-            if (key) return ['keyboard', 'lighting', key]
-            const li = c.layers.findIndex((x) => Object.keys(x.rgb ?? {}).length)
-            return li < 0 ? undefined : ['layers', li, 'rgb']
-        },
-        message:
-            'it reads no lighting from its config, so the LEDs stay dark. Remove the settings and set ' +
-            'the effect live from the app, or put the LEDs on a keyboard node',
-    },
-    {
-        feature: 'a lighting key',
-        images: POINTER_NODES,
-        asks: (c) => {
-            if (!compiledActions(c).some((a) => a.type === 'lighting')) return undefined
-            // Bound directly, else inside a combo, tap-dance or the like.
-            return inLayers(c, 'bindings', (l) => l.bindings.findIndex((a) => a.type === 'lighting')) ?? ['layers']
-        },
-        message: 'nothing there takes the action. Remove the binding, or bind it on a keyboard node',
-    },
-    {
-        feature: 'a haptic actuator',
-        images: ['keyboard'],
-        asks: (c) => (c.board?.haptic && !hasNodeBus(c) ? ['board', 'haptic'] : undefined),
-        message:
-            'the haptic service takes its triggers over the node bus, and this board has none. ' +
-            'Add a board.nodeBus port, or remove the actuator',
-    },
-    {
-        feature: 'a haptic actuator',
-        images: POINTER_NODES,
-        asks: (c) => (c.board?.haptic ? ['board', 'haptic'] : undefined),
-        message: 'it never starts the haptic service. Remove the actuator, or put it on a keyboard node with a board.nodeBus port',
     },
     {
         feature: 'a pointer sensor',
