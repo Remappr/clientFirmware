@@ -179,7 +179,6 @@ runs the feature on that image):
 | joystick | `board.encoders` |
 | keyboard, joystick | `board.sensor` |
 | keyboard without a node bus | `board.haptic` |
-| any input node without a node bus | a screen in `layout.parts` |
 
 ## Board build settings
 

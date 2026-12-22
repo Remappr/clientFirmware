@@ -50,7 +50,7 @@ import {
     emitInputLayout,
     matrixKeyCount,
 } from './boardInputs'
-import { emitDisplays, emitHaptic, emitLedZones } from './boardOutput'
+import { emitDisplays, emitHaptic, emitLedZones, SCREEN_DEFCONFIG } from './boardOutput'
 import { layoutOrigin, type Origin, placementTokens } from './boardPlacement'
 import { emitBattery, emitPowerOff, emitStatusLeds } from './boardPower'
 import { emitSideParts, sameImageView, sideSuffix, sideViews } from './boardSides'
@@ -627,17 +627,15 @@ function designParts(config: ConfigKeymap, diag: DiagnosticBag): PeripheralFragm
     return out
 }
 
-/** The OLED service draws the chosen screen (rig oled_enc.conf); its bus
- *  driver comes on with it. The service needs the node bus. */
+/** The chosen screen is a display part like board.displays; its bus driver
+ *  comes on with it. */
 function screenKconfig(config: ConfigKeymap, written: boolean): string[] {
     const bus = config.keyboard.parts?.find((p) => p.display)?.display?.bus
     if (!written || !bus) return []
     return [
         ``,
-        `# The screen (zephyr,display) — drawn by the Remappr OLED service,`,
-        `# which needs the node bus (REMAPPR_NODE_BUS).`,
-        `config REMAPPR_OLED`,
-        `\tdefault y`,
+        `# The screen (zephyr,display).`,
+        ...SCREEN_DEFCONFIG,
         `config ${bus === 'spi' ? 'SPI' : 'I2C'}`,
         `\tdefault y`,
     ]

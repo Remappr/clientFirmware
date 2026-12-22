@@ -159,7 +159,6 @@ describe('features the image cannot run', () => {
         ['layer colors', MOUSE, 'layers.0.rgb', (r) => (r.layers[0].rgb = { 0: '#ff0000' })],
         ['lighting key', MOUSE, 'layers.0.bindings.1', (r) => (r.layers[0].bindings[1] = LIGHT_KEY)],
         ['lighting key in a combo', JOY, 'layers', (r) => (r.combos = [{ name: 'c', keys: [0, 1], action: LIGHT_KEY }])],
-        ['screen', KB, 'keyboard.parts.0', (r) => (r.keyboard.parts = SCREEN)],
         ['haptic', KB, 'board.haptic', board({ haptic: HAPTIC })],
         ['haptic, even with a bus', MOUSE, 'board.haptic', board({ haptic: HAPTIC, nodeBus: BUS })],
         ['pointer sensor', KB, 'board.sensor', board({ sensor: SENSOR })],
@@ -180,7 +179,9 @@ describe('features the image cannot run', () => {
         ['an unbound encoder slot on a mouse', MOUSE, knobBinding({ type: 'transparent' })],
         ['LEDs the app lights live on a mouse', MOUSE, (r) => (r.keyboard.hardware = STRIP)],
         ['a haptic over a node bus', KB, board({ haptic: HAPTIC, nodeBus: BUS })],
+        ['a screen with no node bus', KB, (r) => (r.keyboard.parts = SCREEN)],
         ['a screen beside a node bus', KB, (r) => ((r.keyboard.parts = SCREEN), (r.board.nodeBus = BUS))],
+        ['a screen on a mouse', MOUSE, (r) => (r.keyboard.parts = SCREEN)],
         ['encoders, sliders and lighting on a keyboard', KB, (r) => {
             Object.assign(r.board, { encoders: KNOB, sliders: SLIDER })
             r.keyboard.lighting = { underglow: { effect: 'solid' } }

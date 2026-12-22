@@ -75,13 +75,13 @@ describe('ZMK screen', () => {
 })
 
 describe('Remappr screen', () => {
-    it('writes the rig’s SH1106 node and turns the OLED service on', () => {
+    it('writes the rig’s SH1106 node and turns the screen service on', () => {
         const c = board({ display: SH1106, firmware: ['remappr'] })
         const overlay = file(c, 'remappr', '.overlay')
         expect(overlay).toContain('compatible = "sinowealth,sh1106";')
         expect(overlay).toContain('segment-offset = <2>;')
         const kconfig = file(c, 'remappr', 'Kconfig.defconfig')
-        expect(kconfig).toContain('config REMAPPR_OLED')
+        expect(kconfig).toContain('config REMAPPR_SCREEN\n\tdefault y\n')
         expect(kconfig).toContain('config I2C')
     })
 })

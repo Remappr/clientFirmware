@@ -388,7 +388,9 @@ They do not affect the keymap blob yet; each is consumed by a later phase.
   driver compatible), `bus`, `reg`, `width`, `height`, optional `busHz`, and
   `props`, the driver's own properties by devicetree name (a number, a cell
   list, `true` for a flag, or a string). `defaults` are the part's setting
-  defaults by registry name.
+  defaults by registry name. The screen service draws the config's pages on
+  them; a panel no page names stays blank, except on a keyboard with a node
+  bus, where it shows the text sent over the bus.
 - `board.nodeBus` are the node-bus ports (`remappr,node-bus-port`), one per
   inter-node UART; a split keyboard is one device over them. Each has `uart`
   (the UART's node label), `direction` (`downstream`, the default, or

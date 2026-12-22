@@ -176,8 +176,12 @@ describe('board.displays', () => {
         expect(o).toContain('segment-remap;')
         expect(o).not.toContain('com-invdir')
         expect(o).toContain('display = <&oled>;')
-        expect(file(r, 'Kconfig.defconfig')).toContain('config REMAPPR_DISPLAY_PART')
-        expect(warnings(r).join()).toMatch(/nothing draws on it/)
+        const kconfig = file(r, 'Kconfig.defconfig')
+        expect(kconfig).toContain('config REMAPPR_DISPLAY_PART\n\tdefault y\n')
+        expect(kconfig).toContain('config REMAPPR_SCREEN\n\tdefault y\n')
+        // Never unconditional: without a node bus the OLED service does not link.
+        expect(kconfig).toContain('config REMAPPR_OLED\n\tdefault y if REMAPPR_NODE_BUS && REMAPPR_NODE_KEYBOARD\n')
+        expect(warnings(r).join()).not.toMatch(/nothing draws/)
     })
 
     it('checks the panel strings it writes', () => {

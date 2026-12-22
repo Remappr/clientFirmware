@@ -128,15 +128,25 @@ function panelBlock(
     ]
 }
 
+/** What draws on a panel: the screen service shows the config's pages, and the
+ *  OLED service adds the text slots sent over the node bus, on the only image
+ *  that starts it. The condition is needed: a shield's `default y` does not
+ *  inherit the symbol's own `depends on`. */
+export const SCREEN_DEFCONFIG = [
+    `config DISPLAY`,
+    `\tdefault y`,
+    `config REMAPPR_DISPLAY_PART`,
+    `\tdefault y`,
+    `config REMAPPR_SCREEN`,
+    `\tdefault y`,
+    `config REMAPPR_OLED`,
+    `\tdefault y if REMAPPR_NODE_BUS && REMAPPR_NODE_KEYBOARD`,
+]
+
 /** remappr,display parts from board.displays. */
 export function emitDisplays(config: ConfigKeymap, diag: DiagnosticBag): PeripheralFragment {
     const displays = config.board?.displays
     if (!displays || displays.length === 0) return EMPTY
-    diag.warn(
-        `the panel is declared, but nothing draws on it: the generated image does not ` +
-            `turn on the firmware's screen service (REMAPPR_SCREEN)`,
-        ['board', 'displays'],
-    )
     const panels: string[] = []
     const parts: string[] = []
     displays.forEach((d, i) => {
@@ -159,13 +169,6 @@ export function emitDisplays(config: ConfigKeymap, diag: DiagnosticBag): Periphe
     return {
         includes: [`#include <dt-bindings/remappr/sensor.h>`],
         nodes: [...panels, `/ {`, ...parts, `};`],
-        kconfig: [
-            ``,
-            `# ${displays.length} display part(s) from board.displays.`,
-            `config DISPLAY`,
-            `\tdefault y`,
-            `config REMAPPR_DISPLAY_PART`,
-            `\tdefault y`,
-        ],
+        kconfig: [``, `# ${displays.length} display part(s) from board.displays.`, ...SCREEN_DEFCONFIG],
     }
 }

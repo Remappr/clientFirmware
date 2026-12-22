@@ -16,7 +16,6 @@ import { catalogById } from '../../../clients/remappr/behaviorCatalog'
 import { DiagnosticBag, type DiagnosticPath, formatPath } from '../../diagnostics'
 import { compiledActions } from '../../featureWarnings'
 import type { CanonAction, ConfigKeymap } from '../../types'
-import { screenFor } from '../zephyrParts'
 import { TableId } from './blobWriter'
 import { matrixWiring } from './boardMatrix'
 import type { BuildFacts } from './buildFacts'
@@ -183,16 +182,6 @@ const UNSUPPORTED: readonly UnsupportedFeature[] = [
             return inLayers(c, 'bindings', (l) => l.bindings.findIndex((a) => a.type === 'lighting')) ?? ['layers']
         },
         message: 'nothing there takes the action. Remove the binding, or bind it on a keyboard node',
-    },
-    {
-        feature: 'a screen',
-        images: ['keyboard', ...POINTER_NODES],
-        // board.displays wins over the design tool's part (board.ts designParts).
-        asks: (c) =>
-            screenFor(c, 'remappr') && !c.board?.displays?.length && !hasNodeBus(c)
-                ? ['keyboard', 'parts', c.keyboard.parts!.findIndex((p) => p.kind === 'display' && p.display)]
-                : undefined,
-        message: 'the OLED service needs the node bus, and this board has none. Add a board.nodeBus port, or remove the screen',
     },
     {
         feature: 'a haptic actuator',
