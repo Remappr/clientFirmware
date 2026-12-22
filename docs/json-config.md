@@ -377,8 +377,8 @@ They do not affect the keymap blob yet; each is consumed by a later phase.
 - `board.haptic` is a haptic actuator (`remappr,haptic`) on a PWM channel:
   `pwm` (the controller's label), `channel`, `periodNs` (a fact of the
   actuator, so it has no default), optional `inverted` and `pinctrl`. The
-  haptic service takes its triggers over the node bus, so it is turned on only
-  with a node-bus port.
+  haptic service takes its triggers over the node bus, so a board without one
+  is an error, and so is an actuator on a mouse or joystick.
 - `board.ledZones` slice the WS2812 strip by lighting role
   (`remappr,led-zone`): `[{ "target", "offset", "length" }]`, `target` one of
   `underglow`, `backlight`, `per-key`, `indicator`. A zone past the chain, two
@@ -388,7 +388,9 @@ They do not affect the keymap blob yet; each is consumed by a later phase.
   driver compatible), `bus`, `reg`, `width`, `height`, optional `busHz`, and
   `props`, the driver's own properties by devicetree name (a number, a cell
   list, `true` for a flag, or a string). `defaults` are the part's setting
-  defaults by registry name.
+  defaults by registry name. The screen service draws the config's pages on
+  them; a panel no page names stays blank, except on a keyboard with a node
+  bus, where it shows the text sent over the bus.
 - `board.nodeBus` are the node-bus ports (`remappr,node-bus-port`), one per
   inter-node UART; a split keyboard is one device over them. Each has `uart`
   (the UART's node label), `direction` (`downstream`, the default, or

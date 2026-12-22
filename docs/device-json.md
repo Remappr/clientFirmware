@@ -167,6 +167,19 @@ refuses a value the firmware would.
 - The USB mouse interface (snippet `remappr-hid-mouse`) on a keyboard whose
   keymap drives the pointer, or whose `board.usb.interfaces` names `mouse`.
 
+## Refused: features the image cannot run
+
+Board-gen fails, naming the field, instead of building an image that ignores
+it (the `UNSUPPORTED` table in `buildGates.ts`; an entry goes when the firmware
+runs the feature on that image):
+
+| Image | Refused |
+|---|---|
+| mouse, joystick | a key matrix, sliders, encoder bindings, lighting settings, per-key colors and lighting keys, a haptic |
+| joystick | `board.encoders` |
+| keyboard, joystick | `board.sensor` |
+| keyboard without a node bus | `board.haptic` |
+
 ## Board build settings
 
 Board-gen writes these as Kconfig lines in the shield's `.conf`, only on an

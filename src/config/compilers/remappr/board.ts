@@ -50,14 +50,14 @@ import {
     emitInputLayout,
     matrixKeyCount,
 } from './boardInputs'
-import { emitDisplays, emitHaptic, emitLedZones } from './boardOutput'
+import { emitDisplays, emitHaptic, emitLedZones, SCREEN_DEFCONFIG } from './boardOutput'
 import { layoutOrigin, type Origin, placementTokens } from './boardPlacement'
 import { emitBattery, emitPowerOff, emitStatusLeds } from './boardPower'
 import { emitSideParts, sameImageView, sideSuffix, sideViews } from './boardSides'
 import { dtComment } from './dtText'
 import { emitIdentity, emitUpdate, type FlashmapFile, hardwareHash, updateRecipe } from './boardUpdate'
 import { BUILTIN_BUILD_FACTS, type BuildFacts } from './buildFacts'
-import { buildGates, type BuildGates } from './buildGates'
+import { buildGates, type BuildGates, checkUnsupported } from './buildGates'
 import { emitBattery as emitPartBattery, emitScreen } from '../zephyrParts'
 
 /** HID Usage Page 0x07 (Keyboard/Keypad) — the only page a `&key` action emits. */
@@ -487,6 +487,7 @@ function emitShield(
 ): ExportedFile[] {
     const { origin, split, sameImage, hash, sourceClass } = place
     const SHIELD = slug.toUpperCase()
+    checkUnsupported(config, diag)
     const target = boardTarget(config, diag, place.catalog)
     const book = new PinBook(target, diag)
     book.reserve(config.board?.reservedPins ?? [])
@@ -626,17 +627,15 @@ function designParts(config: ConfigKeymap, diag: DiagnosticBag): PeripheralFragm
     return out
 }
 
-/** The OLED service draws the chosen screen (rig oled_enc.conf); its bus
- *  driver comes on with it. The service needs the node bus. */
+/** The chosen screen is a display part like board.displays; its bus driver
+ *  comes on with it. */
 function screenKconfig(config: ConfigKeymap, written: boolean): string[] {
     const bus = config.keyboard.parts?.find((p) => p.display)?.display?.bus
     if (!written || !bus) return []
     return [
         ``,
-        `# The screen (zephyr,display) — drawn by the Remappr OLED service,`,
-        `# which needs the node bus (REMAPPR_NODE_BUS).`,
-        `config REMAPPR_OLED`,
-        `\tdefault y`,
+        `# The screen (zephyr,display).`,
+        ...SCREEN_DEFCONFIG,
         `config ${bus === 'spi' ? 'SPI' : 'I2C'}`,
         `\tdefault y`,
     ]

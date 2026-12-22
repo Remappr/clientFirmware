@@ -148,7 +148,7 @@ const ACTION_FAMILY: Partial<Record<CanonAction['type'], BehaviorFamily>> = {
 /** Every action the compiled blob will carry: the roots (layer keys, encoders,
  *  sliders, combo and leader outputs) plus the tap-dance / mod-morph bodies they
  *  reach. An unreferenced composite is never compiled, so it is skipped. */
-function compiledActions(config: ConfigKeymap): CanonAction[] {
+export function compiledActions(config: ConfigKeymap): CanonAction[] {
     const tapDances = new Map((config.tapDances ?? []).map((t) => [t.id, t]))
     const modMorphs = new Map((config.modMorphs ?? []).map((m) => [m.id, m]))
     const seen = new Set<string>()

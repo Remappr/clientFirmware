@@ -252,6 +252,8 @@ describe('the full v2 examples (firmware docs/plans/json-v2-examples)', () => {
         pad15: (r) => {
             delete r.export.zmk
             r.parts = {}
+            // Refused by board-gen: the pad has no node bus to trigger it.
+            delete r.board.haptic
         },
         mouse: null,
         joystick: (r) => delete r.parts.axes,

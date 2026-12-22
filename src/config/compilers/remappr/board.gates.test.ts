@@ -123,3 +123,71 @@ describe('board build settings (device JSON v2 phase 2)', () => {
         expect(errors(lone).join()).toMatch(/cluster member/)
     })
 })
+
+describe('features the image cannot run', () => {
+    type Raw = Record<string, any>
+    const KNOB = [{ a: 'P1.10', b: 'P1.11' }]
+    const SLIDER = [{ adc: { adc: 'adc', channel: 3 } }]
+    const HAPTIC = { pwm: 'pwm0', channel: 0, periodNs: 20000000 }
+    const SENSOR = { part: 'pixart,paw3395', bus: 'spi1', motion: 'P1.12', cpi: { native: 800 } }
+    const MATRIX = { diode: 'col2row', rows: ['P0.03'], cols: ['P1.13', 'P1.14'] }
+    const STRIP = { ws2812: { spi: 'spi3', dataPin: 'P1.13', chainLength: 2 } }
+    const SCREEN = [
+        {
+            id: 'd', kind: 'display', name: 'Screen', x: 3, y: 0, w: 3, h: 1.5,
+            display: { chip: 'SSD1306', bus: 'i2c', width: 128, height: 32, address: 0x3c },
+        },
+    ]
+    const BUS = [{ uart: 'uart1' }]
+    const LIGHT_KEY = { type: 'lighting', target: 'underglow', action: 'toggle' }
+    const knobBinding = (cw: unknown) => (r: Raw) => {
+        r.keyboard.encoders = [{ x: 0, y: 0 }]
+        r.layers[0].encoders = [{ cw, ccw: cw }]
+    }
+    const board = (b: Raw) => (r: Raw) => void Object.assign(r.board, b)
+    const lighting = (l: Raw) => (r: Raw) => void (r.keyboard.lighting = l)
+    const KB = 'promicro_uf2'
+    const MOUSE = 'pointer'
+    const JOY = 'joystick_nrf'
+
+    it.each<[string, string, string, (r: Raw) => void]>([
+        ['encoder', JOY, 'board.encoders', board({ encoders: KNOB })],
+        ['encoder binding', MOUSE, 'layers.0.encoders.0', knobBinding('A')],
+        ['encoder binding', JOY, 'layers.0.encoders.0', knobBinding('A')],
+        ['underglow', MOUSE, 'keyboard.lighting.underglow', lighting({ underglow: { effect: 'solid' } })],
+        ['per-key colors', JOY, 'keyboard.lighting.perKey', lighting({ perKey: { 0: '#ff0000' } })],
+        ['layer colors', MOUSE, 'layers.0.rgb', (r) => (r.layers[0].rgb = { 0: '#ff0000' })],
+        ['lighting key', MOUSE, 'layers.0.bindings.1', (r) => (r.layers[0].bindings[1] = LIGHT_KEY)],
+        ['lighting key in a combo', JOY, 'layers', (r) => (r.combos = [{ name: 'c', keys: [0, 1], action: LIGHT_KEY }])],
+        ['haptic', KB, 'board.haptic', board({ haptic: HAPTIC })],
+        ['haptic, even with a bus', MOUSE, 'board.haptic', board({ haptic: HAPTIC, nodeBus: BUS })],
+        ['pointer sensor', KB, 'board.sensor', board({ sensor: SENSOR })],
+        ['pointer sensor', JOY, 'board.sensor', board({ sensor: SENSOR })],
+        ['slider', MOUSE, 'board.sliders', board({ sliders: SLIDER })],
+        ['slider', JOY, 'board.sliders', board({ sliders: SLIDER })],
+        ['key matrix', JOY, 'board.matrix.rows', board({ matrix: MATRIX })],
+        ['key matrix', MOUSE, 'board.matrix.rows', board({ matrix: MATRIX })],
+    ])('refuses: %s on %s', (_, name, path, f) => {
+        const c = edit(name, f)
+        const found = compile(c).diagnostics.filter((d) => d.level === 'error' && d.path.join('.') === path)
+        expect(found).toHaveLength(1)
+        expect(found[0]!.message).toContain(`(${path}) does not work on this ${c.node?.personality} node: `)
+    })
+
+    it.each<[string, string, (r: Raw) => void]>([
+        ['a wheel on a mouse', MOUSE, board({ encoders: KNOB })],
+        ['an unbound encoder slot on a mouse', MOUSE, knobBinding({ type: 'transparent' })],
+        ['LEDs the app lights live on a mouse', MOUSE, (r) => (r.keyboard.hardware = STRIP)],
+        ['a haptic over a node bus', KB, board({ haptic: HAPTIC, nodeBus: BUS })],
+        ['a screen with no node bus', KB, (r) => (r.keyboard.parts = SCREEN)],
+        ['a screen beside a node bus', KB, (r) => ((r.keyboard.parts = SCREEN), (r.board.nodeBus = BUS))],
+        ['a screen on a mouse', MOUSE, (r) => (r.keyboard.parts = SCREEN)],
+        ['encoders, sliders and lighting on a keyboard', KB, (r) => {
+            Object.assign(r.board, { encoders: KNOB, sliders: SLIDER })
+            r.keyboard.lighting = { underglow: { effect: 'solid' } }
+            r.layers[0].bindings[1] = LIGHT_KEY
+        }],
+    ])('keeps building: %s', (_, name, f) => {
+        expect(errors(edit(name, f)).filter((m) => m.includes('does not work on'))).toEqual([])
+    })
+})

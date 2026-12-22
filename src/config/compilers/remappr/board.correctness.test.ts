@@ -129,7 +129,8 @@ describe('L1.3 one pin resolver for every pin kind', () => {
         expect(ov).toContain('<&gpio1 3 GPIO_ACTIVE_HIGH>')
         expect(ov).toContain('<&gpio0 17 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>')
         expect(ov).toContain('motion-gpios = <&gpio1 10 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;')
-        expect(errorsOf(res)).toEqual([])
+        // The pins resolve; a keyboard image only refuses the sensor itself.
+        expect(errorsOf(res)).toEqual([expect.stringMatching(/pointer sensor \(board\.sensor\)/)])
     })
 
     it('gates labels on the SoC: an ST label on an nRF board does not resolve', () => {

@@ -15,7 +15,7 @@ import { dtCompatible, dtLabel, dtPhandleOk, dtString } from './dtText'
 const EMPTY: PeripheralFragment = { includes: [], nodes: [], kconfig: [] }
 
 /** remappr,haptic from board.haptic. The haptic service runs over the node
- *  bus (a trigger is a flooded verb), so without a port it is not turned on. */
+ *  bus (a trigger is a flooded verb): without one checkUnsupported refuses it. */
 export function emitHaptic(config: ConfigKeymap, diag: DiagnosticBag): PeripheralFragment {
     const h = config.board?.haptic
     if (!h) return EMPTY
@@ -26,13 +26,6 @@ export function emitHaptic(config: ConfigKeymap, diag: DiagnosticBag): Periphera
         if (!dtPhandleOk(p))
             diag.error(`pinctrl entry "${p}" is not a phandle like "&pwm0_default"`, [...path, 'pinctrl', i])
     })
-    const bus = (config.board?.nodeBus ?? []).length > 0
-    if (!bus)
-        diag.warn(
-            `the haptic service takes its triggers over the node bus, and the board ` +
-                `has no node-bus port: the actuator is declared but nothing drives it`,
-            path,
-        )
     const polarity = h.inverted ? 'PWM_POLARITY_INVERTED' : 'PWM_POLARITY_NORMAL'
     return {
         includes: [`#include <zephyr/dt-bindings/pwm/pwm.h>`],
@@ -54,7 +47,7 @@ export function emitHaptic(config: ConfigKeymap, diag: DiagnosticBag): Periphera
             `\t};`,
             `};`,
         ],
-        kconfig: bus ? [``, `# The haptic actuator (remappr,haptic).`, `config REMAPPR_HAPTIC_SVC`, `\tdefault y`] : [],
+        kconfig: [``, `# The haptic actuator (remappr,haptic).`, `config REMAPPR_HAPTIC_SVC`, `\tdefault y`],
     }
 }
 
@@ -135,6 +128,21 @@ function panelBlock(
     ]
 }
 
+/** What draws on a panel: the screen service shows the config's pages, and the
+ *  OLED service adds the text slots sent over the node bus, on the only image
+ *  that starts it. The condition is needed: a shield's `default y` does not
+ *  inherit the symbol's own `depends on`. */
+export const SCREEN_DEFCONFIG = [
+    `config DISPLAY`,
+    `\tdefault y`,
+    `config REMAPPR_DISPLAY_PART`,
+    `\tdefault y`,
+    `config REMAPPR_SCREEN`,
+    `\tdefault y`,
+    `config REMAPPR_OLED`,
+    `\tdefault y if REMAPPR_NODE_BUS && REMAPPR_NODE_KEYBOARD`,
+]
+
 /** remappr,display parts from board.displays. */
 export function emitDisplays(config: ConfigKeymap, diag: DiagnosticBag): PeripheralFragment {
     const displays = config.board?.displays
@@ -161,13 +169,6 @@ export function emitDisplays(config: ConfigKeymap, diag: DiagnosticBag): Periphe
     return {
         includes: [`#include <dt-bindings/remappr/sensor.h>`],
         nodes: [...panels, `/ {`, ...parts, `};`],
-        kconfig: [
-            ``,
-            `# ${displays.length} display part(s) from board.displays.`,
-            `config DISPLAY`,
-            `\tdefault y`,
-            `config REMAPPR_DISPLAY_PART`,
-            `\tdefault y`,
-        ],
+        kconfig: [``, `# ${displays.length} display part(s) from board.displays.`, ...SCREEN_DEFCONFIG],
     }
 }

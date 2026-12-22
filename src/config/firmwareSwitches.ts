@@ -330,7 +330,7 @@ const remapprTable: SwitchTable = {
             byPin(
                 'display',
                 'Screen',
-                'config REMAPPR_OLED',
+                'config REMAPPR_SCREEN',
                 screenFor(config, 'remappr'),
                 'a screen it has a driver for',
             ),

@@ -28,5 +28,9 @@ config DISPLAY
 	default y
 config REMAPPR_DISPLAY_PART
 	default y
+config REMAPPR_SCREEN
+	default y
+config REMAPPR_OLED
+	default y if REMAPPR_NODE_BUS && REMAPPR_NODE_KEYBOARD
 
 endif # SHIELD_OUTPUT_NRF
