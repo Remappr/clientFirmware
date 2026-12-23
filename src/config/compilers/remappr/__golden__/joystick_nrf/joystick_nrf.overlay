@@ -161,6 +161,14 @@
 	};
 };
 
+/* More edge-interrupt pins than GPIOTE channels: these use SENSE. */
+&gpio0 {
+	sense-edge-mask = <0x3001800>;
+};
+&gpio1 {
+	sense-edge-mask = <0xf8>;
+};
+
 / {
 	build-identity {
 		compatible = "remappr,build-identity";

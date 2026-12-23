@@ -123,6 +123,59 @@ describe('board.buttons', () => {
     })
 })
 
+describe('nRF edge interrupts', () => {
+    const masks = (controller: unknown, pins: string[], board: Record<string, unknown> = {}) => {
+        const r = compile(
+            pad(
+                { controller, matrix: undefined, buttons: pins.map((pin, i) => ({ key: i + 2, pin })), ...board },
+                pins.map((_, i) => ({ x: i + 2, y: 0 })),
+            ),
+        )
+        return {
+            warnings: r.diagnostics.map((d) => d.message).join(),
+            masks: [...overlayOf(r).matchAll(/&(gpio\d) \{\n\tsense-edge-mask = <(0x[0-9a-f]+)>;/g)].map((m) => `${m[1]} ${m[2]}`),
+        }
+    }
+    const p1 = (n: number, from = 0): string[] =>
+        Array.from({ length: n }, (_, i) => `P1.${String(from + i).padStart(2, '0')}`)
+    const CUSTOM = { custom: true, name: 'pad', soc: 'nrf52840' }
+
+    it('masks the buttons past 8 pins, on each port, and not before', () => {
+        expect(masks(CUSTOM, p1(8)).masks).toEqual([])
+        expect(masks(CUSTOM, [...p1(8), 'P0.31']).masks).toEqual(['gpio0 0x80000000', 'gpio1 0xff'])
+        expect(masks('nucleo_u5a5zj_q', ['PA0', 'PA1', 'PA2', 'PA3', 'PA4', 'PA5', 'PA6', 'PA7', 'PB0']).masks).toEqual([])
+    })
+
+    it('counts the buttons the devkit reads itself, a shared pin once', () => {
+        expect(masks('nrf52840dk/nrf52840', p1(4)).masks).toEqual([])
+        expect(masks('nrf52840dk/nrf52840', p1(5)).masks).toEqual(['gpio1 0x1f'])
+        expect(masks('nrf52840dk/nrf52840', [...p1(4), 'P0.11']).masks).toEqual([])
+    })
+
+    it('counts an encoder only when it does not poll', () => {
+        const enc = { a: 'P0.26', b: 'P0.27' }
+        expect(masks(CUSTOM, p1(8), { encoders: [enc] }).masks).toEqual([])
+        expect(masks(CUSTOM, p1(8), { encoders: [{ ...enc, idlePollTimeUs: 0 }] }).masks).toEqual([
+            'gpio0 0xc000000',
+            'gpio1 0xff',
+        ])
+    })
+
+    it('has 4 channels for P0 of an nRF54L, 8 for P1 and P3', () => {
+        const soc = { custom: true, name: 'pad', soc: 'nrf54l15' }
+        const p0 = ['P0.00', 'P0.01', 'P0.02', 'P0.03', 'P0.04']
+        expect(masks(soc, [...p1(8), ...p0.slice(1)]).masks).toEqual([])
+        expect(masks(soc, [...p1(8), ...p0]).masks).toEqual(['gpio0 0x1f'])
+    })
+
+    it('warns when connector pins, which it cannot mask, are too many', () => {
+        const pins = Array.from({ length: 9 }, (_, i) => `&pro_micro ${i} GPIO_ACTIVE_LOW`)
+        const r = masks(CUSTOM, pins)
+        expect(r.masks).toEqual([])
+        expect(r.warnings).toMatch(/9 pins need an edge interrupt channel/)
+    })
+})
+
 describe('board.sliders', () => {
     it('emits remappr,slider on its ADC channel', () => {
         const adc = { adc: 'adc', channel: 6, setup: { gain: 'ADC_GAIN_1_6', reference: 'ADC_REF_INTERNAL', inputPositive: 'NRF_SAADC_AIN6', resolution: 12 } }

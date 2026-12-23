@@ -39,6 +39,7 @@ import {
     type SourcedPin,
 } from './boardMatrix'
 import { emitControllerFacts, emitUsbInterfaces, lowerCommunication, tuningConf, usbIdsConf } from './boardController'
+import { emitSenseEdges } from './boardEdges'
 import { boardTarget, PinBook } from './boardPins'
 import { emitClusterPorts, emitNodeBus, emitRadioConfig, emitRadioLink, radioSnippets } from './boardLink'
 import {
@@ -543,6 +544,7 @@ function emitShield(
         emitUpdate(config, book, diag),
         emitControllerFacts(config, book, diag),
         emitUsbInterfaces(config, book, diag),
+        emitSenseEdges(config, target, diag),
         emitIdentity(hash, sourceClass),
         // Last: it marks nodes the emitters above wrote.
         emitSideParts(config, sameImage !== undefined, diag),
