@@ -339,7 +339,8 @@ They do not affect the keymap blob yet; each is consumed by a later phase.
     `INPUT_KEY_F13` onward. A board whose keys are all buttons needs no
     `matrix`: its keymap node has no scan and lists the button codes as
     `extra-input-codes`, so its layers and `max-layers` still reach the
-    firmware.
+    firmware. On an nRF, where the buttons (and other edge-interrupt pins)
+    outnumber the GPIOTE channels, the shield sets `sense-edge-mask` for them.
   - `sliders` are analog sliders (`remappr,slider`) on an ADC channel (`adc`,
     as for the battery), with optional `function` (`rgb-brightness`),
     `deadband` and `pollMs`.
