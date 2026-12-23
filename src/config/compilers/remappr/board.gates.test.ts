@@ -147,6 +147,15 @@ describe('features the image cannot run', () => {
         r.keyboard.encoders = [{ x: 0, y: 0 }]
         r.layers[0].encoders = [{ cw, ccw: cw }]
     }
+    const sliderBinding = (r: Raw) => {
+        r.keyboard.sliders = [{ x: 0, y: 0 }]
+        r.layers[0].sliders = [{ map: 'keys', up: 'A', down: 'B' }]
+    }
+    const inputs = (r: Raw) => {
+        knobBinding('A')(r)
+        sliderBinding(r)
+        Object.assign(r.board, { encoders: KNOB, sliders: SLIDER })
+    }
     const board = (b: Raw) => (r: Raw) => void Object.assign(r.board, b)
     const lighting = (l: Raw) => (r: Raw) => void (r.keyboard.lighting = l)
     const KB = 'promicro_uf2'
@@ -154,13 +163,19 @@ describe('features the image cannot run', () => {
     const JOY = 'joystick_nrf'
 
     it.each<[string, string, string, (r: Raw) => void]>([
-        ['encoder', JOY, 'board.encoders', board({ encoders: KNOB })],
-        ['encoder binding', MOUSE, 'layers.0.encoders.0', knobBinding('A')],
-        ['encoder binding', JOY, 'layers.0.encoders.0', knobBinding('A')],
+        ['binding of an encoder it does not have', MOUSE, 'layers.0.encoders.0', knobBinding('A')],
+        ['unbound slot of an encoder it does not have', MOUSE, 'layers.0.encoders.0', knobBinding({ type: 'transparent' })],
+        ['binding of an encoder it does not have', JOY, 'layers.0.encoders.0', knobBinding('A')],
+        ['binding of a second encoder', JOY, 'layers.0.encoders.1', (r) => {
+            knobBinding('A')(r)
+            r.keyboard.encoders.push({ x: 1, y: 0 })
+            r.layers[0].encoders.push({ cw: 'B', ccw: 'B' })
+            r.board.encoders = KNOB
+        }],
         ['pointer sensor', KB, 'board.sensor', board({ sensor: SENSOR })],
         ['pointer sensor', JOY, 'board.sensor', board({ sensor: SENSOR })],
-        ['slider', MOUSE, 'board.sliders', board({ sliders: SLIDER })],
-        ['slider', JOY, 'board.sliders', board({ sliders: SLIDER })],
+        ['binding of a slider it does not have', MOUSE, 'layers.0.sliders.0', sliderBinding],
+        ['binding of a slider it does not have', JOY, 'layers.0.sliders.0', sliderBinding],
         ['key matrix', JOY, 'board.matrix.rows', board({ matrix: MATRIX })],
         ['key matrix', MOUSE, 'board.matrix.rows', board({ matrix: MATRIX })],
     ])('refuses: %s on %s', (_, name, path, f) => {
@@ -172,7 +187,13 @@ describe('features the image cannot run', () => {
 
     it.each<[string, string, (r: Raw) => void]>([
         ['a wheel on a mouse', MOUSE, board({ encoders: KNOB })],
-        ['an unbound encoder slot on a mouse', MOUSE, knobBinding({ type: 'transparent' })],
+        ['an unbound encoder slot on a mouse with that wheel', MOUSE, (r) => {
+            knobBinding({ type: 'transparent' })(r)
+            r.board.encoders = KNOB
+        }],
+        ['an encoder and a slider with bindings on a mouse', MOUSE, inputs],
+        ['an encoder and a slider with bindings on a joystick', JOY, inputs],
+        ['an encoder and a slider with no bindings on a joystick', JOY, board({ encoders: KNOB, sliders: SLIDER })],
         ['LEDs, their settings and a lighting key on a mouse', MOUSE, (r) => {
             r.keyboard.hardware = STRIP
             lighting({ underglow: { effect: 'solid' } })(r)

@@ -279,7 +279,7 @@ describe('remappr-board shield compiler', () => {
         expect(defcfg).toContain('config WS2812_STRIP_SPI')
     })
 
-    it('emits gpio-qdec from board.encoders and warns rotation is engine-deferred', () => {
+    it('emits gpio-qdec from board.encoders', () => {
         const ov = overlayOf(RGB, 'glow_pad')
         expect(ov).toContain('qdec_0: qdec_0 {')
         expect(ov).toContain('compatible = "gpio-qdec"')
@@ -292,11 +292,6 @@ describe('remappr-board shield compiler', () => {
                 .content,
         )
         expect(defcfg).toContain('config INPUT_GPIO_QDEC')
-        expect(
-            res.diagnostics.some((d) =>
-                /behavior-engine binding is not yet wired/.test(d.message),
-            ),
-        ).toBe(true)
     })
 
     it('omits RGB / encoder nodes when the board declares no such hardware', () => {

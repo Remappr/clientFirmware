@@ -14,7 +14,7 @@
 // image has no code behind it. Those are errors, not a device that ignores them.
 import { catalogById } from '../../../clients/remappr/behaviorCatalog'
 import { DiagnosticBag, type DiagnosticPath, formatPath } from '../../diagnostics'
-import type { CanonAction, ConfigKeymap } from '../../types'
+import type { ConfigKeymap } from '../../types'
 import { TableId } from './blobWriter'
 import { matrixWiring } from './boardMatrix'
 import type { BuildFacts } from './buildFacts'
@@ -122,8 +122,6 @@ interface UnsupportedFeature {
 
 const POINTER_NODES = ['mouse', 'joystick'] as const
 
-const binds = (a: CanonAction | undefined): boolean => !!a && a.type !== 'transparent' && a.type !== 'none'
-
 /** The first layer entry `find` picks out, as a path under `layers`. */
 function inLayers(
     c: ConfigKeymap,
@@ -141,18 +139,11 @@ function inLayers(
  *  feature on that image (firmware docs/plans/composable-node-plan.md). */
 const UNSUPPORTED: readonly UnsupportedFeature[] = [
     {
-        feature: 'an encoder',
-        images: ['joystick'],
-        asks: (c) => (c.board?.encoders?.length ? ['board', 'encoders'] : undefined),
-        message: 'it drops relative input, so a turn does nothing. Remove it, or wire the knob to a keyboard or mouse node',
-    },
-    {
-        feature: 'an encoder binding',
+        feature: 'an encoder binding with no encoder',
         images: POINTER_NODES,
-        asks: (c) => inLayers(c, 'encoders', (l) => l.encoders?.findIndex((e) => !!e && [e.cw, e.ccw, e.press].some(binds))),
-        message:
-            'its keymap has buttons only, and it refuses a config with one. Remove the binding (a ' +
-            'board.encoders wheel on a mouse scrolls without one), or bind the knob on a keyboard node',
+        // Any slot, a transparent one too: it is a table entry all the same.
+        asks: (c) => inLayers(c, 'encoders', (l) => l.encoders?.findIndex((e, i) => !!e && i >= (c.board?.encoders?.length ?? 0))),
+        message: 'it refuses a config that names more encoders than it has. Add the encoder\'s pins in board.encoders, or remove the slot',
     },
     {
         feature: 'a pointer sensor',
@@ -161,15 +152,10 @@ const UNSUPPORTED: readonly UnsupportedFeature[] = [
         message: 'its motion is dropped. Remove it, or set node.personality to "mouse"',
     },
     {
-        feature: 'a slider',
+        feature: 'a slider binding with no slider',
         images: POINTER_NODES,
-        asks: (c) =>
-            c.board?.sliders?.length
-                ? ['board', 'sliders']
-                : inLayers(c, 'sliders', (l) => l.sliders?.findIndex((s) => !!s)),
-        message:
-            'nothing there reads its position. Remove it, or put it on a keyboard node ' +
-            '(a joystick reads an analog input as a board.analogAxes axis)',
+        asks: (c) => inLayers(c, 'sliders', (l) => l.sliders?.findIndex((s, i) => !!s && i >= (c.board?.sliders?.length ?? 0))),
+        message: 'it refuses a config that names more sliders than it has. Add the slider\'s input in board.sliders, or remove the binding',
     },
     {
         feature: 'a key matrix',

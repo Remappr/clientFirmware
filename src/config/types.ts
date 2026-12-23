@@ -959,8 +959,7 @@ export type ConfigBoardController =
 /** A rotary encoder's HARDWARE wiring for the board generator: the two quadrature
  *  phase GPIOs (a friendly board label or a verbatim `&gpioN pin FLAGS` spec), the
  *  detent resolution, and the Zephyr relative axis the `gpio-qdec` driver emits.
- *  Emitted as a stock `gpio-qdec` node; binding rotation into the behavior engine
- *  is firmware-side and HIL-deferred. */
+ *  Emitted as a stock `gpio-qdec` node; what a turn does is `layers[].encoders`. */
 /** The half a side-gated part is on. */
 export type PartSide = 'left' | 'right'
 
