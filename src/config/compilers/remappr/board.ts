@@ -523,7 +523,7 @@ function emitShield(
         // First: a part below may turn a bus back on that the screen turned off.
         ...designParts(config, book, diag),
         emitRgb(config, book, diag),
-        emitEncoders(config, book, diag),
+        emitEncoders(config, book),
         emitSensor(config, book, diag),
         emitBattery(config, book, adc, diag),
         emitStatusLeds(config, book, diag),

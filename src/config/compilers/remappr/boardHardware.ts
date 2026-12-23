@@ -351,23 +351,14 @@ export function emitRgb(
 }
 
 /** Stock `gpio-qdec` rotary encoders from `board.encoders`. Each emits a qdec node
- *  (A/B phases, detent steps, relative axis). The qdec driver produces an
- *  INPUT_REL event; binding that rotation into the remappr behavior engine is
- *  firmware-side and HIL-deferred, so this declares the hardware only (warned).
- *  No encoders → empty fragment. */
+ *  (A/B phases, detent steps, relative axis); what a turn does is the config's
+ *  `layers[].encoders`. No encoders → empty fragment. */
 export function emitEncoders(
     config: ConfigKeymap,
     book: PinBook,
-    diag: DiagnosticBag,
 ): PeripheralFragment {
     const encoders = config.board?.encoders
     if (!encoders || encoders.length === 0) return EMPTY
-    diag.warn(
-        `${encoders.length} encoder(s) emitted as gpio-qdec nodes — rotation → ` +
-            `behavior-engine binding is not yet wired in production firmware ` +
-            `(bench synth-key path only), so turns won't drive keymap actions yet`,
-        ['board', 'encoders'],
-    )
     const nodes: string[] = [`/ {`]
     encoders.forEach((enc, i) => {
         // A quadrature encoder wires to ground: PULL_UP | ACTIVE_LOW.
@@ -395,8 +386,7 @@ export function emitEncoders(
         nodes,
         kconfig: [
             ``,
-            `# ${encoders.length} rotary encoder(s) — stock gpio-qdec. Rotation →`,
-            `# behavior-engine binding is HIL-deferred (see the overlay warning).`,
+            `# ${encoders.length} rotary encoder(s) — stock gpio-qdec.`,
             `config INPUT_GPIO_QDEC`,
             `\tdefault y`,
         ],

@@ -5,8 +5,7 @@ if SHIELD_INPUTS_NRF
 config INPUT
 	default y
 
-# 1 rotary encoder(s) — stock gpio-qdec. Rotation →
-# behavior-engine binding is HIL-deferred (see the overlay warning).
+# 1 rotary encoder(s) — stock gpio-qdec.
 config INPUT_GPIO_QDEC
 	default y
 

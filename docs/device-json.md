@@ -175,9 +175,12 @@ runs the feature on that image):
 
 | Image | Refused |
 |---|---|
-| mouse, joystick | a key matrix, sliders, encoder bindings |
-| joystick | `board.encoders` |
+| mouse, joystick | a key matrix; `layers[].encoders` / `layers[].sliders` slots past the encoders and sliders in `board` |
 | keyboard, joystick | `board.sensor` |
+
+An encoder on a mouse is a wheel until a layer binds it: a `transparent` direction,
+or no slot on that layer, keeps scrolling; `none` switches that direction off. On a
+joystick an unbound encoder does nothing.
 
 ## Board build settings
 
