@@ -9,7 +9,7 @@
 //
 // Shape (each section only when used):
 //   header   remappr: 2, name, id?, author?, version?, description?
-//   node     { personality, role, ..., link, sides, bus, update }
+//   node     { functions | personality, role, ..., link, sides, bus, update }
 //   board    v1 board + ws2812, wireless, coproc, axes, form, controls
 //   keys     [x, y, row, col, {extra}?] | [x, y, "pin", {extra}?] | objects; omitted = matrix grid
 //   layout   keyboard leftovers: encoders/sliders geometry, parts, options, legacy pins
@@ -31,8 +31,10 @@ import { liftTransform } from './matrix'
 import { socOf } from './compilers/remappr/boardPins'
 import { withoutNameProduct } from './canonicalize'
 import { migrateAction, migrateMacroStep } from './migrate'
+import { dropPointerSlots, fillPointerSlots } from './pointerSlots'
+import { functionListProblems, personalityOf } from './positions'
 import { FRIENDLY_MOD, toSurfaceObject } from './serialize'
-import type { ConfigKeymap } from './types'
+import type { ConfigKeymap, ConfigNode } from './types'
 
 type Obj = Record<string, unknown>
 
@@ -61,12 +63,20 @@ export function isDeviceJson(raw: unknown): boolean {
 /** Personalities whose file may be settings only (no board, keys or layers). */
 const SETTINGS_PERSONALITIES = new Set(['mouse', 'joystick', 'dongle'])
 
+/** The personality a v2 file's node has: written, or derived from its function
+ *  list (undefined for a list that is refused, which the keymap schema names). */
+function filePersonality(node: unknown): unknown {
+    if (!isObj(node) || node.functions === undefined) return isObj(node) ? node.personality : undefined
+    if (!Array.isArray(node.functions) || functionListProblems(node as ConfigNode).length) return undefined
+    return personalityOf(node.functions)
+}
+
 /** A v2 file that is a `remappr.device` settings document: a mouse, joystick or
  *  dongle with no hardware and no keymap. */
 export function isDeviceSettingsJson(raw: unknown): boolean {
     if (!isDeviceJson(raw)) return false
     const r = raw as Obj
-    const personality = isObj(r.node) ? r.node.personality : undefined
+    const personality = filePersonality(r.node)
     return (
         typeof personality === 'string' &&
         SETTINGS_PERSONALITIES.has(personality) &&
@@ -900,7 +910,7 @@ export function fromDeviceJson(raw: unknown): unknown {
         node.sensor = { ...(part !== undefined ? { part } : {}), ...(Object.keys(defaults).length ? { defaults } : {}) }
     }
     if (Object.keys(node).length > 0) km.node = node
-    return km
+    return fillPointerSlots(km)
 }
 
 /* ── up: v1 surface -> v2 ──────────────────────────────────────────────────── */
@@ -913,7 +923,8 @@ const needsLayerList = (names: string[]): boolean =>
     names.some((n) => /^(0|[1-9]\d*)$/.test(n)) || new Set(names).size !== names.length
 
 /** Lift a v1 surface object (serialize's toSurfaceObject output) to device JSON v2. */
-export function toDeviceJson(s: Obj, style: DeviceJsonStyle = {}): Obj {
+export function toDeviceJson(surface: Obj, style: DeviceJsonStyle = {}): Obj {
+    const s = dropPointerSlots(surface)
     const meta = (s.meta ?? {}) as Obj
     const kb = { ...((s.keyboard ?? {}) as Obj) }
     const out: Obj = { remappr: 2, name: meta.name }
@@ -1045,7 +1056,7 @@ export function deviceSettingsFromDeviceJson(raw: unknown): unknown {
         schemaVersion: 1,
         kind: 'remappr.device',
         meta: { name: String(v.name ?? ''), ...pick(v, ['author', 'version', 'description']) },
-        personality: node.personality,
+        personality: filePersonality(node),
         ...pick(v, ['dongle', 'radio', 'power', 'displays']),
         ...(isObj(node) && node.update !== undefined ? { update: node.update } : {}),
         ...(v.mouse !== undefined ? { mouse: buttonActionsFromV2(v.mouse, 'mouse') } : {}),
