@@ -1,6 +1,7 @@
 // pattern-check: skip — tests for the mouse / joystick keymap half (nodeKeymap.ts).
 import { describe, expect, it, vi } from 'vitest'
 
+import type { ConfigKeymap } from '../../config'
 import type { ConfigDevice } from '../../config/device'
 import { buildRemapprDeviceBlob } from '../../config/compilers/remappr/device'
 import { readBlobFrames } from '../../config/compilers/remappr/decode'
@@ -61,7 +62,7 @@ function seeded() {
 describe('mergeNodeBlob / readNodeKeymap', () => {
     it('keeps the keymap and unknown tables when only the settings change', () => {
         const { k } = seeded()
-        const keymap = compileNodeKeymap(k.toWrite()!, { configVersion: 2 })
+        const keymap = compileNodeKeymap(k.toWrite()!.doc, { configVersion: 2 })
         const original = mergeNodeBlob(device(MOUSE), undefined, keymap)
         expect(ids(original)).toEqual(expect.arrayContaining([TableId.Layer, TableId.Macro, TableId.Mouse]))
 
@@ -86,7 +87,7 @@ describe('mergeNodeBlob / readNodeKeymap', () => {
 
     it('carries its keymap when the node takes any personality', () => {
         const { k } = seeded()
-        const keymap = compileNodeKeymap(k.toWrite()!, { configVersion: 2 })
+        const keymap = compileNodeKeymap(k.toWrite()!.doc, { configVersion: 2 })
         const joy = device({ schemaVersion: 1, kind: 'remappr.device', meta: { name: 'J' }, personality: 'joystick' })
         const original = mergeNodeBlob(joy, undefined, keymap)
         expect(ids(mergeNodeBlob(device(MOUSE), original))).not.toContain(TableId.Layer)
@@ -139,8 +140,8 @@ describe('NodeKeymap', () => {
         expect(k.buttons.layers()[0]!.bindings[3]).toEqual({ type: 'macro', ref: 'B' })
         expect(be.redo()).toBe(true)
 
-        const blob = mergeNodeBlob(device(MOUSE), undefined, compileNodeKeymap(k.toWrite()!, { configVersion: 2 }))
-        k.committed()
+        const blob = mergeNodeBlob(device(MOUSE), undefined, compileNodeKeymap(k.toWrite()!.doc, { configVersion: 2 }))
+        k.committed(k.toWrite())
         expect(k.pending()).toBe(false)
         const back = readNodeKeymap(blob).keymap!
         expect(back.macros?.map((m) => m.id)).toEqual(['C', 'A'])
@@ -187,7 +188,7 @@ describe('NodeKeymap', () => {
     it('refuses a compile error', () => {
         const { k } = seeded()
         k.buttons.setBinding(0, 0, { type: 'macro', ref: 'missing' })
-        expect(() => compileNodeKeymap(k.toWrite()!, { configVersion: 2 })).toThrow(/cannot be saved/)
+        expect(() => compileNodeKeymap(k.toWrite()!.doc, { configVersion: 2 })).toThrow(/cannot be saved/)
     })
 })
 
@@ -247,6 +248,55 @@ describe('mouse and joystick services: one save for settings and keymap', () => 
             expect(svc.behaviorEditing!.list('macros')).toEqual([])
             await svc.commit()
             expect(calls).toHaveLength(0)
+        })
+    }
+
+    for (const [kind, doc, build] of services) {
+        it(`${kind}: settings and keymap edits made while a save runs stay for the next`, async () => {
+            const { api, calls } = fakeNodeDevice(doc)
+            let hook = (): void => undefined
+            const { write, writeNode } = api
+            api.write = (c) => (hook(), write(c))
+            api.writeNode = (c, o) => (hook(), writeNode(c, o))
+            const svc = build(api)
+            await vi.waitFor(() => expect(svc.buttons!.readOnly()).toBe(false))
+            const draft = svc.device!.draft!
+            const rename = (name: string) => draft.set({ ...draft.get()!, meta: { name } })
+            const bind = (n: number) => svc.buttons!.setBinding(0, n, { type: 'key_press', key: 'key.keyboard_a' })
+            const bound = () => svc.buttons!.layers()[0]!.bindings.flatMap((b, i) => (b.type === 'key_press' ? [i] : []))
+
+            bind(0)
+            rename('one')
+            hook = () => {
+                bind(1)
+                rename('two')
+            }
+            await svc.commit()
+            hook = () => undefined
+            expect(svc.hasPendingChanges()).toBe(true)
+            expect([calls[0]!.config.meta.name, draft.get()!.meta.name, bound()]).toEqual(['one', 'two', [0, 1]])
+            await svc.commit()
+            expect(calls).toHaveLength(2)
+            expect(calls[1]!.config.meta.name).toBe('two')
+            expect((calls[1]!.keymap as ConfigKeymap).layers[0]!.bindings.map((b) => b.type === 'key_press').lastIndexOf(true)).toBe(1)
+            expect(svc.hasPendingChanges()).toBe(false)
+
+            // A settings-only save, a keymap edit meanwhile, then a discard.
+            rename('three')
+            hook = () => bind(2)
+            await svc.commit()
+            hook = () => undefined
+            expect(svc.hasPendingChanges()).toBe(true)
+            await svc.discardChanges()
+            expect([svc.hasPendingChanges(), draft.get()!.meta.name, bound()]).toEqual([false, 'three', [0, 1]])
+
+            // A discard asked for during a save waits for it.
+            rename('four')
+            let dropped: Promise<void> | undefined
+            hook = () => void (dropped ??= svc.discardChanges())
+            await svc.commit()
+            await dropped
+            expect([svc.hasPendingChanges(), draft.get()!.meta.name]).toEqual([false, 'four'])
         })
     }
 

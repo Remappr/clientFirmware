@@ -53,6 +53,7 @@ import {
     NodeKeymap,
     type NodeKeymapOpts,
 } from './nodeKeymap'
+import { saveQueue } from './saveQueue'
 import {
     HwCap,
     type Limits,
@@ -133,6 +134,7 @@ export class RemapprMouseService extends KeylessServiceBase {
 
     private readonly layout: LayoutOverride
     private readonly keymap?: NodeKeymap
+    private readonly queued = saveQueue()
     private stored: ConfigDevice | null = null
     private draft: ConfigDevice | null = null
     private motionCfg: MotionConfig | null = null
@@ -203,52 +205,76 @@ export class RemapprMouseService extends KeylessServiceBase {
 
     // --- save / discard / reset ---------------------------------------------
 
-    override async commit(): Promise<void> {
-        const device = this.deps.device
+    /** Save every staged edit. One made while the save runs stays pending. */
+    override commit(): Promise<void> {
+        return this.queued(() => this.save())
+    }
+
+    private async save(): Promise<void> {
+        const doc = this.draft
         const keymap = this.keymap?.toWrite()
-        if (device && this.draft && (keymap || !sameDoc(this.draft, this.stored))) {
-            // Settings and keymap share one blob: one push writes both.
-            if (keymap && isNodeDeviceConfigApi(device)) {
-                await device.writeNode(this.draft, { keymap, ...this.keymap!.compileOpts() })
-            } else {
-                await device.write(this.draft)
-            }
-            this.stored = this.draft
-            this.keymap?.committed()
-        }
-        await this.applyStagedRate()
-        // The pushed config holds the sensor values now; the live ones ended.
+        // The pushed config holds the sensor values previewed so far; one
+        // previewed while it is written is still only live.
+        const previewed = [...this.previewed]
         this.previewed.clear()
-        this.setPending(false)
+        try {
+            await this.push(doc, keymap)
+        } catch (e) {
+            for (const name of previewed) this.previewed.add(name)
+            throw e
+        }
+        this.refreshPending()
         // A pushed config replaces the live DPI / acceleration / wheel values.
         this.motionCfg =
             (await this.deps.motion?.getConfig().catch(() => null)) ??
             this.motionCfg
     }
 
-    override async discardChanges(): Promise<void> {
-        this.stagedRate = null
-        this.draft = this.stored
-        this.keymap?.discard()
-        this.setPending(false)
-        this.announce(this.stored)
-        await this.restorePreviewed()
+    private async push(
+        doc: ConfigDevice | null,
+        keymap: ReturnType<NodeKeymap['toWrite']>,
+    ): Promise<void> {
+        const device = this.deps.device
+        if (device && doc && (keymap || !sameDoc(doc, this.stored))) {
+            // Settings and keymap share one blob: one push writes both.
+            if (keymap && isNodeDeviceConfigApi(device)) {
+                await device.writeNode(doc, { keymap: keymap.doc, ...this.keymap!.compileOpts() })
+            } else {
+                await device.write(doc)
+            }
+            this.stored = doc
+            this.keymap?.committed(keymap)
+        }
+        await this.applyStagedRate()
+    }
+
+    override discardChanges(): Promise<void> {
+        return this.queued(async () => {
+            this.stagedRate = null
+            this.draft = this.stored
+            this.keymap?.discard()
+            this.setPending(false)
+            this.announce(this.stored)
+            await this.restorePreviewed()
+        })
     }
 
     /** Back to the firmware defaults: a document without mouse, radio or
      *  sensor settings, written at once. */
-    override async resetSettings(): Promise<void> {
-        await this.load()
-        if (!this.stored) return
-        const {
-            mouse: _mouse,
-            radio: _radio,
-            sensor: _sensor,
-            ...defaults
-        } = this.stored
-        this.draft = defaults
-        await this.commit()
-        this.announce(this.draft)
+    override resetSettings(): Promise<void> {
+        return this.queued(async () => {
+            await this.load()
+            if (!this.stored) return
+            const {
+                mouse: _mouse,
+                radio: _radio,
+                sensor: _sensor,
+                ...defaults
+            } = this.stored
+            this.draft = defaults
+            await this.save()
+            this.announce(this.draft)
+        })
     }
 
     override async exportConfig(): Promise<ExportedFile[]> {
@@ -377,9 +403,13 @@ export class RemapprMouseService extends KeylessServiceBase {
 
     private async applyStagedRate(): Promise<void> {
         if (this.stagedRate === null || !this.deps.rate || !this.rates) return
-        const applied = await this.deps.rate.set(this.stagedRate)
+        const asked = this.stagedRate
+        const before = this.rates.currentHz
+        const applied = await this.deps.rate.set(asked)
+        // null by now: the rate was put back to `before` meanwhile.
+        const now = this.stagedRate ?? before
         this.rates = { ...this.rates, currentHz: applied }
-        this.stagedRate = null
+        this.stagedRate = now === asked || now === applied ? null : now
     }
 
     private refreshPending(): void {

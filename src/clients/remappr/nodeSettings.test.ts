@@ -22,9 +22,10 @@ import {
     POINTER_BASE,
     type SeenCall,
 } from './compositeDevice.fixture'
-import { FakeConfigDevice } from './fakeConfigDevice.fixture'
+import { FakeConfigDevice, type FakeConfigDeviceOpts } from './fakeConfigDevice.fixture'
 import { buildKeyboardService, type KeyboardBuild } from './keyboardBuild'
-import { Namespace, Status } from './protocol'
+import { PreserveCmd } from './preserve'
+import { Cmd, Namespace, Status } from './protocol'
 import { relayRpc } from './relayRpc'
 import type { RemapprKeyboardService } from './service'
 
@@ -107,10 +108,10 @@ function partValues(blob: Uint8Array): Record<string, number> {
 
 async function open(
     blob: Uint8Array,
-    o: { image?: Image; parts?: boolean; relay?: [number, number?]; build?: Partial<KeyboardBuild> } = {},
+    o: { image?: Image; parts?: boolean; relay?: [number, number?]; build?: Partial<KeyboardBuild>; dev?: FakeConfigDeviceOpts } = {},
 ) {
     const image = o.image ?? 'gamepad'
-    const dev = new FakeConfigDevice({ active: blob })
+    const dev = new FakeConfigDevice({ active: blob, ...o.dev })
     const answer = (c: SeenCall): Uint8Array | undefined => {
         if (c.ns === Namespace.SENSOR) return o.parts === false ? undefined : partsReply(c)
         if (c.ns !== Namespace.COMMON) return undefined
@@ -370,4 +371,196 @@ it('a keyboard document is never pushed as a device blob of its own', async () =
     const { buildRemapprDeviceBlob } = await import('../../config/compilers/remappr/device')
     const doc: ConfigDevice = { schemaVersion: 1, kind: 'remappr.device', meta: { name: 'K' }, personality: 'keyboard' }
     expect(() => buildRemapprDeviceBlob(doc, { configVersion: 1 })).toThrow(/saved with its keymap/)
+})
+
+describe('an edit made while a save runs', () => {
+    type Service = RemapprKeyboardService
+    const key = (svc: Service, usage: number) => svc.buildKeyAction(REMAPPR_KIND_KEYPRESS, [0x070000 | usage])
+    const base = async (svc: Service) => (await svc.getKeymap()).layers[0]!
+    const mouse = (svc: Service, over: object) => {
+        const draft = svc.device!.draft!
+        draft.set(edit(draft.get()!, { mouse: { ...draft.get()!.mouse, ...over } }))
+    }
+    const TAP = (k: string) => ({ type: 'tap' as const, key: `key.keyboard_${k}` })
+    const names = (svc: Service) => svc.behaviorEditing.list('macros').map((m) => m.label)
+
+    /** Everything the user sees of the draft. */
+    const shown = async (svc: Service) => ({
+        layers: (await svc.getKeymap()).layers.map((l) => [l.name, l.keys.map((k) => [k.kind, k.params])]),
+        doc: svc.device!.draft!.get(),
+        defaults: svc.getConfigDefaults(),
+        macros: svc.behaviorEditing.list('macros').map((m) => m.value),
+    })
+
+    /** Stored: a layer to remove and two macros, read back from the device. */
+    async function start(dev?: FakeConfigDeviceOpts) {
+        const seed = (await open(stored())).service as Service
+        await seed.addLayer()
+        for (const id of ['M0', 'M1']) seed.behaviorEditing.create('macros', { id, steps: [TAP('a')] })
+        await seed.commit()
+        const blob = buildRemapprBlob(parseKeymap((await seed.getConfigSource())!), {
+            configVersion: 1,
+            blocks: BLOCKS,
+            axes: AXES,
+        }).blob
+        const o = await open(blob, { dev })
+        return { dev: o.dev, svc: o.service as Service }
+    }
+
+    /** Run `fn` once, when the device gets `cmd`. */
+    function during(dev: FakeConfigDevice, cmd: number, fn: () => void): void {
+        const handle = dev.handle.bind(dev)
+        let ran = false
+        dev.handle = (c, arg) => {
+            if (c === cmd && !ran) {
+                ran = true
+                fn()
+            }
+            return handle(c, arg)
+        }
+    }
+
+    const EDITS: [string, (svc: Service, layers: number[]) => void][] = [
+        ['a key', (svc, [l]) => void svc.setKey(l!, 5, key(svc, 0x09))],
+        ['the key being saved', (svc, [l]) => void svc.setKey(l!, 4, key(svc, 0x09))],
+        ['a layer added', (svc) => void svc.addLayer()],
+        ['a layer removed', (svc, [, l]) => void svc.removeLayer(l!)],
+        ['a pointer setting', (svc) => mouse(svc, { invertX: true })],
+        ['the pointer setting being saved', (svc) => mouse(svc, { cpi: 3200 })],
+        ['a gamepad setting', (svc) => {
+            const draft = svc.device!.draft!
+            draft.set(edit(draft.get()!, { joystick: { ...draft.get()!.joystick, hatWays: 8 } }))
+        }],
+        ['a macro', (svc) => void svc.macros!.setMacro!(1, [{ kind: 'delay', ms: 30 }] as never)],
+        ['a default', (svc) => svc.setConfigDefaults({ tappingTermMs: 170 })],
+        ['a macro deleted', (svc) => {
+            const ed = svc.behaviorEditing
+            ed.applyDelete(ed.previewDelete(ed.list('macros')[0]!.ref))
+        }],
+        ['an undo of the step being saved', (svc) => void svc.behaviorEditing.undo()],
+    ]
+    const POINTS: [string, number][] = [
+        ['before the blob is built', PreserveCmd.GET_CONFIG_REVISION],
+        ['at the first write', Cmd.WRITE_CONFIG_BEGIN],
+        ['at the last write', Cmd.COMMIT_CONFIG],
+    ]
+
+    /** One edit of each store the save folds, the CRUD step last (undoable). */
+    async function stageFirst(svc: Service): Promise<void> {
+        mouse(svc, { cpi: 1600 })
+        svc.setConfigDefaults({ tappingTermMs: 210 })
+        await svc.setKey((await base(svc)).id, 4, key(svc, 0x04))
+        svc.behaviorEditing.create('macros', { id: 'NEW', steps: [TAP('b')] })
+    }
+
+    for (const [at, cmd] of POINTS) {
+        it.each(EDITS)(`%s stays pending and is in the next save (${at})`, async (_name, change) => {
+            const { dev, svc } = await start()
+            const { dev: calm, svc: twin } = await start()
+            await stageFirst(svc)
+            await stageFirst(twin)
+            const ids = (await svc.getKeymap()).layers.map((l) => l.id)
+            const saved = await shown(svc)
+            during(dev, cmd, () => change(svc, ids))
+            await svc.commit()
+
+            // The device holds what was staged when the save began.
+            expect(dev.version).toBe(2)
+            await twin.commit()
+            expect(dev.active).toEqual(calm.active)
+            expect(svc.hasPendingChanges()).toBe(true)
+            const edited = await shown(svc)
+            expect(edited).not.toEqual(saved)
+
+            await svc.commit()
+            expect(svc.hasPendingChanges()).toBe(false)
+            expect(await shown(svc)).toEqual(edited)
+            const again = (await open(dev.active!)).service as Service
+            const { doc: _doc, ...rest } = edited
+            expect(await shown(again)).toMatchObject(rest)
+            expect(again.device!.draft!.get()!.mouse).toEqual(edited.doc!.mouse)
+            expect(again.device!.draft!.get()!.joystick).toEqual(edited.doc!.joystick)
+        })
+    }
+
+    it.each(EDITS)('%s is dropped by a discard, back to what was saved', async (_name, change) => {
+        const { dev, svc } = await start()
+        await stageFirst(svc)
+        const ids = (await svc.getKeymap()).layers.map((l) => l.id)
+        const saved = await shown(svc)
+        during(dev, Cmd.COMMIT_CONFIG, () => change(svc, ids))
+        await svc.commit()
+        await svc.discardChanges()
+        expect(svc.hasPendingChanges()).toBe(false)
+        expect(await shown(svc)).toEqual(saved)
+    })
+
+    it.each(EDITS)('%s and the unsaved ones survive a save that fails', async (_name, change) => {
+        const { dev, svc } = await start({ activateFails: 'revert' })
+        await stageFirst(svc)
+        const ids = (await svc.getKeymap()).layers.map((l) => l.id)
+        during(dev, Cmd.COMMIT_CONFIG, () => change(svc, ids))
+        await expect(svc.commit()).rejects.toThrow(/COMMIT_CONFIG failed/)
+        expect(svc.hasPendingChanges()).toBe(true)
+        const edited = await shown(svc)
+        await svc.commit()
+        expect(await shown(svc)).toEqual(edited)
+        expect(((await open(dev.active!)).service as Service).getConfigDefaults()).toMatchObject(edited.defaults)
+    })
+
+    it('an untouched save that fails leaves the edits as they were staged', async () => {
+        const { svc } = await start({ activateFails: 'revert' })
+        const before = await shown(svc)
+        svc.setConfigDefaults({ tappingTermMs: 210 })
+        await expect(svc.commit()).rejects.toThrow(/COMMIT_CONFIG failed/)
+        expect(svc.hasPendingChanges()).toBe(true)
+        // Unsetting a staged value still means the device's own.
+        svc.setConfigDefaults({ tappingTermMs: undefined })
+        expect(await shown(svc)).toEqual(before)
+    })
+
+    it('keeps the ids of the macros and lets a key bind one by its new index', async () => {
+        const { dev, svc } = await start()
+        const ed = svc.behaviorEditing
+        await stageFirst(svc)
+        const refs = ed.list('macros').map((m) => m.ref)
+        const { id } = await base(svc)
+        during(dev, Cmd.COMMIT_CONFIG, () => {
+            ed.applyDelete(ed.previewDelete(refs[0]!))
+            void svc.setKey(id, 6, svc.buildKeyAction(svc.macros!.macroRef!(1).kind, [1]))
+        })
+        await svc.commit()
+        expect(ed.list('macros').map((m) => m.ref)).toEqual(refs.slice(1))
+        await svc.commit()
+        expect(ed.list('macros').map((m) => m.ref)).toEqual(refs.slice(1))
+        const again = (await open(dev.active!)).service as Service
+        expect(names(again)).toHaveLength(2)
+        const bound = (await base(again)).keys[6]!
+        expect([bound.kind, bound.params]).toEqual([svc.macros!.macroRef!(1).kind, [1]])
+    })
+
+    it('a second save and a discard asked for meanwhile wait for the first', async () => {
+        const { dev, svc } = await start()
+        await stageFirst(svc)
+        const saved = await shown(svc)
+        const later: Promise<void>[] = []
+        during(dev, Cmd.WRITE_CONFIG_CHUNK, () => {
+            later.push(svc.commit())
+            mouse(svc, { cpi: 3200 })
+        })
+        await svc.commit()
+        await Promise.all(later)
+        expect(dev.version).toBe(3)
+        expect(svc.hasPendingChanges()).toBe(false)
+        expect(((await open(dev.active!)).service.device!.draft!.get()!.mouse)!.cpi).toBe(3200)
+
+        const own = await start()
+        await stageFirst(own.svc)
+        during(own.dev, Cmd.WRITE_CONFIG_CHUNK, () => void later.push(own.svc.discardChanges()))
+        await own.svc.commit()
+        await Promise.all(later)
+        expect(own.dev.version).toBe(2)
+        expect(await shown(own.svc)).toEqual(saved)
+        expect(own.svc.hasPendingChanges()).toBe(false)
+    })
 })

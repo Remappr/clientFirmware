@@ -128,6 +128,7 @@ import {
     type PrivateCalls,
     viewOf,
 } from './privateSave'
+import { saveQueue } from './saveQueue'
 import type { NodeBlocks } from '../../config/positions'
 import type { AxesLayout } from './axesLayout'
 import { buildNodeSettingsApi, checkNodeSettings } from './nodeSettings'
@@ -357,8 +358,8 @@ export class RemapprKeyboardService
     // Pending macro / tap-dance edits (§24), overlaid on `config` at commit so the
     // committed config stays the source of truth and discard reverts cleanly —
     // same contract as the neutral `layers` buffer. Keyed by pool index.
-    private readonly editedMacros = new Map<number, CanonMacro>()
-    private readonly editedTapDances = new Map<number, CanonTapDance>()
+    private editedMacros = new Map<number, CanonMacro>()
+    private editedTapDances = new Map<number, CanonTapDance>()
     // Pending config-blob defaults patch (§7.4.1 timing tail), overlaid on
     // `config.defaults` at commit — same discard/commit contract as the macro /
     // tap-dance edit maps. Config-blob backed → staged via the concrete-service
@@ -367,8 +368,8 @@ export class RemapprKeyboardService
     // Pending custom hold-tap / mod-morph def edits, overlaid on their pool at
     // commit — same per-index contract as editedMacros. Config-blob backed →
     // staged via concrete-service setHoldTap/setModMorph, not the interface.
-    private readonly editedHoldTaps = new Map<number, CanonHoldTapDef>()
-    private readonly editedModMorphs = new Map<number, CanonModMorph>()
+    private editedHoldTaps = new Map<number, CanonHoldTapDef>()
+    private editedModMorphs = new Map<number, CanonModMorph>()
     // Pending conditional-(tri-)layer list edit, overlaid on
     // `config.conditionalLayers` at commit. Unlike the per-index def pools above,
     // tri-layers are a variable-length, name-referenced list the user authors from
@@ -404,6 +405,7 @@ export class RemapprKeyboardService
     private guarded?: boolean
     /** Bumps on every edit; deletion previews and undo bind to it. */
     private draftRevision = 0
+    private readonly queued = saveQueue()
     /** CRUD over every behavior collection (plan v3 §§4–5). */
     public readonly behaviorEditing: RemapprBehaviorEditing
 
@@ -908,14 +910,43 @@ export class RemapprKeyboardService
     }
 
     private clearEdits(): void {
-        this.editedMacros.clear()
-        this.editedTapDances.clear()
+        this.editedMacros = new Map()
+        this.editedTapDances = new Map()
         this.editedDefaults = {}
-        this.editedHoldTaps.clear()
-        this.editedModMorphs.clear()
+        this.editedHoldTaps = new Map()
+        this.editedModMorphs = new Map()
         this.editedConditionalLayers = null
         this.editedAutocorrect = null
         this.editedNode = {}
+    }
+
+    /** Make `next` the draft while it is being saved, so an edit made meanwhile
+     *  lands on top of it. Returns the undo for a save that failed. */
+    private foldEdits(next: Snapshot): () => void {
+        const {
+            draft,
+            editedMacros,
+            editedTapDances,
+            editedDefaults,
+            editedHoldTaps,
+            editedModMorphs,
+            editedConditionalLayers,
+            editedAutocorrect,
+            editedNode,
+        } = this
+        this.draft = next
+        this.clearEdits()
+        return () => {
+            this.draft = draft
+            this.editedMacros = editedMacros
+            this.editedTapDances = editedTapDances
+            this.editedDefaults = editedDefaults
+            this.editedHoldTaps = editedHoldTaps
+            this.editedModMorphs = editedModMorphs
+            this.editedConditionalLayers = editedConditionalLayers
+            this.editedAutocorrect = editedAutocorrect
+            this.editedNode = editedNode
+        }
     }
 
     private seedLayersFromConfig(): void {
@@ -1436,7 +1467,13 @@ export class RemapprKeyboardService
         return parseLinkLimits(reply.data)
     }
 
-    async commit(): Promise<void> {
+    /** Save every staged edit. One made while the save runs stays pending, on
+     *  top of what was saved. */
+    commit(): Promise<void> {
+        return this.queued(() => this.save())
+    }
+
+    private async save(): Promise<void> {
         this.assertWritable()
         // Fold pending macro / tap-dance / defaults edits into the config the
         // layers raise onto, so a committed blob carries them (and their names).
@@ -1445,6 +1482,44 @@ export class RemapprKeyboardService
         this.checkSticks(next)
         const nextKeys = alignKeys(next, this.draft?.keys ?? this.committedKeys)
         const version = this.nextConfigVersion()
+        const unfold = this.foldEdits({ doc: next, keys: nextKeys })
+        const started = this.draftRevision
+        let written: Awaited<ReturnType<typeof this.writeConfig>>
+        try {
+            written = await this.writeConfig(next, nextKeys, version)
+        } catch (e) {
+            // Edited meanwhile: the draft holds both, so it stays.
+            if (this.draftRevision === started) unfold()
+            throw e
+        }
+        const { blob, want, confirmed } = written
+        const edited = this.draftRevision !== started
+
+        this.committedKeys = nextKeys
+        if (!edited) this.draft = null
+        this.config = next
+        this.configVersion = version
+        this.deviceBlob = blob
+        this.revisionBase = confirmed ? want : null
+        this.privateCalls = null
+        this.privateCallsState = 'idle'
+        this.behaviorEditing.reset()
+        this.markPending(edited)
+        if (!confirmed) {
+            throw new ProtocolError(
+                'The device accepted the config but did not confirm it as the active one. ' +
+                    'Reconnect to reload it before saving again.',
+            )
+        }
+    }
+
+    /** Compile `next`, check it and write it to the device. `confirmed` = the
+     *  device then reports exactly it as its config. */
+    private async writeConfig(
+        next: ConfigKeymap,
+        nextKeys: EntityKeys,
+        version: number,
+    ): Promise<{ blob: Uint8Array; want: RevisionRef; confirmed: boolean }> {
         // Guarded firmware binds the write to the revision the draft is based on
         // and carries hidden secrets on-device; null = legacy firmware.
         const revision = await readConfigRevision((c, a) => this.rpc.callPlain(c, a))
@@ -1497,24 +1572,7 @@ export class RemapprKeyboardService
             ? await readConfigRevision((c, a) => this.rpc.callPlain(c, a)).catch(() => null)
             : null
         const confirmed = !revision || (after?.version === version && after.viewCrc === want.viewCrc)
-
-        this.committedKeys = nextKeys
-        this.draft = null
-        this.config = next
-        this.configVersion = version
-        this.deviceBlob = blob
-        this.revisionBase = confirmed ? want : null
-        this.privateCalls = null
-        this.privateCallsState = 'idle'
-        this.clearEdits()
-        this.behaviorEditing.reset()
-        this.markPending(false)
-        if (!confirmed) {
-            throw new ProtocolError(
-                'The device accepted the config but did not confirm it as the active one. ' +
-                    'Reconnect to reload it before saving again.',
-            )
-        }
+        return { blob, want, confirmed }
     }
 
     /** CLUSTER.GET_INFO of this device, or null without the CLUSTER namespace. */
@@ -1556,7 +1614,11 @@ export class RemapprKeyboardService
      *  config; the coordinator hands it to every member. Saves the committed
      *  config only (unsaved edits stay a draft). Refused unless this device is
      *  an app-mode coordinator with guarded saves. The key is not kept. */
-    async rotateClusterKey(): Promise<void> {
+    rotateClusterKey(): Promise<void> {
+        return this.queued(() => this.writeClusterKey())
+    }
+
+    private async writeClusterKey(): Promise<void> {
         this.assertWritable()
         const info = await this.clusterInfo()
         if (!info?.keyApp || !info.isCoordinator) {
@@ -1741,7 +1803,11 @@ export class RemapprKeyboardService
         }
     }
 
-    async discardChanges(): Promise<void> {
+    discardChanges(): Promise<void> {
+        return this.queued(() => this.dropEdits())
+    }
+
+    private async dropEdits(): Promise<void> {
         // Abort any staging the device started, then drop the in-memory edits by
         // re-lowering from the last-known config (source of truth). A read-only
         // view never staged anything — just re-seed.
@@ -1755,13 +1821,15 @@ export class RemapprKeyboardService
         this.behaviorEditing.reset()
     }
 
-    async resetSettings(): Promise<void> {
-        this.clearEdits()
-        this.draft = null
-        this.behaviorEditing.reset()
-        this.seedLayersFromConfig()
-        this.activeLayoutId = this.layouts[0]?.id ?? 0
-        this.markPending(false)
+    resetSettings(): Promise<void> {
+        return this.queued(async () => {
+            this.clearEdits()
+            this.draft = null
+            this.behaviorEditing.reset()
+            this.seedLayersFromConfig()
+            this.activeLayoutId = this.layouts[0]?.id ?? 0
+            this.markPending(false)
+        })
     }
 
     hasPendingChanges(): boolean {

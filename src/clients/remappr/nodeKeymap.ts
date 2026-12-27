@@ -307,16 +307,18 @@ export class NodeKeymap {
 
     /** The keymap a save writes; undefined when unchanged (the save then
      *  carries the device's keymap tables as read). */
-    toWrite(): ConfigKeymap | undefined {
-        return this.pending() ? this.draft!.doc : undefined
+    toWrite(): Snapshot | undefined {
+        return this.pending() ? this.draft! : undefined
     }
 
-    /** The save landed: the draft is the stored keymap now. */
-    committed(): void {
-        if (!this.draft) return
-        this.stored = this.draft.doc
-        this.storedKeys = this.draft.keys
-        this.draft = null
+    /** The save landed: `written` (what toWrite() gave it) is the stored keymap
+     *  now. A draft edited since stays. */
+    committed(written: Snapshot | undefined): void {
+        if (written) {
+            this.stored = written.doc
+            this.storedKeys = written.keys
+        } else if (!this.draft) return
+        if (!this.pending()) this.draft = null
         this.changed()
     }
 

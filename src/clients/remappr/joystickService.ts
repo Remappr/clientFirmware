@@ -39,6 +39,7 @@ import {
     NodeKeymap,
     type NodeKeymapOpts,
 } from './nodeKeymap'
+import { saveQueue } from './saveQueue'
 import type { JoystickVerbs } from './joystick'
 import {
     applyJoystickBinding,
@@ -126,6 +127,7 @@ export class RemapprJoystickService extends KeylessServiceBase {
 
     private readonly layout: LayoutOverride
     private readonly keymap?: NodeKeymap
+    private readonly queued = saveQueue()
     private readonly inputs: ReadonlyMap<string, InputLayoutEntry>
     private stored: ConfigDevice | null = null
     private draft: ConfigDevice | null = null
@@ -187,39 +189,48 @@ export class RemapprJoystickService extends KeylessServiceBase {
 
     // --- save / discard / reset ---------------------------------------------
 
-    override async commit(): Promise<void> {
+    /** Save every staged edit. One made while the save runs stays pending. */
+    override commit(): Promise<void> {
+        return this.queued(() => this.save())
+    }
+
+    private async save(): Promise<void> {
         const device = this.deps.device
+        const doc = this.draft
         const keymap = this.keymap?.toWrite()
-        if (device && this.draft && (keymap || !sameDoc(this.draft, this.stored))) {
+        if (device && doc && (keymap || !sameDoc(doc, this.stored))) {
             // Settings and keymap share one blob: one push writes both.
             if (keymap && isNodeDeviceConfigApi(device)) {
-                await device.writeNode(this.draft, { keymap, ...this.keymap!.compileOpts() })
+                await device.writeNode(doc, { keymap: keymap.doc, ...this.keymap!.compileOpts() })
             } else {
-                await device.write(this.draft)
+                await device.write(doc)
             }
-            this.stored = this.draft
-            this.keymap?.committed()
+            this.stored = doc
+            this.keymap?.committed(keymap)
         }
-        this.setPending(false)
+        this.refreshPending()
     }
 
     override discardChanges(): Promise<void> {
-        this.draft = this.stored
-        this.keymap?.discard()
-        this.setPending(false)
-        this.announce(this.stored)
-        return Promise.resolve()
+        return this.queued(async () => {
+            this.draft = this.stored
+            this.keymap?.discard()
+            this.setPending(false)
+            this.announce(this.stored)
+        })
     }
 
     /** Back to the firmware defaults: a document without joystick settings,
      *  written at once. The calibration stays (it is the unit's). */
-    override async resetSettings(): Promise<void> {
-        await this.load()
-        if (!this.stored) return
-        const { joystick: _joystick, ...defaults } = this.stored
-        this.draft = defaults
-        await this.commit()
-        this.announce(this.draft)
+    override resetSettings(): Promise<void> {
+        return this.queued(async () => {
+            await this.load()
+            if (!this.stored) return
+            const { joystick: _joystick, ...defaults } = this.stored
+            this.draft = defaults
+            await this.save()
+            this.announce(this.draft)
+        })
     }
 
     override async exportConfig(): Promise<ExportedFile[]> {

@@ -282,6 +282,32 @@ describe('RemapprMouseService', () => {
         ])
     })
 
+    it.each([
+        [125, 125],
+        [500, 500], // back to the rate before the save
+    ])('keeps a report rate of %i picked while another one is set', async (poll, next) => {
+        const rates: RateLimits = { supported: [125, 500, 1000], usbCapHz: 1000, radioCapHz: 1000, currentHz: 500 }
+        let hook: (() => Promise<void>) | undefined
+        const set = vi.fn(async (hz: number) => {
+            const h = hook
+            hook = undefined
+            await h?.()
+            return hz
+        })
+        const { svc } = make({ rate: { get: () => Promise.resolve(rates), set } })
+        const pick = async (hz: number) => {
+            const sensor = (await svc.controls.getBindings('p0')).sensor!
+            await svc.controls.setBinding!('p0', 'sensor', { ...sensor, poll: hz } as never)
+        }
+        await pick(1000)
+        hook = () => pick(poll)
+        await svc.commit()
+        expect(svc.hasPendingChanges()).toBe(true)
+        await svc.commit()
+        expect(set.mock.calls).toEqual([[1000], [next]])
+        expect(svc.hasPendingChanges()).toBe(false)
+    })
+
     it('restores firmware defaults by writing a document without settings', async () => {
         const { svc, writes } = make()
         await svc.resetSettings()
@@ -594,6 +620,22 @@ describe('RemapprMouseService sensor settings', () => {
             ]),
         )
         expect(sensor.sets).toHaveLength(2)
+    })
+
+    it('puts back a setting previewed while a save ran', async () => {
+        const sensor = fakeSensor()
+        const { svc } = make({ sensor: sensor.api, motion: undefined })
+        const b = (await svc.controls.getBindings('p0')).sensor!
+        const pick = (settings: object) => svc.controls.setBinding!('p0', 'sensor', { ...b, settings } as never)
+        await pick({ liftCutoff: 10 })
+        const write = svc.commit()
+        await pick({ liftCutoff: 10, angleSnap: true })
+        await write
+        expect(svc.hasPendingChanges()).toBe(true)
+        sensor.sets.length = 0
+        await svc.discardChanges()
+        expect(sensor.sets).toEqual([[0, 'angleSnap', false]])
+        expect(svc.hasPendingChanges()).toBe(false)
     })
 
     it('resets a setting by dropping it: the device default goes live', async () => {
