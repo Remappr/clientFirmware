@@ -186,7 +186,10 @@ const friendlyMods = (m: unknown): unknown =>
 
 const KEY_OVERRIDE_MODS = ['triggerMods', 'negativeMods', 'suppressedMods', 'replacementMods'] as const
 
-const TAP_HOLD_FIELDS = ['tappingTermMs', 'quickTapMs', 'requirePriorIdleMs', 'retroTap', 'flavor', 'resolve'] as const
+const TAP_HOLD_FIELDS = [
+    ...['tappingTermMs', 'quickTapMs', 'requirePriorIdleMs', 'retroTap', 'flavor', 'resolve'],
+    ...['holdTriggerKeyPositions', 'holdTriggerOnRelease'],
+]
 
 /** Lower one mixed-style binding to a v1 surface action. */
 export function actionFromV2(a: unknown): unknown {
@@ -211,7 +214,7 @@ export function actionFromV2(a: unknown): unknown {
         if (term !== undefined) out.tappingTermMs = term
         const quick = a.quickTapMs ?? a.quickTap
         if (quick !== undefined) out.quickTapMs = quick
-        Object.assign(out, pick(a, ['requirePriorIdleMs', 'retroTap', 'flavor', 'resolve']))
+        Object.assign(out, pick(a, TAP_HOLD_FIELDS))
         return out
     }
     if (names.length !== 1) return a // let validation name the problem
