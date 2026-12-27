@@ -42,13 +42,12 @@ import {
 import type { JoystickVerbs } from './joystick'
 import {
     applyJoystickBinding,
+    joystickApi,
     joystickBindings,
     joystickCatalog,
     joystickFrame,
     joystickInputs,
     joystickModel,
-    joystickSticks,
-    stickSuggestions,
 } from './joystickControls'
 import {
     HwCap,
@@ -142,7 +141,7 @@ export class RemapprJoystickService extends KeylessServiceBase {
         this.deviceInfo = deps.deviceInfo
         this.limits = deps.limits
         this.inputs = joystickInputs(deps.layout)
-        this.joystick = deps.joystick && this.joystickApi(deps.joystick)
+        this.joystick = deps.joystick && joystickApi(deps.joystick, this.inputs)
         this.hostValues = deps.hostValues
         this.screens = deps.screens
         this.layout = createLayoutOverride(
@@ -320,17 +319,6 @@ export class RemapprJoystickService extends KeylessServiceBase {
     }
 
     // --- facades -------------------------------------------------------------
-
-    /** The JOYSTICK verbs, with what a calibration measured per analog input
-     *  put onto the controls that read them, and the sticks it declares. */
-    private joystickApi(verbs: JoystickVerbs): JoystickApi {
-        return {
-            ...verbs,
-            calibrate: async (step, input) =>
-                stickSuggestions(await verbs.calibrate(step, input), this.inputs),
-            sticks: () => joystickSticks(this.inputs),
-        }
-    }
 
     /** What the AXES parts hold. A part list that cannot be read leaves
      *  every stick field offered (the document holds them all) rather than

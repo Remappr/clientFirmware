@@ -302,7 +302,7 @@ export function buildJoystickApi(
     const guard = (): void => {
         if (!opts.writable) {
             throw new Error(
-                'Read-only view: connect the joystick over USB to change it.',
+                'Read-only view: connect the device over USB to change it.',
             )
         }
     }

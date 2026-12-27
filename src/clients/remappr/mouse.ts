@@ -102,7 +102,7 @@ export function buildMouseMotionApi(
     const guard = (): void => {
         if (!opts.writable) {
             throw new Error(
-                'Read-only view: connect the mouse over USB to change it.',
+                'Read-only view: connect the device over USB to change it.',
             )
         }
     }

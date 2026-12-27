@@ -58,7 +58,8 @@ const anyPersonality = (discovery: DiscoveryResult): boolean =>
     ((discovery.limits?.featureBitmask ?? 0) & Feature.ANY_PERSONALITY) !== 0
 
 /** True unless the device lists its namespaces and MOUSE is not among them
- *  (firmware that predates the list serves it unconditionally). */
+ *  (firmware that predates the list serves it unconditionally). For a device
+ *  known to be a mouse only: any keyboard without a list would pass. */
 export function servesMouse(discovery: DiscoveryResult): boolean {
     const ns = discovery.personality?.namespaces
     return !ns?.length || servesNamespace(discovery, Namespace.MOUSE)
@@ -116,8 +117,8 @@ export async function buildMouseService(
         device: hasConfigStore(discovery)
             ? buildDeviceConfigApi(rpc, {
                   personality: 'mouse',
-                  targetNode,
                   anyPersonality: anyPersonality(discovery),
+                  targetNode,
                   name: deviceInfo.name,
                   writable: true,
                   maxUnsealedChunk: discovery.limits?.maxUnsealedChunk,
@@ -149,7 +150,7 @@ export async function buildMouseService(
 /** Where the device keeps its analog inputs, read once from its part list
  *  (GET_PARTS; a failed read is asked again next time). Undefined for
  *  firmware without channels (PART ns_version 0) or without AXES parts. */
-function axesOf(
+export function axesOf(
     rpc: RemapprRpc,
     targetNode: number,
 ): () => Promise<AxesLayout | undefined> {
@@ -218,8 +219,8 @@ export async function buildJoystickService(
         device: hasConfigStore(discovery)
             ? buildDeviceConfigApi(rpc, {
                   personality: 'joystick',
-                  targetNode,
                   anyPersonality: anyPersonality(discovery),
+                  targetNode,
                   name: deviceInfo.name,
                   writable: true,
                   maxUnsealedChunk: discovery.limits?.maxUnsealedChunk,

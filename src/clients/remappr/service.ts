@@ -21,11 +21,13 @@ import type {
     EncoderApi,
     FirmwareBehaviorFlags,
     KeyboardService,
+    JoystickApi,
     KeyTestApi,
     MacroApi,
     MouseMotionApi,
     MembersApi,
     NodesApi,
+    ReportRateApi,
     HostValuesApi,
     ScreensApi,
     SensorApi,
@@ -112,9 +114,9 @@ import {
     pushGuarded,
     readConfigRevision,
     readPrivateCalls,
+    refusedVerb,
     type ConfigRevision,
     type PreserveEntry,
-    refusedVerb,
     type RevisionRef,
 } from './preserve'
 import {
@@ -212,8 +214,13 @@ export interface RemapprServiceDeps {
     /** Device-document config facade — set on a dongle or mouse with a config
      *  store; omitted on a keyboard (its config is the keymap). */
     device?: DeviceConfigApi
-    /** Live mouse controls — set on a mouse. */
+    /** Live pointer controls — set on a keyboard that has a pointer. */
     motion?: MouseMotionApi
+    /** Live gamepad controls and calibration — set on a keyboard that has a
+     *  gamepad. */
+    joystick?: JoystickApi
+    /** Report rate — set where the firmware serves it. */
+    reportRate?: ReportRateApi
     /** Behind-dongle roster facade — set on the dongle's own service, omitted on a
      *  node view (no nesting). */
     nodes?: NodesApi
@@ -266,8 +273,12 @@ export class RemapprKeyboardService
     public readonly kind: DeviceKind
     /** Device-document config (dongle / mouse); omitted on a keyboard. */
     public readonly device?: DeviceConfigApi
-    /** Live mouse controls; present on a mouse. */
+    /** Live pointer controls; present on a keyboard that has a pointer. */
     public readonly motion?: MouseMotionApi
+    /** Live gamepad controls; present on a keyboard that has a gamepad. */
+    public readonly joystick?: JoystickApi
+    /** Report rate, where the firmware serves it. */
+    public readonly reportRate?: ReportRateApi
     public readonly codec = remapprCodec
     /** Live matrix readout — direct devices only; a node's relayed input plane is
      *  unsupported, so read-only views omit it. */
@@ -401,6 +412,8 @@ export class RemapprKeyboardService
         this.kind = deps.kind ?? 'keyboard'
         this.device = deps.device
         this.motion = deps.motion
+        this.joystick = deps.joystick
+        this.reportRate = deps.reportRate
         this.nodes = deps.nodes
         this.members = deps.members
         this.cluster = deps.cluster
