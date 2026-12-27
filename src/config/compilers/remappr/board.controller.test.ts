@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 
 import { getBuiltinCatalog, getCompiler, parseKeymap, resolveCatalogController } from '../../index'
 import type { ConfigKeymap } from '../../types'
+import { PRESET_HID_HEADERS } from './boardController'
 import { dtcCheck, dtcToolchain } from './dtcHarness'
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), '__golden__')
@@ -167,6 +168,30 @@ describe('controller facts', () => {
         j.board = { ...j.board, sensor: undefined, usb: { interfaces: ['gamepad', 'keyboard', 'control'] } }
         expect(diags(j, 'error')).toEqual([])
         expect(overlay(j)).toContain('&hid_consumer {\n\tstatus = "disabled";\n};')
+    })
+
+    /** The HID headers a shield includes, in order. */
+    const headers = (c: ConfigKeymap) => [...overlay(c).matchAll(/<remappr\/(\w+)-hid\.dtsi>/g)].map((m) => m[1])
+    const leftOut = {
+        keyboard: ['remappr_bench14', ['keyboard', 'consumer', 'system', 'control']],
+        mouse: ['pointer', ['mouse', 'keyboard', 'control']],
+        joystick: ['joystick_nrf', ['gamepad', 'keyboard', 'control']],
+    } as const
+
+    it.each(Object.entries(leftOut))('declares a %s\'s interfaces before it turns one off', (preset, [name, interfaces]) => {
+        const c = clone(golden(name))
+        expect(headers(c)).toEqual([])
+        c.board = { ...c.board, usb: { interfaces: [...interfaces] } }
+        expect(diags(c, 'error')).toEqual([])
+        expect(headers(c)).toEqual(PRESET_HID_HEADERS[preset])
+        if (TC) expect(dtcCheck(TC, overlay(c))).toEqual({ ok: true, log: '' })
+    })
+
+    it.skipIf(!TC)('includes what the firmware\'s own preset overlays include', () => {
+        for (const [preset, names] of Object.entries(PRESET_HID_HEADERS)) {
+            const app = readFileSync(join(TC!.firmware, `app/remappr/app_${preset}.overlay`), 'utf8')
+            expect([...app.matchAll(/^#include <remappr\/(\w+)-hid\.dtsi>/gm)].map((m) => m[1]), preset).toEqual(names)
+        }
     })
 
     it.skipIf(!TC)('builds with dtc on a U575', () => {

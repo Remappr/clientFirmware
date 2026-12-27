@@ -229,13 +229,13 @@ function compositeHid(functions: readonly NodeFunction[]): HidInterface[] {
     ]
 }
 
-/** The headers that declare a composite's interfaces, in USB interface order: a
- *  shield is read before the image's own overlay, so alone the gamepad would
- *  come before the boot keyboard. */
-const compositeHidIncludes = (functions: readonly NodeFunction[]): string[] =>
-    ['keyboard', 'control', ...(functions.includes('gamepad') ? ['gamepad'] : [])].map(
-        (n) => `#include <remappr/${n}-hid.dtsi>`,
-    )
+/** The firmware headers (dts/remappr/<name>-hid.dtsi) each preset's own overlay
+ *  declares its interfaces with, in that order. */
+export const PRESET_HID_HEADERS: Record<string, readonly string[]> = {
+    keyboard: ['keyboard', 'control'],
+    mouse: ['mouse'],
+    joystick: ['joystick'],
+}
 
 /** The interfaces board.usb.interfaces keeps, else every one that fits the
  *  SoC's IN endpoints (EP0 not counted); the others turned off. An image that
@@ -246,7 +246,6 @@ export function emitUsbInterfaces(config: ConfigKeymap, book: PinBook, diag: Dia
     const functions = nodeFunctions(config.node)
     const composite = functions.length > 1
     const preset = composite ? compositeHid(functions) : PRESET_HID[personality]
-    const includes = composite ? compositeHidIncludes(functions) : []
     if (!preset) return EMPTY
     const path: DiagnosticPath = ['board', 'usb', 'interfaces']
     const written = config.board?.usb?.interfaces
@@ -289,6 +288,11 @@ export function emitUsbInterfaces(config: ConfigKeymap, book: PinBook, diag: Dia
             path,
         )
     const off = preset.filter((p) => !on.includes(p))
+    // Zephyr reads a shield before the image's own overlay. A node turned off here
+    // must be declared here first, and a gamepad must not come before the boot
+    // keyboard: the preset's headers go first, in its order, so no interface moves.
+    const headers = [...PRESET_HID_HEADERS[personality], ...(composite && functions.includes('gamepad') ? ['gamepad'] : [])]
+    const includes = composite || off.length ? headers.map((n) => `#include <remappr/${n}-hid.dtsi>`) : []
     if (!off.length) return { ...EMPTY, includes }
     return {
         includes,

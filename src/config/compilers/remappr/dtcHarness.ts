@@ -130,7 +130,9 @@ function preprocess(tc: DtcToolchain, file: string, dir: string): string {
 }
 
 /** Labels the preprocessed overlay references (`&name`) but never defines
- *  (`name:`): the board's own nodes, which the stub base tree stands in for. */
+ *  (`name:`): the board's own nodes, which the stub base tree stands in for.
+ *  A HID interface is no board node: the image's overlay declares it after the
+ *  shield, so a shield that names one without its header must fail. */
 function missingLabels(pre: string): string[] {
     const body = pre.replace(/^#.*$/gm, '')
     const defined = new Set(
@@ -141,7 +143,7 @@ function missingLabels(pre: string): string[] {
     const used = new Set(
         [...body.matchAll(/&([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]),
     )
-    return [...used].filter((l) => !defined.has(l)).sort()
+    return [...used].filter((l) => !defined.has(l) && !l.startsWith('hid_')).sort()
 }
 
 /** One stub node per missing label. Each can stand for a gpio, dma, adc or
