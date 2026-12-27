@@ -14,7 +14,7 @@ import type { PhysicalLayout } from '../../types'
 
 import type { DiscoveryResult } from './discovery'
 import { fetchPhysicalLayouts } from './geometry'
-import { readInputLayout, withInputLayout } from './inputLayout'
+import { type InputLayout, readInputLayout, withInputLayout } from './inputLayout'
 import {
     buildReadChunkArg,
     Cmd,
@@ -145,6 +145,29 @@ export function defaultConfig(keyCount: number): ConfigKeymap {
     }
 }
 
+/** `config` grown to the device's `count` positions with transparent bindings
+ *  (what a position past its keymap does anyway), so each one can be bound: a
+ *  keymap saved before the board had a trackball stops short of its buttons. */
+function withPositions(config: ConfigKeymap, count: number): ConfigKeymap {
+    const have = config.keyboard.keys.length
+    if (have >= count) return config
+    const fill = <T>(list: readonly T[], make: (i: number) => T): T[] => [
+        ...list,
+        ...Array.from({ length: count - list.length }, (_, i) => make(list.length + i)),
+    ]
+    return {
+        ...config,
+        keyboard: {
+            ...config.keyboard,
+            keys: fill(config.keyboard.keys, (x) => ({ x, y: 0, w: 1, h: 1, r: 0 })),
+        },
+        layers: config.layers.map((l) => ({
+            ...l,
+            bindings: fill(l.bindings, () => ({ type: 'transparent' as const })),
+        })),
+    }
+}
+
 // pattern-check: skip — config literal helper beside defaultConfig
 /** An empty keymap for a device with no keys (dongle, mouse): its config is a
  *  device document (`service.device`), and the renderer lands on the node roster
@@ -165,6 +188,8 @@ export interface LoadedConfig {
     configVersion: number
     layouts: PhysicalLayout[]
     activeLayoutId: number
+    /** The input layout as read, where the device serves one. */
+    inputs?: InputLayout
     maxLayers: number
     /** Set when the device holds a config this client could not decode. The
      *  `config` is then a placeholder, so saving it would overwrite the real
@@ -227,7 +252,8 @@ export async function loadDeviceConfig(
     )
     const layouts = geometry.layouts.map((l) => withInputLayout(l, inputs))
 
-    if (!config) config = defaultConfig(geometry.layouts[0]?.keys.length ?? 0)
+    const keyCount = geometry.layouts[0]?.keys.length ?? 0
+    config = config ? withPositions(config, keyCount) : defaultConfig(keyCount)
 
     // The device's own capacity (GET_KEYMAP_BOUNDS); the old guesses only for
     // a device that did not answer it.
@@ -242,6 +268,7 @@ export async function loadDeviceConfig(
         configVersion,
         layouts,
         activeLayoutId: geometry.activeLayoutId,
+        ...(inputs ? { inputs } : {}),
         maxLayers,
         ...(unreadable ? { unreadable } : {}),
         ...(decoded.code === DecodeCode.OK ? { deviceBlob: blob } : {}),

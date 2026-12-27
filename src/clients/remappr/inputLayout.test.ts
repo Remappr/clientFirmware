@@ -10,6 +10,8 @@ import {
     servesInputLayout,
     type InputLayout,
 } from './inputLayout'
+import { compositeRpc, compositeDiscovery, type Image, IMAGES, keyRects, POS } from './compositeDevice.fixture'
+import { loadDeviceConfig } from './configRead'
 import { mouseInputNaming, mouseModel } from './mouseControls'
 import {
     INPUT_NONE,
@@ -430,7 +432,7 @@ describe('withInputLayout', () => {
 
     it('adds knobs, sliders and parts beside the keys', () => {
         const l = withInputLayout(keys, RIG)
-        expect(l.keys).toBe(keys.keys)
+        expect(l.keys).toEqual(keys.keys)
         expect(l.encoders).toHaveLength(1)
         expect(l.sliders).toHaveLength(1)
         expect(l.parts?.map((p) => p.name)).toEqual(['Screen'])
@@ -443,5 +445,68 @@ describe('withInputLayout', () => {
             entries: [entry({ cls: InputClass.KEY, position: 0 })],
         })
         expect(keysOnly).toEqual(keys)
+    })
+})
+
+describe('a keyboard with a trackball and gamepad controls (the firmware rigs)', () => {
+    const read = async (image: Image) =>
+        (await loadDeviceConfig(compositeRpc(image).rpc, compositeDiscovery(image))).layouts[0]!
+    const rect = (k: { x: number; y: number; w: number; h: number }) => [k.x, k.y, k.w, k.h]
+
+    it('is unchanged on the keys alone', async () => {
+        const l = await read('keyboard')
+        expect(l.keys.map(rect)).toEqual(keyRects(IMAGES.keyboard.count))
+        expect(l.keys.some((k) => k.hidden || k.element)).toBe(false)
+        expect(l.parts).toBeUndefined()
+    })
+
+    it('puts each ball button where the board has it and hides the five it has not', async () => {
+        const l = await read('trackball')
+        expect(l.keys).toHaveLength(IMAGES.trackball.count)
+        expect(l.keys[POS.left]).toMatchObject({ x: 450, y: 0, w: 100, h: 100, element: 'button' })
+        expect(l.keys[POS.right]).toMatchObject({ x: 650, y: 0 })
+        expect(l.keys[POS.middle]).toMatchObject({ x: 550, y: 0 })
+        const hidden = l.keys.flatMap((k, p) => (k.hidden ? [p] : []))
+        expect(hidden).toEqual([17, 18, 19, 20, 21])
+        expect(l.parts).toEqual([
+            { id: 'in:1024', name: 'Sensor', shape: 'sensor', x: 500, y: 100, w: 200, h: 200 },
+        ])
+    })
+
+    it('draws every gamepad input once: buttons and d-pad as keys, the stick with its click', async () => {
+        const l = await read('gamepad')
+        expect(l.keys.flatMap((k, p) => (k.hidden ? [p] : []))).toEqual([17, 18, 19, 20, 21])
+        expect(rect(l.keys[POS.a]!)).toEqual([1080, 80, 75, 75])
+        expect(rect(l.keys[POS.b]!)).toEqual([1160, 0, 75, 75])
+        expect(rect(l.keys[POS.start]!)).toEqual([1080, 240, 75, 75])
+        // The d-pad's four directions, in its own rect.
+        expect([POS.up, POS.down, POS.dpadLeft, POS.dpadRight].map((p) => rect(l.keys[p]!))).toEqual([
+            [860, 200, 60, 60],
+            [860, 320, 60, 60],
+            [800, 260, 60, 60],
+            [920, 260, 60, 60],
+        ])
+        expect(l.parts?.map((p) => [p.shape, p.key])).toEqual([
+            ['sensor', undefined],
+            ['stick', POS.click],
+        ])
+        expect(rect(l.keys[POS.click]!)).toEqual(rect(l.parts![1]!))
+        // No two drawn keys on one place.
+        const places = l.keys.filter((k) => !k.hidden).map((k) => `${k.x},${k.y}`)
+        expect(new Set(places).size).toBe(places.length)
+    })
+
+    it('keeps a button declared at a position a d-pad before it would take', () => {
+        const l = withInputLayout(
+            { id: 0, name: 'x', keys: Array.from({ length: 4 }, () => ({ x: 0, y: 425, w: 100, h: 100 })) },
+            {
+                form: 0,
+                entries: [
+                    entry({ cls: InputClass.HAT, position: 0, w: 180, h: 180 }),
+                    entry({ position: 3, x: 900 }),
+                ],
+            },
+        )
+        expect(l.keys.map((k) => k.x)).toEqual([60, 60, 0, 900])
     })
 })

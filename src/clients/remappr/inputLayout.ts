@@ -21,6 +21,7 @@ import type {
 import type {
     EncoderSlot,
     PhysicalLayout,
+    PhysicalLayoutKey,
     PhysicalLayoutPart,
     SliderSlot,
 } from '../../types'
@@ -295,11 +296,21 @@ function byOrdinal<T extends { inputId: number }>(entries: readonly T[]): T[] {
         .map(({ e }) => e)
 }
 
+/** Classes a keyboard draws as keys or in slots of their own, never as parts
+ *  (a button or d-pad with a position: see positionedKeys). */
+const NOT_PARTS: ReadonlySet<number> = new Set([
+    InputClass.KEY,
+    InputClass.ENCODER,
+    InputClass.SLIDER,
+])
+const AS_KEYS: ReadonlySet<number> = new Set([InputClass.BUTTON, InputClass.HAT])
+
 /** A keyboard's knobs, sliders and parts from its input layout. Its keys
- *  (class KEY, or any input with a binding position) come from the key layout
- *  and are left out; an encoder keeps its position as `key`, the key that is
- *  its push. Sliders are slots in the order the device counts its sliders in
- *  (the slider index its config uses): their input ids' ordinals. */
+ *  (class KEY, and a button or d-pad with a position) are the key layout's and
+ *  are left out; an encoder or a part (a stick) keeps its position as `key`,
+ *  the key that is its push. Sliders are slots in the order the device counts
+ *  its sliders in (the slider index its config uses): their input ids'
+ *  ordinals. */
 export function keyboardInputs(
     layout: InputLayout,
 ): Required<Pick<PhysicalLayout, 'encoders' | 'sliders' | 'parts'>> {
@@ -325,10 +336,8 @@ export function keyboardInputs(
         })
     const drawn = layout.entries.filter(
         (e) =>
-            e.cls !== InputClass.KEY &&
-            e.cls !== InputClass.ENCODER &&
-            e.cls !== InputClass.SLIDER &&
-            e.position === INPUT_NONE &&
+            !NOT_PARTS.has(e.cls) &&
+            (e.position === INPUT_NONE || !AS_KEYS.has(e.cls)) &&
             PART_LOOKS[e.cls] !== undefined,
     )
     const perClass = new Map<number, number>()
@@ -351,13 +360,66 @@ export function keyboardInputs(
             w: Math.round(at.w * U),
             h: Math.round(at.h * U),
             ...(at.r ? { r: Math.round(at.r * U) } : {}),
+            ...(e.position !== INPUT_NONE ? { key: e.position } : {}),
         }
     })
     return { encoders, sliders, parts }
 }
 
-/** `layout` with the knobs and parts its device declares; unchanged without
- *  an input layout, or when the device declares none. */
+/** A d-pad's directions as [column, row] of its rect in thirds. Its position
+ *  is up's; down, left and right are the next three. */
+const HAT_CELLS = [
+    [1, 0],
+    [1, 2],
+    [0, 1],
+    [2, 1],
+] as const
+
+const ELEMENTS: Readonly<Record<number, PhysicalLayoutKey['element']>> = {
+    [InputClass.ENCODER]: 'encoder',
+    [InputClass.SLIDER]: 'slider',
+}
+
+/** The keys a declared input with a position is, by position. */
+function declaredKeys(e: InputLayoutEntry): [number, PhysicalLayoutKey][] {
+    const turn = e.rot ? { r: e.rot, rx: e.rotx, ry: e.roty } : {}
+    const w = e.w || U
+    const h = e.h || U
+    const element = ELEMENTS[e.cls] ?? 'button'
+    if (e.cls !== InputClass.HAT) return [[e.position, { x: e.x, y: e.y, w, h, ...turn, element }]]
+    const cw = Math.round(w / 3)
+    const ch = Math.round(h / 3)
+    return HAT_CELLS.map(([col, row], i) => [
+        e.position + i,
+        { x: e.x + col * cw, y: e.y + row * ch, w: cw, h: ch, ...turn, element },
+    ])
+}
+
+/** `keys` with the positions the device does not list as keys (a pointer's
+ *  and a gamepad's buttons; GET_KEY_LAYOUT has them in a row under the board)
+ *  put where it declares them, and hidden where it declares nothing. */
+function positionedKeys(
+    keys: PhysicalLayoutKey[],
+    entries: readonly InputLayoutEntry[],
+): PhysicalLayoutKey[] {
+    const listed = new Set<number>()
+    const declared = new Map<number, PhysicalLayoutKey>()
+    // D-pads first: a button declared at one of the next three positions wins.
+    const hatsFirst = [...entries].sort(
+        (a, b) => Number(b.cls === InputClass.HAT) - Number(a.cls === InputClass.HAT),
+    )
+    for (const e of hatsFirst) {
+        if (e.position === INPUT_NONE) continue
+        if (e.cls === InputClass.KEY) listed.add(e.position)
+        else for (const [p, k] of declaredKeys(e)) declared.set(p, k)
+    }
+    if (keys.every((_, p) => listed.has(p))) return keys
+    return keys.map((k, p) => (listed.has(p) ? k : (declared.get(p) ?? { ...k, hidden: true })))
+}
+
+/** `layout` with the knobs and parts its device declares, and its pointer and
+ *  gamepad buttons where they are; unchanged without an input layout, or when
+ *  the device declares none. */
 export function withInputLayout(
     layout: PhysicalLayout,
     input: InputLayout | undefined,
@@ -366,6 +428,7 @@ export function withInputLayout(
     const { encoders, sliders, parts } = keyboardInputs(input)
     return {
         ...layout,
+        keys: positionedKeys(layout.keys, input.entries),
         ...(encoders.length ? { encoders } : {}),
         ...(sliders.length ? { sliders } : {}),
         ...(parts.length ? { parts } : {}),

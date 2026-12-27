@@ -43,7 +43,7 @@ export function nameIdentifier(
 export function layoutIdentifier(
     layout: PhysicalLayout | undefined,
 ): string | null {
-    const keys = layout?.keys.filter((k) => !k.element) ?? []
+    const keys = layout?.keys.filter((k) => !k.element && !k.hidden) ?? []
     if (keys.length === 0) return null
     const ku = (v: number | undefined): number => (v ?? 0) / 100
     return `layout_hash:${layoutFingerprint(
