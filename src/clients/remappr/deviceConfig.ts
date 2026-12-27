@@ -136,22 +136,30 @@ async function pushOnce(
 }
 
 /** The error a refused push ends in. A config the device found invalid is
- *  rolled back first, so nothing stays staged. */
+ *  rolled back first, so nothing stays staged. `foreign`: the config is for
+ *  another node personality than the device's. */
 async function refusalError(
     call: ConfigCall,
     refused: Refusal,
+    foreign?: string,
 ): Promise<ProtocolError> {
     const status = statusName(refused.status)
     if (refused.step !== 'VALIDATE_CONFIG')
         return new ProtocolError(`${refused.step} failed: ${status}`)
     await call(Cmd.ROLLBACK_CONFIG).catch(() => undefined)
     return new ProtocolError(
-        `The device refused the settings (VALIDATE_CONFIG: ${status})`,
+        foreign
+            ? `The device refused this ${foreign} config: it cannot apply everything in it (VALIDATE_CONFIG: ${status})`
+            : `The device refused the settings (VALIDATE_CONFIG: ${status})`,
     )
 }
 
 export interface DeviceConfigTarget {
     personality: DevicePersonality
+    /** GET_LIMITS Feature.ANY_PERSONALITY: the node also takes (and may hold)
+     *  another node personality's config. Never a dongle's, nor a dongle a
+     *  node's. */
+    anyPersonality?: boolean
     /** 0 = the device on this transport; a short-id = a node behind the dongle. */
     targetNode?: number
     /** The document's meta.name (the blob does not carry one). */
@@ -222,6 +230,9 @@ export function buildDeviceConfigApi(
 ): NodeDeviceConfigApi {
     const node = target.targetNode ?? 0
     const call = configCall(rpc, node)
+    const takes = (p: DevicePersonality): boolean =>
+        p === target.personality ||
+        (!!target.anyPersonality && p !== 'dongle' && p !== 'keyboard' && target.personality !== 'dongle')
     /** The blob last read or written and its version: a save carries its
      *  other tables (read again when another writer moved the version). */
     let last: { version: number; blob: Uint8Array } | null = null
@@ -272,7 +283,7 @@ export function buildDeviceConfigApi(
                 `the device's config could not be read (decode code ${decoded.code})`,
             )
         }
-        if (decoded.personality !== target.personality) {
+        if (!decoded.personality || !takes(decoded.personality)) {
             throw new ProtocolError(
                 `the device holds a ${decoded.personality} config, not a ${target.personality} one`,
             )
@@ -282,7 +293,7 @@ export function buildDeviceConfigApi(
         return {
             ...keymap,
             config: {
-                ...emptyDeviceConfig(target.personality, target.name),
+                ...emptyDeviceConfig(decoded.personality, target.name),
                 ...(dongle ? { dongle } : {}),
                 ...(mouse ? { mouse } : {}),
                 ...(radio ? { radio } : {}),
@@ -306,14 +317,14 @@ export function buildDeviceConfigApi(
 
     /** Push `blob` as `version`. Through the dongle, while ERR_STATE comes back
      *  (a lost request or reply) and tries are left, start over from BEGIN. */
-    async function push(blob: Uint8Array, version: number): Promise<void> {
+    async function push(blob: Uint8Array, version: number, foreign?: string): Promise<void> {
         const attempts = node ? RELAY_PUSH_ATTEMPTS : 1
         for (let attempt = 1; ; attempt++) {
             const refused = await pushOnce(call, blob, writeChunk(target.maxUnsealedChunk))
             if (refused === null) return
             if (refused.step === 'COMMIT_CONFIG' && (await committed(version))) return
             if (refused.status !== Status.ERR_STATE || attempt >= attempts)
-                throw await refusalError(call, refused)
+                throw await refusalError(call, refused, foreign)
             await delay(RELAY_PUSH_BACKOFF_MS)
         }
     }
@@ -338,9 +349,10 @@ export function buildDeviceConfigApi(
         if (!parsed.success) {
             throw new ProtocolError(`Invalid settings: ${issueText(parsed.error)}`)
         }
-        if (parsed.data.personality !== target.personality) {
+        const { personality } = parsed.data
+        if (!takes(personality)) {
             throw new ProtocolError(
-                `a ${parsed.data.personality} config cannot go to a ${target.personality}`,
+                `a ${personality} config cannot go to a ${target.personality}`,
             )
         }
         // Read the version right before the push: the device refuses a commit
@@ -366,9 +378,13 @@ export function buildDeviceConfigApi(
                   ...(original ? { carryFrom: original } : {}),
               })
             : undefined
-        const merged = mergeNodeBlob(own, original, keymap)
+        const merged = mergeNodeBlob(own, original, keymap, target.anyPersonality)
 
-        await push(padToAlign(merged), version)
+        await push(
+            padToAlign(merged),
+            version,
+            personality === target.personality ? undefined : personality,
+        )
         last = { version, blob: merged }
         return version
     }

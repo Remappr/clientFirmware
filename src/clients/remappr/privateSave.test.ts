@@ -321,4 +321,41 @@ describe('guarded save (plan v3 §5 private data)', () => {
         await expect(svc.commit()).rejects.toThrow(/private/)
         expect(dev.log).not.toContain(Cmd.WRITE_CONFIG_CHUNK)
     })
+    it('a macro deleted while a save runs keeps the hidden steps linked in the next one', async () => {
+        const { dev, svc, ed } = connect()
+        const tapX = realSteps(dev.real, 1)[0]
+        const [a, , b] = ed.list('macros')
+        ed.move(b!.ref, 0)
+        await settle()
+        const inner = dev as unknown as { handle: (c: number, x: Uint8Array) => unknown }
+        const handle = inner.handle.bind(dev)
+        inner.handle = (c, x) => {
+            if (c === Cmd.COMMIT_CONFIG && ed.list('macros').length === 3) ed.applyDelete(ed.previewDelete(a!.ref))
+            return handle(c, x)
+        }
+        await svc.commit() // b, a, p
+        expect(realSteps(dev.real, 2)).toEqual([tapX, [MacroOp.Call, 0]])
+        expect(svc.hasPendingChanges()).toBe(true)
+        await svc.commit() // b, p
+        expect(realSteps(dev.real, 1)).toEqual([tapX, [MacroOp.Call, 0]])
+    })
+
+    it('a new cluster key keeps the edits staged before and while it is written', async () => {
+        const { dev, svc, ed } = connect()
+        const info = new Uint8Array(17)
+        info[16] = 0x20 | 0x40 // the app makes the key; this node is the coordinator
+        Object.assign(dev.rpc, { callUniversalPlain: async () => ({ status: Status.OK, data: info }) })
+        const inner = dev as unknown as { handle: (c: number, x: Uint8Array) => unknown }
+        const handle = inner.handle.bind(dev)
+        inner.handle = (c, x) => {
+            if (c === Cmd.COMMIT_CONFIG) ed.create('macros', { id: 'n2', steps: [tap('D')] })
+            return handle(c, x)
+        }
+        ed.create('macros', { id: 'n1', steps: [tap('C')] })
+        await svc.rotateClusterKey()
+        expect(dev.revision().version).toBe(6)
+        expect(decodeRemapprBlob(viewOf(dev.real)).config!.macros).toHaveLength(3)
+        expect(svc.hasPendingChanges()).toBe(true)
+        expect(ed.list('macros').map((m) => m.label).slice(3)).toEqual(['n1', 'n2'])
+    })
 })

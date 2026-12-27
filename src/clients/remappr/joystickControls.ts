@@ -51,7 +51,8 @@ import {
     type CalSuggestion,
     type InputLayoutEntry,
 } from './protocol'
-import type { DeadzoneSuggestion, JoystickStick } from '../../service'
+import type { DeadzoneSuggestion, JoystickApi, JoystickStick } from '../../service'
+import type { JoystickVerbs } from './joystick'
 
 const FULL = 32767
 const AXIS_LABEL: Readonly<Record<JoystickAxisId, string>> = {
@@ -387,6 +388,21 @@ export function stickSuggestions(
         })
     }
     return out
+}
+
+/** The `service.joystick` facade over the wire's verbs: what a calibration
+ *  measured per analog input goes onto the controls that read them, and the
+ *  sticks are those the device declares. */
+export function joystickApi(
+    verbs: JoystickVerbs,
+    inputs: ReadonlyMap<string, InputLayoutEntry>,
+): JoystickApi {
+    return {
+        ...verbs,
+        calibrate: async (step, input) =>
+            stickSuggestions(await verbs.calibrate(step, input), inputs),
+        sticks: () => joystickSticks(inputs),
+    }
 }
 
 /** What position `p` does by default: a hat direction for a hat's positions,

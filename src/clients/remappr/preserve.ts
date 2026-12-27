@@ -284,6 +284,15 @@ export async function readPrivateCalls(write: FlatCall, macroIndex: number): Pro
     return parsePrivateCalls(r.data)
 }
 
+/** The error for a config verb the device refused with `status`. */
+export function refusedVerb(label: string, status: number): ProtocolError {
+    return new ProtocolError(
+        status === Status.ERR_INVALID
+            ? `The device refused the config: it holds something this device cannot apply (${label}: ${statusName(status)})`
+            : `${label} failed: ${statusName(status)}`,
+    )
+}
+
 function check(status: number, label: string): void {
     if (status === Status.OK) return
     if (status === PreserveStatus.ERR_CONFLICT) throw new ConflictError()
@@ -292,7 +301,7 @@ function check(status: number, label: string): void {
             'The device refused the config: it would replace a private macro or the cluster key with zeros',
         )
     }
-    throw new ProtocolError(`${label} failed: ${statusName(status)}`)
+    throw refusedVerb(label, status)
 }
 
 export interface GuardedPush {

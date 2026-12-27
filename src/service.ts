@@ -20,6 +20,7 @@ import type {
     ClusterDiag,
     Limits,
     MotionConfig,
+    RateLimits,
     RoleEvent,
     UnicodeModeState,
 } from './clients/remappr/protocol'
@@ -763,7 +764,8 @@ export interface DeviceConfigSnapshot {
 }
 
 /** The config of a device that is not a keyboard (a dongle or a mouse), read and
- *  pushed as a `remappr.device` document. */
+ *  pushed as a `remappr.device` document; or the pointer and gamepad settings of
+ *  a keyboard, where `write` saves its staged keymap edits too. */
 export interface DeviceConfigApi {
     /** Which device this is; a pushed document must name the same one. */
     readonly personality: ConfigDevice['personality']
@@ -812,6 +814,19 @@ export interface MouseMotionApi {
     setAccelProfile(profile: number): Promise<void>
     /** 0 = normal, 1 = inverted wheel. */
     setScrollMode(mode: number): Promise<void>
+}
+
+/** Re-exported with ReportRateApi, like MotionConfig above. */
+export type { RateLimits } from './clients/remappr/protocol'
+
+/** The rate reports go to the host at. A change applies at once and stays. */
+export interface ReportRateApi {
+    /** False on a read-only view. */
+    readonly writable: boolean
+    /** The rates on offer, the link ceilings and the rate in force. */
+    get(): Promise<RateLimits>
+    /** Ask for `hz`; resolves to the rate the device applied. */
+    set(hz: number): Promise<number>
 }
 
 /** Re-exported with JoystickApi so a consumer imports the facade and its wire
@@ -1143,12 +1158,21 @@ export interface KeyboardService {
      *  device editor. */
     readonly controls?: ControlsApi
     /** Config of a device that is not a keyboard (dongle, mouse): read it back and
-     *  push a new one. Present when the device has a config store. */
+     *  push a new one. Present when the device has a config store. Also present
+     *  on a keyboard with a pointer or a gamepad (`personality` is then
+     *  `'keyboard'`): the `mouse` and `joystick` sections only, staged and saved
+     *  with its keymap. Its presence does not say what the device is: see
+     *  {@link kind}. */
     readonly device?: DeviceConfigApi
-    /** Live mouse controls; present on a mouse. */
+    /** Live pointer controls; present on a mouse, and on a keyboard with a
+     *  pointer (a trackball). */
     readonly motion?: MouseMotionApi
-    /** Live joystick controls and calibration; present on a joystick. */
+    /** Live joystick controls and calibration; present on a joystick, and on a
+     *  keyboard with gamepad controls. */
     readonly joystick?: JoystickApi
+    /** The report rate of a keyboard with a pointer. A mouse sets its own
+     *  through {@link controls}. */
+    readonly reportRate?: ReportRateApi
     /** The device's sensors: settings, procedures, readings. Present when the
      *  firmware serves them. */
     readonly sensor?: SensorApi

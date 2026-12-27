@@ -17,6 +17,7 @@ import {
     type RateLimits,
 } from './protocol'
 import { repeatable, type RemapprRpc } from './rpc'
+import type { ReportRateApi } from '../../service'
 
 export type { RateLimits }
 
@@ -57,4 +58,24 @@ export async function setReportRate(
     // reply data = u16 applied Hz (LE); fall back to the request on an old fw.
     if (reply.data.length >= 2) return reply.data[0] | (reply.data[1] << 8)
     return hz
+}
+
+/** The `service.reportRate` facade. `writable` false keeps the read and
+ *  rejects a change. */
+export function buildReportRateApi(
+    rpc: RemapprRpc,
+    opts: { writable: boolean },
+): ReportRateApi {
+    return {
+        writable: opts.writable,
+        get: () => getRateLimits(rpc),
+        async set(hz) {
+            if (!opts.writable) {
+                throw new Error(
+                    'Read-only view: connect the device over USB to change it.',
+                )
+            }
+            return setReportRate(rpc, hz)
+        },
+    }
 }

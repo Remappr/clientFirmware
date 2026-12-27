@@ -169,9 +169,12 @@ export function carryUnmodeledTables(
     }
     if (clusterKey instanceof Uint8Array) extra.push(clusterSecFrame(clusterKey))
     const part = partTableCarry(original, from.frames, blob, to.frames, axes)
-    const kept = part ? to.frames.filter((f) => f.id !== TableId.Sensor) : to.frames
-    if (part) extra.push(part)
-    return extra.length > 0 ? withFrames(blob, kept, extra) : blob
+    if (!part) return extra.length > 0 ? withFrames(blob, to.frames.map((f) => frameBytes(blob, f)), extra) : blob
+    // In the compiled table's place, so that an unchanged config keeps its order.
+    const at = to.frames.findIndex((f) => f.id === TableId.Sensor)
+    if (at < 0 && part.frame) extra.push(part.frame)
+    const kept = to.frames.flatMap((f, i) => (i !== at ? [frameBytes(blob, f)] : part.frame ? [part.frame] : []))
+    return withFrames(blob, kept, extra)
 }
 
 /** What a save does with the device's TBL_CLUSTER_SEC (device JSON v2 F7):
@@ -221,13 +224,17 @@ function isModeledPartEntry(e: SensorTableEntry, displays: ReadonlySet<number>):
     return MATRIX_TIMING_IDS.has(e.id) || displays.has(e.sensor)
 }
 
+const partKey = (e: SensorTableEntry): string => `${e.sensor}/${e.id}/${e.ch ?? 0}`
+
 /**
- * The TBL_PART frame a save writes, or undefined to leave the compiled blob's
- * as it is. The device's entries the keymap does not model (a sensor's
- * defaults, eager-press, a part's other channels) are kept beside the
+ * The TBL_PART a save writes: undefined leaves the compiled blob's as it is,
+ * no `frame` drops it. The device's entries the keymap does not model (a
+ * sensor's defaults, eager-press, a part's other channels) are kept beside the
  * compiled ones; a compiled entry wins for the same part, setting and
- * channel. A table this client cannot read is carried whole when the compile
- * wrote none.
+ * channel. The compile writes a stick's whole shaping: a default the device's
+ * table left unset stays unset. When no entry changed it is the device's table,
+ * byte for byte. A table this client cannot read is carried whole when the
+ * compile wrote none.
  */
 function partTableCarry(
     original: Uint8Array,
@@ -235,27 +242,28 @@ function partTableCarry(
     blob: Uint8Array,
     to: TableFrame[],
     axes: AxesLayout | undefined,
-): Uint8Array | undefined {
+): { frame?: Uint8Array } | undefined {
     const ot = from.find((f) => f.id === TableId.Sensor)
-    if (!ot) return undefined
     const ct = to.find((f) => f.id === TableId.Sensor)
-    const all = readPartEntries(original, ot.start, ot.end)
-    if (typeof all === 'string') return ct ? undefined : frameBytes(original, ot)
+    if (!ot && !ct) return undefined
+    const all = ot ? readPartEntries(original, ot.start, ot.end) : []
+    if (typeof all === 'string') return ct ? undefined : { frame: frameBytes(original, ot!) }
+    const compiled = ct ? readPartEntries(blob, ct.start, ct.end) : []
+    if (typeof compiled === 'string') return undefined
     const displays = shownDisplayParts(original, from)
     const inputs = shownJoystickInputs(original, from)
     // The shaping of an input the config names, once the compile can place it.
     const isShaping = (e: SensorTableEntry): boolean =>
         AXIS_SHAPING_IDS.has(e.id) && inputs.has(axes?.inputOf(e.sensor, e.ch ?? 0) ?? -1)
+    const stored = new Map(all.map((e) => [partKey(e), e.value]))
+    const next = compiled.filter((e) => e.value !== 0 || stored.has(partKey(e)) || !isShaping(e))
     const keep = all.filter((e) => !isModeledPartEntry(e, displays) && !isShaping(e))
-    if (!ct) {
-        if (keep.length === 0) return undefined
-        // Nothing dropped: the device's table as read, byte for byte.
-        if (keep.length === all.length) return frameBytes(original, ot)
-        return partFrame(keep, ot.version)
-    }
-    const compiled = readPartEntries(blob, ct.start, ct.end)
-    if (typeof compiled === 'string' || keep.length === 0) return undefined
-    return partFrame(mergePartEntries(keep, compiled), Math.max(ot.version, ct.version))
+    const entries = mergePartEntries(keep, next)
+    if (entries.length === 0) return ct ? {} : undefined
+    const unchanged = entries.length === all.length && entries.every((e) => stored.get(partKey(e)) === e.value)
+    if (unchanged) return { frame: frameBytes(original, ot!) }
+    if (ct && keep.length === 0 && next.length === compiled.length) return undefined
+    return { frame: partFrame(entries, Math.max(ot?.version ?? 1, ct?.version ?? 1)) }
 }
 
 /** A TBL_PART frame (header + payload) holding `entries`. */
@@ -289,17 +297,21 @@ export function appendFrame(
     dv.setUint16(2, version, true)
     dv.setUint32(4, body.length, true)
     frame.set(body, 8)
-    return withFrames(blob, readBlobFrames(blob).frames, [frame])
+    return withFrames(
+        blob,
+        readBlobFrames(blob).frames.map((t) => frameBytes(blob, t)),
+        [frame],
+    )
 }
 
-/** `blob`'s header with its `frames` (in order) and then `extra` (whole
- *  frames), body length and CRC recomputed. */
+/** `blob`'s header with `frames` (whole, in order) and then `extra`, body
+ *  length and CRC recomputed. */
 function withFrames(
     blob: Uint8Array,
-    frames: readonly TableFrame[],
+    frames: readonly Uint8Array[],
     extra: readonly Uint8Array[],
 ): Uint8Array {
-    const parts = [...frames.map((t) => frameBytes(blob, t)), ...extra]
+    const parts = [...frames, ...extra]
     const bodyLen = parts.reduce((n, f) => n + f.length, 0)
     const out = new Uint8Array(BLOB_HEADER_LEN + bodyLen)
     out.set(blob.subarray(0, BLOB_HEADER_LEN), 0)

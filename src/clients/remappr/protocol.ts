@@ -821,6 +821,10 @@ export const Feature = {
     /** TBL_MACRO CALL step (op 5). A push with a CALL to an image without it
      *  is refused (ERR_REFERENCE). */
     MACRO_CALL: 1 << 24,
+    /** A config may declare any node personality (keyboard, mouse, joystick):
+     *  the node takes it when it can apply every table in it. Without the bit
+     *  it must declare the device's own. */
+    ANY_PERSONALITY: 1 << 25,
 } as const
 
 /** The {@link Feature} bits under the camelCase names the config layer keys its
@@ -851,6 +855,7 @@ export const LimitsFeature = {
     clusterPower: Feature.CLUSTER_POWER,
     tblClusterV2: Feature.TBL_CLUSTER_V2,
     macroCall: Feature.MACRO_CALL,
+    anyPersonality: Feature.ANY_PERSONALITY,
 } as const
 
 /** A behavior family a keyboard image may build out (fw lib/behavior/Kconfig).

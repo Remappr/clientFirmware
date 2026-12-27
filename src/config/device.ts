@@ -71,8 +71,11 @@ export const DeviceConfigSchema = z
             description: z.string().optional(),
         }),
         personality: z
-            .enum(['dongle', 'mouse', 'joystick'])
-            .describe('Which device this config is for; the device refuses any other.'),
+            .enum(['dongle', 'mouse', 'joystick', 'keyboard'])
+            .describe(
+                'Which device this config is for; the device refuses any other. A keyboard: only its ' +
+                    'pointer and gamepad settings, which are saved with its keymap.',
+            ),
         dongle: DongleSettingsSchema.optional(),
         mouse: MouseSchema.optional(),
         radio: RadioSettingsSchema.optional(),
@@ -88,6 +91,7 @@ export const DeviceConfigSchema = z
             dongle: ['dongle'],
             mouse: ['mouse', 'radio', 'sensor', 'power', 'displays'],
             joystick: ['joystick', 'power', 'displays'],
+            keyboard: ['mouse', 'joystick'],
         }
         const sections = [
             'dongle',
@@ -108,7 +112,7 @@ export const DeviceConfigSchema = z
             }
         }
     })
-    .describe('Config for a Remappr device that is not a keyboard.')
+    .describe('Config for a Remappr device that is not a keyboard, or the pointer and gamepad of one that is.')
 
 export type ConfigDevice = z.infer<typeof DeviceConfigSchema>
 export type DongleSettings = z.infer<typeof DongleSettingsSchema>

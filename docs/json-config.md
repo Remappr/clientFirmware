@@ -645,6 +645,11 @@ above) and the radio block (as `node.radio`):
 - The mouse firmware holds at most 8 curve points (`MOUSE_ACCEL_POINTS_MAX`)
   and refuses a config with more at VALIDATE.
 
+A keyboard with a pointer or a gamepad (`personality: "keyboard"`) takes the
+`mouse` and `joystick` sections only. That document is a view for the settings
+panels: `service.device` stages it into the keyboard's own config, one save writes
+it with the keymap, and `buildRemapprDeviceBlob` refuses it.
+
 From a connected service (the app's dongle and mouse pages):
 
 - `service.device` reads the active document back (`read()`; a device with no

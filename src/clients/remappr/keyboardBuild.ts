@@ -6,9 +6,13 @@ import type { DeviceInfo } from '../../types'
 import { discoverCapabilities } from './capabilities'
 import { buildClusterApi } from './clusterView'
 import { loadDeviceConfig } from './configRead'
-import type { DiscoveryResult } from './discovery'
+import { compositeFunctions, type DiscoveryResult, verbServed } from './discovery'
 import { buildHostValuesApi, servesHost } from './hostValues'
-import { Cap } from './protocol'
+import { axesOf, buildJoystickApi } from './joystick'
+import { joystickApi, joystickInputs } from './joystickControls'
+import { buildMouseMotionApi } from './mouse'
+import { Cap, Cmd, Namespace } from './protocol'
+import { buildReportRateApi } from './reportRate'
 import type { RemapprRpc } from './rpc'
 import { buildScreensApi } from './screens'
 import { buildSensorApi, servesSensor } from './sensor'
@@ -45,6 +49,10 @@ export async function buildKeyboardService(
         : undefined
     // Its parts (the battery part above all) where it serves SENSOR.
     const sensor = servesSensor(discovery) ? buildSensorApi(rpc, { writable }) : undefined
+    // A keymap this client cannot read makes the whole view read-only.
+    const live = writable && !loaded.unreadable
+    const functions = compositeFunctions(discovery)
+    const rated = verbServed(discovery, Namespace.COMMON, Cmd.GET_RATE_LIMITS) === 'yes'
     const has = (cap: number): boolean => capBits !== null && (capBits & cap) !== 0
 
     return new RemapprKeyboardService({
@@ -77,6 +85,21 @@ export async function buildKeyboardService(
         ...(discovery.blePeer ? { blePeer: true } : {}),
         hwCaps: discovery.personality?.hwCaps,
         sensor,
+        ...(loaded.blocks ? { blocks: loaded.blocks } : {}),
+        ...(loaded.axes ? { axes: loaded.axes } : {}),
+        ...(functions?.includes('pointer') ? { motion: buildMouseMotionApi(rpc, { writable: live }) } : {}),
+        ...(functions?.includes('gamepad')
+            ? {
+                  joystick: joystickApi(
+                      buildJoystickApi(rpc, {
+                          writable: live,
+                          ...(sensor ? { axes: { layout: axesOf(rpc, 0), sensor } } : {}),
+                      }),
+                      joystickInputs(loaded.inputs),
+                  ),
+              }
+            : {}),
+        ...(rated ? { reportRate: buildReportRateApi(rpc, { writable: live }) } : {}),
         // A firmware that draws screens from its config serves the host values
         // they show.
         ...(servesHost(discovery)

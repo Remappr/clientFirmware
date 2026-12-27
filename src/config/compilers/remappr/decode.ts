@@ -2170,7 +2170,7 @@ function readAutocorrect(
 // byte-stable; an unknown kind decodes to `none` (an old reader skips a future
 // kind rather than corrupting).
 // pattern-check: skip pure wire-record→semantic-action unpacker, mirrors action.h
-function raiseSemanticAction(
+export function raiseSemanticAction(
     kind: number,
     code: number,
     arg0: number,

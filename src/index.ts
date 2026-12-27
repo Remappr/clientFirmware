@@ -67,6 +67,8 @@ export type {
     NodeButtonMapApi,
     NodeView,
     NodeClusterRole,
+    RateLimits,
+    ReportRateApi,
     RgbApi,
     RoleEvent,
     SensorApi,

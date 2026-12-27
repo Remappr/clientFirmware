@@ -36,9 +36,10 @@
       "enum": [
         "dongle",
         "mouse",
-        "joystick"
+        "joystick",
+        "keyboard"
       ],
-      "description": "Which device this config is for; the device refuses any other."
+      "description": "Which device this config is for; the device refuses any other. A keyboard: only its pointer and gamepad settings, which are saved with its keymap."
     },
     "dongle": {
       "type": "object",
@@ -774,5 +775,5 @@
     "meta",
     "personality"
   ],
-  "description": "Config for a Remappr device that is not a keyboard."
+  "description": "Config for a Remappr device that is not a keyboard, or the pointer and gamepad of one that is."
 }

@@ -89,10 +89,14 @@ export interface PhysicalLayoutKey {
     element?: 'encoder' | 'slider' | 'button'
     /** A slider with a motor: what moves it. */
     motor?: { follow: 'level' | 'layer' | 'app' | 'off' }
+    /** A position the board has nothing at (a mouse button a trackball does
+     *  not have): keep its place in the list, do not draw it. */
+    hidden?: boolean
 }
 
-/** A part on the board that is not a keymap position (a screen, a stick…),
- *  in centi-units / centi-degrees like the keys. Drawn only. */
+/** A part on the board that is not a key (a screen, a stick…), in
+ *  centi-units / centi-degrees like the keys. `key` = the keymap position its
+ *  press is (a stick's click); absent = drawn only. */
 export interface PhysicalLayoutPart {
     id: string
     name: string
@@ -104,6 +108,7 @@ export interface PhysicalLayoutPart {
     r?: number
     /** Short text on it (a screen's size). */
     glyph?: string
+    key?: number
 }
 
 /** A knob's position, in centi-units (1u = 100) like PhysicalLayoutKey.
