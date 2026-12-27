@@ -1,0 +1,52 @@
+{
+  "remappr": 2,
+  "name": "Trackball Pad",
+  "node": {"functions": ["keyboard", "pointer", "gamepad"]},
+  "board": {
+    "controller": "nrf52840dk/nrf52840",
+    "matrix": {"rows": ["P0.11", "P0.12"], "cols": ["P0.24", "P0.25"]},
+    "buttons": [
+      {"key": 7, "pin": "P1.01"},
+      {"key": 4, "pin": "P1.02", "code": "LEFT"},
+      {"key": 5, "pin": "P1.03", "code": "RIGHT"},
+      {"key": 6, "pin": "P1.04", "code": "BACK"},
+      {"key": 8, "pin": "P1.05", "code": "SOUTH"},
+      {"key": 9, "pin": "P1.06", "code": "THUMBL"},
+      {"key": 10, "pin": "P1.07", "code": "DPAD_UP"}
+    ],
+    "axes": [{"axis": "x", "adc": 1}, {"axis": "y", "adc": 2}],
+    "wireless": ["esb"]
+  },
+  "keys": [
+    [0, 0, 0, 0],
+    [1, 0, 0, 1],
+    [0, 1, 1, 0],
+    [1, 1, 1, 1],
+    [3, 0],
+    [4, 0],
+    [5, 0],
+    [3, 1],
+    [6, 0],
+    [7, 0],
+    [8, 0]
+  ],
+  "layers": {
+    "base": [
+      "A", {"ht": "hrm", "hold": "LCtrl", "tap": "B"},
+      "C", {"mo": "fn"},
+      "___", "___", "Escape",
+      "F", "___", "Enter"
+    ],
+    "fn": {"keys": ["1", "2", "3"], "rgb": {"0": "#ff0000", "8": "#00ff00"}}
+  },
+  "holdTaps": {"hrm": {"flavor": "balanced", "holdTriggerKeyPositions": [2, 7]}},
+  "combos": [{"keys": [4, 9], "do": "Tab"}],
+  "actionBindings": [{"position": 0, "action": {"kind": "gamepadAxis", "axis": 2, "value": -32767}}],
+  "lighting": {"perKey": {"10": "#0000ff"}},
+  "mouse": {"cpi": 1600, "buttonActions": {"3": "dpiCycle"}},
+  "joystick": {
+    "hatWays": 4,
+    "axes": [{"input": 0, "out": "x"}, {"input": 1, "out": "y", "invert": true, "curve": "precise"}],
+    "buttonActions": {"1": {"action": "button", "button": 12}}
+  }
+}

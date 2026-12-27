@@ -66,6 +66,9 @@ import {
     LinkProfileId,
     hexToBytes,
     type SliderRecord,
+    ACT_GAMEPAD_AXIS,
+    ACT_GAMEPAD_BUTTON,
+    ACT_GAMEPAD_HAT,
     type ActionBindingRecord,
     type ClusterNodeRecord,
     type ClusterSideRecord,
@@ -119,14 +122,21 @@ import { powerRecord } from './power'
 import { updateRecord } from './update'
 import { displaySettingEntries, encodeDisplays } from './display'
 import { radioRecord } from './radio'
-import { mouseRecord } from './mouse'
+import { mouseActionRecords, mouseRecord } from './mouse'
 import { lightingEntries } from './lighting'
 import { addDongle } from './device'
-import { JOYSTICK_ACTION_POSITIONS, joystickActionRecords, joystickTables } from './joystick'
+import {
+    axesOfParts,
+    compositeJoystickTables,
+    JOYSTICK_ACTION_POSITIONS,
+    joystickActionRecords,
+    joystickTables,
+} from './joystick'
 import { mergePartEntries, sensorEntries } from './sensor'
 import { type MatrixField, type MatrixFold, matrixPartEntries } from './matrix'
 import type { SensorInfo } from '../../../devices/types'
 import { clusterSidesFor } from './boardSides'
+import { checkButtonOrder, type NodeBlocks, nodeFunctions } from '../../positions'
 import {
     Feature,
     LINK_KNOB_RANGE,
@@ -715,6 +725,12 @@ function lowerSemanticAction(a: CanonSemanticAction): {
             }
         case 'device':
             return { kind: 7, code: a.action, arg0: a.value ?? 0, arg1: 0 }
+        case 'gamepadButton':
+            return { kind: ACT_GAMEPAD_BUTTON, code: a.button, arg0: 0, arg1: 0 }
+        case 'gamepadHat':
+            return { kind: ACT_GAMEPAD_HAT, code: a.dir, arg0: 0, arg1: 0 }
+        case 'gamepadAxis':
+            return { kind: ACT_GAMEPAD_AXIS, code: a.axis, arg0: a.value & 0xffff, arg1: 0 }
     }
 }
 
@@ -1618,6 +1634,8 @@ function measureRecords(r: {
     config: ConfigKeymap
     numLayers: number
     numPositions: number
+    /** Button actions of a pointer and a gamepad on a keyboard. */
+    blockActions: number
     behaviors: readonly BehaviorRecord[]
     subs: readonly BehaviorRecord[]
     macros: readonly MacroRecord[]
@@ -1763,7 +1781,7 @@ function measureRecords(r: {
             collection: 'layers',
             path: ['layers'],
         }),
-        pool(TableId.ActionBinding, Resource.Primary, (config.actionBindings ?? []).filter((b) => b.position < r.numPositions).length, 'action bindings'),
+        pool(TableId.ActionBinding, Resource.Primary, (config.actionBindings ?? []).filter((b) => b.position < r.numPositions).length + r.blockActions, 'action bindings'),
         pool(TableId.Autocorrect, Resource.Primary, ac.length, 'autocorrect entries', { collection: 'autocorrect' }),
         perItem(TableId.Autocorrect, Resource.PerItemChildren, ac.map((e) => e.typo.length), 'letters in one typo', (i) => `autocorrect:${i}`, {
             defaultMax: limits.autocorrectMaxTypo ?? AUTOCORRECT_MAX_TYPO,
@@ -1800,6 +1818,45 @@ export interface RemapprBlobOpts {
     preserveRedacted?: boolean
     /** What to do with the device's TBL_CLUSTER_SEC (with `carryFrom`). */
     clusterKey?: ClusterKeyPlan
+    /** Where the device's pointer and gamepad buttons start, on a keyboard that
+     *  has them. Else `board` says (positions.ts). */
+    blocks?: NodeBlocks
+}
+
+/** The button actions of a pointer and a gamepad on a keyboard, at the node's
+ *  positions. */
+function blockActions(
+    config: ConfigKeymap,
+    blocks: NodeBlocks,
+    numPositions: number,
+    diag: DiagnosticBag,
+): ActionBindingRecord[] {
+    const { mouse, joystick } = config.node ?? {}
+    return (
+        [
+            ['mouse', 'pointer', mouse ? mouseActionRecords(mouse) : []],
+            ['joystick', 'gamepad', joystick ? joystickActionRecords(joystick) : []],
+        ] as const
+    ).flatMap(([section, fn, records]) => {
+        const path = ['node', section, 'buttonActions']
+        const base = blocks[fn]
+        if (base === undefined) {
+            if (records.length)
+                diag.error(
+                    nodeFunctions(config.node).includes(fn)
+                        ? `which keys are the ${fn}'s buttons is not known: list them in board.buttons, or use actionBindings`
+                        : `the node has no ${fn}: add "${fn}" to node.functions, or remove the button actions`,
+                    path,
+                )
+            return []
+        }
+        return records.flatMap((r) => {
+            const position = base + r.position
+            if (position < numPositions) return [{ ...r, position }]
+            diag.warn(`The action of ${fn} button ${r.position} was dropped: the node has no such button.`, [...path, r.position])
+            return []
+        })
+    })
 }
 
 /** The matrix timing that goes to the MATRIX parts, warned about where a part
@@ -1838,6 +1895,14 @@ function encodeBlob(
     // ERR_ACTIVATE.
     const numPositions =
         config.keyboard.keys.length || config.layers[0]?.bindings.length || 0
+
+    // A node whose list has a keyboard. Its button order is checked here too, as
+    // its actions are placed by it; a split board's halves each number their own.
+    const functions = config.node?.functions ?? []
+    const onKeyboard = functions.includes('keyboard')
+    const whole = config.board && !config.board.sides?.length && !config.keyboard.keys.some((k) => k.side !== undefined)
+    const plan = functions.length > 1 && whole ? checkButtonOrder(config, diag) : undefined
+    const ofBlocks = onKeyboard ? blockActions(config, opts.blocks ?? plan ?? {}, numPositions, diag) : []
 
     if (numLayers === 0) diag.error('keymap has no layers', ['layers'])
     if (numPositions === 0) diag.error('keyboard has no keys', ['keyboard', 'keys'])
@@ -2160,6 +2225,7 @@ function encodeBlob(
             config,
             numLayers,
             numPositions,
+            blockActions: ofBlocks.length,
             behaviors,
             subs,
             macros: macroCtx.records,
@@ -2220,7 +2286,17 @@ function encodeBlob(
     // A joystick's axes, hat and button actions (TBL_JOYSTICK, its axes'
     // shaping in TBL_PART), and a dongle's settings: the same tables its
     // settings-only document writes (compilers/remappr/device.ts).
-    const joystick = config.node?.joystick ? joystickTables(config.node.joystick, undefined) : undefined
+    // Beside a keyboard the shaping needs the device's part list; without it the
+    // rest is written and each axis that loses its shaping is named.
+    const joystickCfg = config.node?.joystick
+    const placed = joystickCfg && onKeyboard ? compositeJoystickTables(joystickCfg, axesOfParts(opts.parts)) : undefined
+    for (const i of placed?.unplaced ?? [])
+        diag.warn(
+            `the invert, radial, curve and deadzones of joystick input ${joystickCfg!.axes![i].input} left out: ` +
+                `they belong to the device's analog part, and no part list here has that input`,
+            ['node', 'joystick', 'axes', i],
+        )
+    const joystick = placed ?? (joystickCfg ? joystickTables(joystickCfg, undefined) : undefined)
     if (joystick?.table) builder.joystickTable(joystick.table)
     if (config.node?.dongle) addDongle(builder, config.node.dongle)
     const partTable = mergePartEntries(
@@ -2419,7 +2495,18 @@ function encodeBlob(
                 warnDeadUsage(b.action.usage, diag, ['actionBindings', i], 'the action')
             return { position: b.position, ...lowerSemanticAction(b.action) }
         })
-    const joyActions = config.node?.joystick ? joystickActionRecords(config.node.joystick) : []
+    if (ofBlocks.length) {
+        actionBindings.push(...ofBlocks)
+        actionBindings.sort((a, b) => a.position - b.position)
+        actionBindings.forEach((b, i) => {
+            if (i > 0 && actionBindings[i - 1].position === b.position)
+                diag.error(
+                    `position ${b.position} has two actions (actionBindings, a pointer's or a gamepad's buttonActions): keep one`,
+                    ['actionBindings'],
+                )
+        })
+    }
+    const joyActions = config.node?.joystick && !onKeyboard ? joystickActionRecords(config.node.joystick) : []
     if (joyActions.length && actionBindings.length)
         diag.error('a joystick\'s button actions and actionBindings both fill TBL_ACTION_BINDING: keep one', [
             'node',
@@ -2583,7 +2670,7 @@ function compileBlob(
     const measures: Measure[] = []
     const compiled = encodeBlob(config, diag, configVersion, opts, measures)
     const blob = opts.carryFrom
-        ? carryUnmodeledTables(compiled, opts.carryFrom, diag, opts.clusterKey)
+        ? carryUnmodeledTables(compiled, opts.carryFrom, diag, opts.clusterKey, axesOfParts(opts.parts))
         : compiled
     const frames = readBlobFrames(blob)
     const versions: Record<number, number> = {}

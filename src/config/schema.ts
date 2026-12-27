@@ -745,6 +745,13 @@ export const SemanticActionSchema = z.discriminatedUnion('kind', [
         val: u8.optional(),
     }),
     z.object({ kind: z.literal('device'), action: u8, value: u16.optional() }),
+    z.object({ kind: z.literal('gamepadButton'), button: u16 }),
+    z.object({ kind: z.literal('gamepadHat'), dir: u16 }),
+    z.object({
+        kind: z.literal('gamepadAxis'),
+        axis: u16,
+        value: z.number().int().min(-32768).max(32767),
+    }),
 ])
 
 export const ActionBindingSchema = z
@@ -1560,7 +1567,7 @@ export const MouseSchema = z
             .length(8)
             .optional()
             .describe(
-                'Mouse image only: what physical button i does instead of what ' +
+                'A mouse, or a keyboard with a pointer: what physical button i does instead of what ' +
                     'buttonMap says; null = the button map.',
             ),
     })

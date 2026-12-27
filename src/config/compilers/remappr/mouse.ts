@@ -191,6 +191,12 @@ function fromWire(kind: number, code: number, dpi: number): MouseButtonAction | 
     return dpi ? { action, dpi } : { action }
 }
 
+/** A record as a pointer button's action; null when that would lose any of it. */
+export function mouseActionOf(r: ActionBindingRecord): MouseButtonAction | null {
+    const a = fromWire(r.kind, r.code, r.arg0)
+    return a && r.arg1 === 0 && toWire(a).arg0 === r.arg0 ? a : null
+}
+
 /** The button actions as TBL_ACTION_BINDING records (none = no table). */
 export function mouseActionRecords(m: ConfigMouse): ActionBindingRecord[] {
     return (m.buttonActions ?? []).flatMap((a, position) =>

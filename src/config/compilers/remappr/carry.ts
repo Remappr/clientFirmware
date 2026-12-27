@@ -16,8 +16,10 @@ import {
     type SensorTableEntry,
     TableId,
 } from './blobWriter'
-import { DecodeCode, readBlobFrames, type TableFrame } from './decode'
+import type { AxesLayout } from '../../../clients/remappr/axesLayout'
+import { DecodeCode, isKeyboardJoystick, readBlobFrames, type TableFrame } from './decode'
 import { readDisplayTable } from './display'
+import { AXIS_SHAPING_IDS, readJoystickTable } from './joystick'
 import { MATRIX_TIMING_IDS } from './matrix'
 import { mergePartEntries, readPartEntries } from './sensor'
 import { sliderTableReadable } from './slider'
@@ -40,6 +42,7 @@ const MODELED_TABLES: ReadonlySet<number> = new Set([
     TableId.Encoder,
     TableId.Rgb,
     TableId.Mouse,
+    TableId.Joystick,
     TableId.Personality,
     TableId.Cluster,
     TableId.LinkProfile,
@@ -57,6 +60,7 @@ const MODELED_TABLES: ReadonlySet<number> = new Set([
 export function isCarriedTable(blob: Uint8Array, t: TableFrame): boolean {
     if (!MODELED_TABLES.has(t.id)) return true
     if (t.id === TableId.Display) return !isShownDisplay(blob, t)
+    if (t.id === TableId.Joystick) return !isKeyboardJoystick(readBlobFrames(blob).frames, t, blob)
     return t.id === TableId.Slider && !sliderTableReadable(blob, t)
 }
 
@@ -119,6 +123,7 @@ export function carryUnmodeledTables(
     original: Uint8Array,
     diag: DiagnosticBag,
     clusterKey?: ClusterKeyPlan,
+    axes?: AxesLayout,
 ): Uint8Array {
     const from = readBlobFrames(original)
     const to = readBlobFrames(blob)
@@ -163,7 +168,7 @@ export function carryUnmodeledTables(
         extra.push(frameBytes(original, t))
     }
     if (clusterKey instanceof Uint8Array) extra.push(clusterSecFrame(clusterKey))
-    const part = partTableCarry(original, from.frames, blob, to.frames)
+    const part = partTableCarry(original, from.frames, blob, to.frames, axes)
     const kept = part ? to.frames.filter((f) => f.id !== TableId.Sensor) : to.frames
     if (part) extra.push(part)
     return extra.length > 0 ? withFrames(blob, kept, extra) : blob
@@ -200,6 +205,15 @@ function shownDisplayParts(blob: Uint8Array, frames: TableFrame[]): Set<number> 
     return new Set(typeof shown === 'string' ? [] : shown.map((d) => d.part))
 }
 
+/** The inputs a keyboard's TBL_JOYSTICK names, which the decoder reads into
+ *  `node.joystick.axes` with their shaping. */
+function shownJoystickInputs(blob: Uint8Array, frames: TableFrame[]): Set<number> {
+    const t = frames.find((f) => f.id === TableId.Joystick)
+    if (!t || !isKeyboardJoystick(frames, t, blob)) return new Set()
+    const j = readJoystickTable(blob, t.start, t.end, t.version)
+    return new Set(typeof j === 'string' ? [] : (j.axes ?? []).map((a) => a.input))
+}
+
 /** An entry the keymap reads back and writes again: matrix timing, or a
  *  shown display part's setting. A save leaves those to the compile. */
 function isModeledPartEntry(e: SensorTableEntry, displays: ReadonlySet<number>): boolean {
@@ -220,6 +234,7 @@ function partTableCarry(
     from: TableFrame[],
     blob: Uint8Array,
     to: TableFrame[],
+    axes: AxesLayout | undefined,
 ): Uint8Array | undefined {
     const ot = from.find((f) => f.id === TableId.Sensor)
     if (!ot) return undefined
@@ -227,7 +242,11 @@ function partTableCarry(
     const all = readPartEntries(original, ot.start, ot.end)
     if (typeof all === 'string') return ct ? undefined : frameBytes(original, ot)
     const displays = shownDisplayParts(original, from)
-    const keep = all.filter((e) => !isModeledPartEntry(e, displays))
+    const inputs = shownJoystickInputs(original, from)
+    // The shaping of an input the config names, once the compile can place it.
+    const isShaping = (e: SensorTableEntry): boolean =>
+        AXIS_SHAPING_IDS.has(e.id) && inputs.has(axes?.inputOf(e.sensor, e.ch ?? 0) ?? -1)
+    const keep = all.filter((e) => !isModeledPartEntry(e, displays) && !isShaping(e))
     if (!ct) {
         if (keep.length === 0) return undefined
         // Nothing dropped: the device's table as read, byte for byte.

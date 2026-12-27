@@ -15,6 +15,7 @@
 
 import { HID_USAGE_DECODE } from '../../../catalog/entries'
 import type { CanonicalKeyId } from '../../../catalog/types'
+import type { AxesLayout } from '../../../clients/remappr/axesLayout'
 import { DiagnosticBag, type Diagnostic } from '../../diagnostics'
 import {
     DEF_DIR_VERSION,
@@ -30,7 +31,6 @@ import { MODIFIERS, type Modifier } from '../../keycodes'
 import type {
     ConfigHost,
     CanonAction,
-    CanonActionBinding,
     CanonAltRepeatPair,
     CanonHoldTapDef,
     CanonAutocorrectEntry,
@@ -57,6 +57,7 @@ import type {
     ConfigUpdateSettings,
     ConfigDisplay,
     ConfigRadioSettings,
+    ConfigJoystick,
     ConfigMouse,
     ConfigNode,
     Direction,
@@ -65,10 +66,16 @@ import type {
     LightingTarget,
     LockAction as CanonLockAction,
     MouseButton,
+    NodeFunction,
     OutputAction,
     PeripheralKind as CanonPeripheralKind,
 } from '../../types'
+import type { NodeBlocks } from '../../positions'
 import {
+    ACT_GAMEPAD_AXIS,
+    ACT_GAMEPAD_BUTTON,
+    ACT_GAMEPAD_HAT,
+    type ActionBindingRecord,
     BehaviorType,
     BehaviorFlags,
     BLOB_HEADER_LEN,
@@ -89,6 +96,7 @@ import {
     OUTPUT_NO_PROFILE,
     OutputActionCode,
     PeripheralKind,
+    Personality,
     SystemAction,
     TableId,
     CFG_ROLE_VALID,
@@ -115,7 +123,8 @@ import { readPower } from './power'
 import { readUpdate } from './update'
 import { needsWire, recordToWire } from './wire'
 import { readRadio } from './radio'
-import { readMouseTable } from './mouse'
+import { JOYSTICK_ACTION_POSITIONS, joystickActionOf, readJoystickTable, withAxisParts } from './joystick'
+import { MOUSE_ACTION_POSITIONS, mouseActionOf, readMouseTable } from './mouse'
 import { readLighting } from './lighting'
 import { UNICODE_MODE_NAMES } from '../../../clients/remappr/protocol'
 import { matrixDefaultsFromParts } from './matrix'
@@ -853,9 +862,27 @@ function hasBlankedPrivateMacro(bytes: Uint8Array, t: TableFrame): boolean {
     return false
 }
 
-export function decodeRemapprBlob(bytes: Uint8Array): DecodeResult {
+/** What decoding a keymap may know about the device beside the blob. */
+export interface KeymapDecodeOpts {
+    /** What the node does, by its function bits: the blob does not say. */
+    functions?: readonly NodeFunction[]
+    /** Where its pointer and gamepad buttons start. Without it their actions
+     *  stay in `actionBindings`, at their positions. */
+    blocks?: NodeBlocks
+    /** Where the device keeps its analog inputs (its AXES parts). */
+    axes?: AxesLayout
+}
+
+/** A TBL_JOYSTICK that sits next to a keyboard's keymap: version 2 in a blob
+ *  that is not a joystick's or another device's. */
+export function isKeyboardJoystick(frames: readonly TableFrame[], t: TableFrame, bytes: Uint8Array): boolean {
+    const p = frames.find((f) => f.id === TableId.Personality)
+    return t.version === 2 && (!p || p.end <= p.start || bytes[p.start] <= Personality.keyboard)
+}
+
+export function decodeRemapprBlob(bytes: Uint8Array, opts: KeymapDecodeOpts = {}): DecodeResult {
     try {
-        return decodeBlobTables(bytes)
+        return decodeBlobTables(bytes, opts)
     } catch (e) {
         if (!(e instanceof FrameOverrun)) throw e
         const diag = new DiagnosticBag()
@@ -866,7 +893,7 @@ export function decodeRemapprBlob(bytes: Uint8Array): DecodeResult {
 
 // The decode proper. Every table reader is bounded to its frame, so a short
 // table throws FrameOverrun, which decodeRemapprBlob reports as TABLE_FRAME.
-function decodeBlobTables(bytes: Uint8Array): DecodeResult {
+function decodeBlobTables(bytes: Uint8Array, opts: KeymapDecodeOpts): DecodeResult {
     const diag = new DiagnosticBag()
     const fail = (code: DecodeCodeValue): DecodeResult => ({
         code,
@@ -1157,7 +1184,30 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
 
     // ── ACTION_BINDING (optional, id 17, §F) → top-level actionBindings[] ──
     const actionT = table(TableId.ActionBinding)
-    const actionBindings = actionT ? readActionBindings(bytes, actionT) : []
+    const actions = actionT ? readActionRecords(bytes, actionT) : []
+    const { mouseActions, padActions, rest } = splitBlockActions(actions, opts.blocks ?? {})
+    const actionBindings = rest.map((r) => ({
+        position: r.position,
+        action: raiseSemanticAction(r.kind, r.code, r.arg0, r.arg1),
+    }))
+
+    // ── JOYSTICK (optional, id 28) next to a keymap → node.joystick, with its
+    //    inputs' shaping from TBL_PART. Any other is carried as read. ──
+    const joyT = table(TableId.Joystick)
+    const joyTable =
+        joyT && isKeyboardJoystick(frames, joyT, bytes)
+            ? readJoystickTable(bytes, joyT.start, joyT.end, joyT.version)
+            : undefined
+    if (typeof joyTable === 'string') diag.error(joyTable)
+    const axesRead =
+        typeof joyTable === 'object' && typeof partEntries !== 'string'
+            ? withAxisParts(joyTable, partEntries, opts.axes)
+            : undefined
+    const joystick =
+        axesRead || padActions ? { ...axesRead, ...(padActions ? { buttonActions: padActions } : {}) } : undefined
+    const pointer = mouse || mouseActions ? { ...mouse, ...(mouseActions ? { buttonActions: mouseActions } : {}) } : undefined
+    // Only a gamepad reads TBL_JOYSTICK; a pointer shows in the function bits alone.
+    const functions = opts.functions ?? (axesRead ? (['keyboard', 'gamepad'] as const) : [])
 
     // ── AUTOCORRECT (optional, id 24, §5.2-E) → top-level autocorrect.entries ──
     // Present-but-empty is meaningful (a cleared dictionary), so the section is
@@ -1176,7 +1226,9 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
     // personality, §N4b role, §N4c forward-mode + cluster). An unknown personality
     // code, an unset role, and mode-B forwarding each leave their field undefined.
     const node: ConfigNode | undefined =
-        mouse ||
+        pointer ||
+        joystick ||
+        functions.length > 1 ||
         pers.personality ||
         pers.role ||
         pers.forwardMode ||
@@ -1190,12 +1242,14 @@ function decodeBlobTables(bytes: Uint8Array): DecodeResult {
         update ||
         displays
             ? {
+                  ...(functions.length > 1 ? { functions: [...functions] } : {}),
                   ...(pers.personality ? { personality: pers.personality } : {}),
                   ...(pers.role ? { role: pers.role } : {}),
                   ...(pers.forwardMode ? { forwardMode: pers.forwardMode } : {}),
                   ...(pers.clusterMode ? { clusterMode: pers.clusterMode } : {}),
                   ...(pers.clusterPower ? { clusterPower: pers.clusterPower } : {}),
-                  ...(mouse ? { mouse } : {}),
+                  ...(pointer ? { mouse: pointer } : {}),
+                  ...(joystick ? { joystick } : {}),
                   ...(cluster?.nodes ? { cluster: cluster.nodes } : {}),
                   ...(cluster?.sides ? { clusterSides: cluster.sides } : {}),
                   ...(linkProfile ? { linkProfile } : {}),
@@ -1966,14 +2020,14 @@ function readConditionals(
 // 10-byte records { u16 position, u8 kind, u8 reserved, u16 code, u16 arg0,
 // u16 arg1 }. num_positions is implied by the keymap and not surfaced.
 // pattern-check: skip pure per-record blob reader mirroring readConditionals, no abstraction
-function readActionBindings(
+function readActionRecords(
     bytes: Uint8Array,
     t: TableFrame,
-): CanonActionBinding[] {
+): ActionBindingRecord[] {
     const r = ByteReader.frame(bytes, t)
     const count = r.u16()
     r.u16() // num_positions — implied by the keymap geometry
-    const out: CanonActionBinding[] = []
+    const out: ActionBindingRecord[] = []
     for (let i = 0; i < count; i++) {
         const position = r.u16()
         const kind = r.u8()
@@ -1981,12 +2035,39 @@ function readActionBindings(
         const code = r.u16()
         const arg0 = r.u16()
         const arg1 = r.u16()
-        out.push({
-            position,
-            action: raiseSemanticAction(kind, code, arg0, arg1),
-        })
+        out.push({ position, kind, code, arg0, arg1 })
     }
     return out
+}
+
+/** The records of a pointer's and a gamepad's buttons as their `buttonActions`;
+ *  one its section cannot say in full stays with the rest. */
+function splitBlockActions(
+    records: readonly ActionBindingRecord[],
+    blocks: NodeBlocks,
+): {
+    mouseActions?: ConfigMouse['buttonActions']
+    padActions?: ConfigJoystick['buttonActions']
+    rest: ActionBindingRecord[]
+} {
+    const mouse: NonNullable<ConfigMouse['buttonActions']> = Array(MOUSE_ACTION_POSITIONS).fill(null)
+    const pad: NonNullable<ConfigJoystick['buttonActions']> = []
+    const rest = records.filter((r) => {
+        const m = r.position - (blocks.pointer ?? Infinity)
+        if (m >= 0 && m < mouse.length && !mouse[m]) mouse[m] = mouseActionOf(r)
+        if (m >= 0 && m < mouse.length) return !mouse[m]
+        const g = r.position - (blocks.gamepad ?? Infinity)
+        const action = g >= 0 && g < JOYSTICK_ACTION_POSITIONS && !pad[g] ? joystickActionOf(r) : null
+        if (!action) return true
+        while (pad.length < g) pad.push(null)
+        pad[g] = action
+        return false
+    })
+    return {
+        ...(mouse.some(Boolean) ? { mouseActions: mouse } : {}),
+        ...(pad.length ? { padActions: pad } : {}),
+        rest,
+    }
 }
 
 // TBL_AUTOCORRECT (§5.2-E): walk the serialized trie back into {typo, correction}
@@ -2134,6 +2215,12 @@ function raiseSemanticAction(
             return arg0 !== 0
                 ? { kind: 'device', action: code, value: arg0 }
                 : { kind: 'device', action: code }
+        case ACT_GAMEPAD_BUTTON:
+            return { kind: 'gamepadButton', button: code }
+        case ACT_GAMEPAD_HAT:
+            return { kind: 'gamepadHat', dir: code }
+        case ACT_GAMEPAD_AXIS:
+            return { kind: 'gamepadAxis', axis: code, value: arg0 >= 0x8000 ? arg0 - 0x10000 : arg0 }
         default:
             return { kind: 'none' }
     }
