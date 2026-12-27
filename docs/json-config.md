@@ -251,8 +251,11 @@ They do not affect the keymap blob yet; each is consumed by a later phase.
   and `board.analogAxes` needs `gamepad`.
   - Each USB interface takes one IN endpoint. All three functions need seven: an
     nRF52840 has seven, an STM32U5A5 eight; an STM32U575 has five and is
-    refused. The pointer's and the gamepad's own interfaces are never dropped;
-    leave others out in `board.usb.interfaces` (`gamepad` is a name there too).
+    refused. The pointer's and the gamepad's own interfaces are never dropped
+    (`gamepad` is a name in `board.usb.interfaces` too). Leaving out `nkro`,
+    `consumer` or `system` while `keyboard` stays does not compile yet: the
+    firmware builds each of them as soon as its node exists, even a disabled
+    one. So a pointer does not fit an STM32U575 keyboard either.
   - In `board.inputLayout` a control's `position` is the key of the button it
     presses: a stick's click, a hat's up, a button. A pointer or gamepad button
     no control names is drawn where its key is.
