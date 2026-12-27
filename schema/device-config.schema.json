@@ -179,7 +179,7 @@
           "maximum": 8000
         },
         "buttonActions": {
-          "description": "Mouse image only: what physical button i does instead of what buttonMap says; null = the button map.",
+          "description": "A mouse, or a keyboard with a pointer: what physical button i does instead of what buttonMap says; null = the button map.",
           "minItems": 8,
           "maxItems": 8,
           "type": "array",

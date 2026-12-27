@@ -223,6 +223,35 @@ They do not affect the keymap blob yet; each is consumed by a later phase.
   to the blob (TBL_PERSONALITY); a mouse node carries pointer settings. A
   dongle or a standalone mouse is configured by its own device document
   instead (below).
+- `node.functions` says what the node does: a list out of `"keyboard"`,
+  `"pointer"` and `"gamepad"`. One keyboard with a trackball and gamepad
+  controls is `"node": { "functions": ["keyboard", "pointer", "gamepad"] }`.
+  `personality` is then derived (keyboard first, else pointer = `mouse`, else
+  gamepad = `joystick`) and left out when the file is written; one that
+  disagrees is an error. Without the list a node has the one function its
+  personality means. Refused: an empty list, a function listed twice, a
+  pointer and a gamepad with no keyboard, and a list on a dongle. In code, ask
+  `nodeFunctions(config.node)` (`src/config/positions.ts`).
+- **Positions of such a node.** A key's index is its firmware position:
+  1. the matrix keys (on a board without a matrix, the plain buttons);
+  2. with a pointer, always eight keys, its buttons in HID order: left, right,
+     middle, back, forward, side, extra, task;
+  3. the plain `board.buttons`;
+  4. with a gamepad, its buttons (`INPUT_BTN_SOUTH` to `INPUT_BTN_THUMBR` and
+     `INPUT_BTN_DPAD_*`).
+
+  A `board.buttons` entry's `code` says which group it is in; groups 3 and 4 go
+  in `board.buttons` order. The keys of the pointer buttons a board does not
+  have are written too, bound to `transparent`. A device JSON v2 file leaves
+  them out ([device-json.md](device-json.md)).
+- On a keyboard with those functions one blob holds the keymap, TBL_MOUSE and
+  TBL_JOYSTICK. `node.mouse.buttonActions` is by pointer button,
+  `node.joystick.buttonActions` by gamepad button, `actionBindings` by key
+  position (its `gamepadButton`, `gamepadHat` and `gamepadAxis` kinds give any
+  key a gamepad action); they share one table, so a position named twice is an
+  error. TBL_JOYSTICK is version 2 there, which has no invert, radial, curve or
+  deadzones: those go to the device's analog part. A file compiled without a
+  device's part list warns for each axis whose shaping it leaves out.
 - `node.mouse` is the pointer block (TBL_MOUSE): `cpi`, `autoLayerTimeoutMs`,
   `accel` ([speedIn, multX100] points), and from table version 2 `invertX`,
   `invertY`, `invertWheel`, `invertHwheel`, `swapXY`, `scrollDivisor` (1..16)
@@ -335,7 +364,7 @@ They do not affect the keymap blob yet; each is consumed by a later phase.
     "code"? }]`): a `gpio-keys` child and a `remappr,extra-input` node with the
     key's rect, in 1/100 key-unit. The button keys must be the last keys of
     `keyboard.keys`, in `buttons` order, since their engine positions follow
-    the matrix keys'. `code` is an `INPUT_KEY_*`/`INPUT_BTN_*` code, default
+    the matrix keys' (a node with several `functions`: see its positions above). `code` is an `INPUT_KEY_*`/`INPUT_BTN_*` code, default
     `INPUT_KEY_F13` onward. A board whose keys are all buttons needs no
     `matrix`: its keymap node has no scan and lists the button codes as
     `extra-input-codes`, so its layers and `max-layers` still reach the

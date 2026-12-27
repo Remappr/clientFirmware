@@ -25587,6 +25587,66 @@
                   "kind",
                   "action"
                 ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "gamepadButton"
+                  },
+                  "button": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  }
+                },
+                "required": [
+                  "kind",
+                  "button"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "gamepadHat"
+                  },
+                  "dir": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  }
+                },
+                "required": [
+                  "kind",
+                  "dir"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "gamepadAxis"
+                  },
+                  "axis": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  },
+                  "value": {
+                    "type": "integer",
+                    "minimum": -32768,
+                    "maximum": 32767
+                  }
+                },
+                "required": [
+                  "kind",
+                  "axis",
+                  "value"
+                ]
               }
             ]
           }
@@ -25675,7 +25735,20 @@
     "node": {
       "type": "object",
       "properties": {
+        "functions": {
+          "description": "What the node does, each at most once. A pointer or a gamepad can share a node with a keyboard, not with each other alone. Absent: what the personality means.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "keyboard",
+              "pointer",
+              "gamepad"
+            ]
+          }
+        },
         "personality": {
+          "description": "Derived from `functions` when that is written.",
           "type": "string",
           "enum": [
             "keyboard",
@@ -25783,7 +25856,7 @@
               "maximum": 8000
             },
             "buttonActions": {
-              "description": "Mouse image only: what physical button i does instead of what buttonMap says; null = the button map.",
+              "description": "A mouse, or a keyboard with a pointer: what physical button i does instead of what buttonMap says; null = the button map.",
               "minItems": 8,
               "maxItems": 8,
               "type": "array",
@@ -27356,7 +27429,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991,
-                "description": "The keyboard.keys index of the button (after every matrix key)."
+                "description": "The keyboard.keys index of the button (after every matrix key; see docs/json-config.md for the order)."
               },
               "pin": {
                 "type": "string",
@@ -28902,7 +28975,7 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991,
-                      "description": "The keyboard.keys index of the button (after every matrix key)."
+                      "description": "The keyboard.keys index of the button (after every matrix key; see docs/json-config.md for the order)."
                     },
                     "pin": {
                       "type": "string",

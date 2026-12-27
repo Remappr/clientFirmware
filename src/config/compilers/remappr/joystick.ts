@@ -20,6 +20,7 @@ import {
     type AxisField,
     axesLayout,
 } from '../../../clients/remappr/axesLayout'
+import type { SensorInfo } from '../../../devices/types'
 import { JOYSTICK_POSITIONS } from '../../schema'
 import type {
     ConfigJoystick,
@@ -64,6 +65,13 @@ const CURVES: readonly JoystickCurve[] = [
 
 /** The binding positions a joystick takes (TBL_ACTION_BINDING num_positions). */
 export const JOYSTICK_ACTION_POSITIONS = JOYSTICK_POSITIONS
+
+/** Where the parts a device describes keep its analog inputs. */
+export const axesOfParts = (parts: readonly SensorInfo[] | undefined): AxesLayout | undefined =>
+    parts &&
+    axesLayout(
+        parts.map((p) => ({ index: p.index, cls: p.cls === 'analog' ? ANALOG_CLASS : 0, channels: p.channels })),
+    )
 
 const axisCode = (out: JoystickAxisId | null): number =>
     out === null ? JOY_AXIS_OFF : JOYSTICK_AXIS_IDS.indexOf(out)
@@ -134,6 +142,26 @@ export function joystickTables(
     }
 }
 
+/**
+ * The tables of a gamepad on a keyboard: TBL_JOYSTICK v2 always (the firmware
+ * refuses v1 there), the shaping in TBL_PART. `unplaced` are the axes whose
+ * shaping found no part: `axes` is unknown, or has no such input.
+ */
+export function compositeJoystickTables(
+    j: ConfigJoystick,
+    axes?: AxesLayout,
+): JoystickTables & { unplaced: number[] } {
+    const table = joystickRecord(j)
+    const parts: SensorTableEntry[] = []
+    const unplaced: number[] = []
+    ;(j.axes ?? []).forEach((a, i) => {
+        const at = axes?.locate(a.input)
+        if (at) parts.push(...shapingEntries(a, at))
+        else if (a.invert || a.radial || (a.curve ?? 'linear') !== 'linear' || a.inner || a.outer) unplaced.push(i)
+    })
+    return { ...(table ? { table: { ...table, version: 2 as const } } : {}), parts, unplaced }
+}
+
 function readAxis(r: ByteReader): JoystickAxisConfig {
     const input = r.u8()
     const out = r.u8()
@@ -196,6 +224,9 @@ const FIELD_BY_ID: ReadonlyMap<number, AxisField> = new Map(
         ([f, id]) => [id, f],
     ),
 )
+
+/** The registry ids of an analog input's shaping. */
+export const AXIS_SHAPING_IDS: ReadonlySet<number> = new Set(FIELD_BY_ID.keys())
 
 /** A shaping value onto an input's settings, kept only when it differs from
  *  the default (as readAxis keeps a v1 entry's). A TBL_PART value overrides
@@ -334,6 +365,14 @@ const FROM_WIRE: Readonly<
         return axis ? { action: 'axis', axis, value } : null
     },
     [ACT_SYSTEM]: (code) => SYSTEM_FROM_WIRE[code] ?? null,
+}
+
+/** A record as a gamepad button's action; null when that would lose any of it. */
+export function joystickActionOf(r: ActionBindingRecord): JoystickButtonAction | null {
+    const a = FROM_WIRE[r.kind]?.(r.code, r.arg0)
+    if (!a || r.arg1 !== 0) return null
+    const w = toWire(a)
+    return w.code === r.code && w.arg0 === r.arg0 ? a : null
 }
 
 /**

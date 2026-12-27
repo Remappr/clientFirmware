@@ -125,6 +125,17 @@ describe('actions', () => {
         expect(actionToV2({ type: 'tap_hold', tap: 'Z', hold: { type: 'layer', layer: 'Shift' } })).toEqual({ tap: 'Z', hold: 'layer:Shift' })
     })
 
+    it('keeps the trigger keys of a tap-hold written on a key', () => {
+        const a = {
+            type: 'tap_hold',
+            tap: 'A',
+            hold: { type: 'modifier', modifier: 'LEFT_SHIFT' },
+            holdTriggerKeyPositions: [3, 4],
+            holdTriggerOnRelease: true,
+        }
+        expect(actionFromV2(actionToV2(a))).toEqual(a)
+    })
+
     it('writes long names on request and round-trips them', () => {
         const a = { type: 'layer', mode: 'toggle', layer: 'num' }
         expect(actionToV2(a, { names: 'long' })).toEqual({ toggle: 'num' })

@@ -9,6 +9,7 @@ import { migrateBoardFields } from './controller'
 import { parseKeyToken, resolveKeycode } from './keycodes'
 import { syncKnobs, type LegacyKnobBindings } from './knobs'
 import { syncSliders, type LegacySliderBindings } from './sliders'
+import { personalityOf } from './positions'
 import { parseSurface, type SurfaceAction, type SurfaceKeymap } from './schema'
 import type {
     CanonAction,
@@ -742,7 +743,10 @@ function canonKeymap(km: SurfaceKeymap): ConfigKeymap {
         // Whole-node sections carry through opaquely (no surface sugar); deep-clone
         // so canonical never aliases the surface object.
         ...(km.host ? { host: cloneJson(km.host) } : {}),
-        ...(km.node ? { node: cloneJson(km.node) } : {}),
+        // A function list says what the personality is; every reader gets both.
+        ...(km.node
+            ? { node: { ...cloneJson(km.node), ...(km.node.functions ? { personality: personalityOf(km.node.functions) } : {}) } }
+            : {}),
         ...(km.firmware ? { firmware: cloneJson(km.firmware) } : {}),
         ...(km.board ? { board: cloneJson(km.board) } : {}),
         ...(km.communication ? { communication: cloneJson(km.communication) } : {}),

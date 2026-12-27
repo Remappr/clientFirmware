@@ -936,6 +936,12 @@ export type CanonSemanticAction =
     /** The device's own setting: `action` = enum remappr_device_action (DPI
      *  stages, sniper); `value` = the DPI for DPI_SET / SNIPER. */
     | { kind: 'device'; action: number; value?: number }
+    /** Gamepad button 1..32. */
+    | { kind: 'gamepadButton'; button: number }
+    /** Hat direction, 0 up and clockwise to 7. */
+    | { kind: 'gamepadHat'; dir: number }
+    /** Report axis 0..5 (X Y Z Rx Ry Rz) held at `value`. */
+    | { kind: 'gamepadAxis'; axis: number; value: number }
 
 /** One semantic action bound to a physical key POSITION (§F, TBL_ACTION_BINDING).
  *  A flat position-space with no layer dimension — matches the wire. ADDITIVE:
@@ -1428,7 +1434,7 @@ export interface ConfigMouse {
     /** The report rate the mouse starts at, Hz; omit / 0 = unpaced. A rate set
      *  on the device (SET_REPORT_RATE) wins over it. */
     reportRateHz?: number
-    /** Mouse image only (TBL_ACTION_BINDING): eight entries, what physical
+    /** A mouse, or a keyboard with a pointer (TBL_ACTION_BINDING): eight entries, what physical
      *  button i does instead of what buttonMap says; null = the button map. */
     buttonActions?: Array<MouseButtonAction | null>
     /** Open shape, like the schema (MouseSchema is a loose object). */
@@ -1682,7 +1688,15 @@ export interface ConfigDisplay {
     settings?: Record<string, ConfigSensorValue>
 }
 
+/** What a node does. Several run in one node only beside a keyboard. */
+export type NodeFunction = 'keyboard' | 'pointer' | 'gamepad'
+
 export interface ConfigNode {
+    /** What the node does; absent = what `personality` means. Read it through
+     *  `nodeFunctions` (positions.ts). */
+    functions?: NodeFunction[]
+    /** Derived from `functions` on load when that is written: keyboard first,
+     *  else pointer = mouse, else gamepad = joystick. */
     personality?: 'keyboard' | 'mouse' | 'joystick' | 'dongle'
     /** Pointer settings (§4b, TBL_MOUSE) — present on mouse / hybrid nodes. */
     mouse?: ConfigMouse

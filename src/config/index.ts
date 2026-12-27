@@ -59,6 +59,7 @@ export type {
     ConfigDefaults,
     ConfigMeta,
     ConfigNode,
+    NodeFunction,
     ConfigClusterNode,
     ConfigLinkProfile,
     ConfigLinkProfileOverride,
@@ -375,6 +376,16 @@ export {
     sliderBindingAt,
     setSliderBinding,
 } from './sliders'
+export {
+    type ButtonPlan,
+    type NodeBlocks,
+    buttonPlan,
+    checkButtonOrder,
+    NODE_FUNCTIONS,
+    nodeFunctions,
+    personalityOf,
+    POINTER_BUTTON_CODES,
+} from './positions'
 export { syncInputSlots, remapInputKeys } from './inputSlots'
 export {
     DISPLAY_MODULES,
