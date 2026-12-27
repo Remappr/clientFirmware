@@ -1,0 +1,115 @@
+{
+  "remappr": 2,
+  "name": "Proto Trackball Pad",
+  "id": "proto_trackball_pad_nrf",
+  "node": {"functions": ["keyboard", "pointer", "gamepad"]},
+  "board": {
+    "controller": "nrf52840dk/nrf52840",
+    "matrix": {
+      "diode": "row2col",
+      "rows": [
+        "&gpio1 6 GPIO_ACTIVE_LOW", "&gpio1 7 GPIO_ACTIVE_LOW", "&gpio1 8 GPIO_ACTIVE_LOW",
+        "&gpio0 3 GPIO_ACTIVE_LOW"
+      ],
+      "cols": [
+        "&gpio1 3 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)", "&gpio1 4 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)",
+        "&gpio1 5 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)", "&gpio0 4 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)"
+      ]
+    },
+    "sensor": {
+      "part": "pixart,paw3395",
+      "bus": "arduino_spi",
+      "motion": "P1.10",
+      "reset": "P1.11",
+      "cpi": {"native": 1600, "min": 50, "max": 26000, "step": 50}
+    },
+    "buttons": [
+      {"key": 14, "pin": "P0.11", "code": "LEFT"}, {"key": 15, "pin": "P0.12", "code": "RIGHT"},
+      {"key": 16, "pin": "P0.24", "code": "MIDDLE"}, {"key": 17, "pin": "P0.25", "code": "BACK"},
+      {"key": 18, "pin": "P1.01", "code": "SOUTH"}, {"key": 19, "pin": "P1.02", "code": "EAST"},
+      {"key": 20, "pin": "P0.30", "code": "THUMBL"}, {"key": 21, "pin": "P0.31", "code": "START"}
+    ],
+    "update": {"mcuboot": false, "flashmap": "store"},
+    "axes": {"pollMs": 5, "axes": [{"adc": 4, "axis": "x"}, {"adc": 5, "axis": "y"}]},
+    "controls": [
+      {"class": "button", "x": 4.5, "y": 0, "w": 1, "h": 1, "position": 14, "label": "Left button"},
+      {"class": "button", "x": 6.5, "y": 0, "w": 1, "h": 1, "position": 15, "label": "Right button"},
+      {
+        "class": "button",
+        "x": 5.5,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "position": 16,
+        "label": "Middle button"
+      },
+      {"class": "button", "x": 4.5, "y": 3, "w": 1, "h": 1, "position": 17, "label": "Back"},
+      {"class": "sensor", "shape": "sensor", "x": 5, "y": 1, "w": 2, "h": 2, "label": "Ball"},
+      {
+        "class": "stick",
+        "shape": "stick",
+        "x": 8,
+        "y": 0,
+        "w": 1.7,
+        "h": 1.7,
+        "position": 20,
+        "label": "Stick"
+      },
+      {
+        "class": "button",
+        "shape": "round",
+        "x": 10.8,
+        "y": 0.8,
+        "w": 0.75,
+        "h": 0.75,
+        "position": 18,
+        "label": "A"
+      },
+      {
+        "class": "button",
+        "shape": "round",
+        "x": 11.6,
+        "y": 0,
+        "w": 0.75,
+        "h": 0.75,
+        "position": 19,
+        "label": "B"
+      },
+      {
+        "class": "button",
+        "shape": "round",
+        "x": 10.8,
+        "y": 2.4,
+        "w": 0.75,
+        "h": 0.75,
+        "position": 21,
+        "label": "Start"
+      }
+    ]
+  },
+  "keys": [
+    [0, 0, 0, 0],
+    [1, 0, 0, 1],
+    [2, 0, 0, 2],
+    [0, 1, 1, 0],
+    [1, 1, 1, 1],
+    [2, 1, 1, 2],
+    [0, 2, 2, 0],
+    [1, 2, 2, 1],
+    [2, 2, 2, 2],
+    [3, 2, 2, 3],
+    [0, 3, 3, 0],
+    [1, 3, 3, 1],
+    [2, 3, 3, 2],
+    [3, 3, 3, 3],
+    [4.5, 0],
+    [6.5, 0],
+    [5.5, 0],
+    [4.5, 3],
+    [10.8, 0.8],
+    [11.6, 0],
+    [8, 0],
+    [10.8, 2.4]
+  ],
+  "layers": {"base": ["1", "2", "3", "Q", "W", "E", "A", "S", "D", "F", "Z", "X", "C", "V"]}
+}

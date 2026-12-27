@@ -17,6 +17,7 @@ import { type CompileOptions, type KeymapCompiler, registerCompiler, runCompile 
 import { DiagnosticBag, type DiagnosticPath } from '../../diagnostics'
 import { matrixDims, resolveKeyMatrix } from '../../matrix'
 import { type PinRole, ROLE_FLAGS } from '../../pinmaps'
+import { nodeFunctions } from '../../positions'
 import type {
     CanonAction,
     CanonGeometry,
@@ -38,12 +39,13 @@ import {
     matrixWiring,
     type SourcedPin,
 } from './boardMatrix'
-import { emitControllerFacts, emitUsbInterfaces, lowerCommunication, tuningConf, usbIdsConf } from './boardController'
+import { emitControllerFacts, emitUsbInterfaces, functionsConf, lowerCommunication, tuningConf, usbIdsConf } from './boardController'
 import { emitSenseEdges } from './boardEdges'
 import { boardTarget, PinBook } from './boardPins'
 import { emitClusterPorts, emitNodeBus, emitRadioConfig, emitRadioLink, radioSnippets } from './boardLink'
 import {
     buttonCodes,
+    buttonGroups,
     emitButtonPositions,
     emitButtons,
     emitSliders,
@@ -501,7 +503,10 @@ function emitShield(
     const rowCounts = visualRowCounts(mx.keyboard.keys)
     const wiring = m > 0 ? planMatrix(mx, diag) : null
     const codes = buttonCodes(config, diag)
-    const buttonsOnly = m === 0 && codes.length > 0
+    // On a board with no matrix the keymap node's keys are the plain buttons.
+    const plain = codes.filter((_, i) => buttonGroups(config)[i] === 'plain')
+    const buttonsOnly = m === 0 && plain.length > 0
+    const px = buttonsOnly ? matrixView(config, plain.length) : config
     const keyNodes = wiring
         ? [
               ...matrixNode(mx, wiring, book, rowCounts, diag),
@@ -509,9 +514,9 @@ function emitShield(
           ]
         : buttonsOnly
           ? keymapNode(
-                config,
-                { rowCounts: visualRowCounts(config.keyboard.keys), origin },
-                { extraCodes: codes },
+                px,
+                { rowCounts: visualRowCounts(px.keyboard.keys), origin },
+                { extraCodes: plain },
                 diag,
             )
           : []
@@ -537,7 +542,7 @@ function emitShield(
         ...(buttonsOnly ? [] : [emitButtonPositions(config, codes, origin, diag)]),
         emitSliders(config, adc),
         emitAnalogAxes(config, adc),
-        emitInputLayout(config),
+        emitInputLayout(config, origin, diag),
         emitHaptic(config, diag),
         emitLedZones(config, diag),
         emitDisplays(config, diag),
@@ -602,6 +607,7 @@ function emitShield(
     const dir = `boards/shields/${slug}`
     const conf = [
         ...usbIdsConf(config, !!target.socEntry?.usb),
+        ...functionsConf(config, diag),
         ...tuningConf(config, target, diag),
         ...engineLayersConf(config),
         ...(place.gates.conf.length ? ['# What the config uses (derived by board-gen).', ...place.gates.conf, ''] : []),
@@ -658,6 +664,15 @@ function emitBoard(raw: ConfigKeymap, diag: DiagnosticBag, opts?: CompileOptions
     const gates = buildGates(config, facts, diag)
     const place = { origin, hash, sourceClass, catalog, gates }
     const recipe = { hash, catalog, facts, gates }
+    const extra = config.node?.functions?.find((f) => f !== 'keyboard')
+    if (extra && (config.board?.sides?.length || config.keyboard.keys.some((k) => k.side !== undefined))) {
+        diag.error(
+            `a split board cannot have a ${extra} yet: each half is its own node, and node.functions cannot say ` +
+                `which half has it. Remove "${extra}" from the list, or build the half as a board of its own`,
+            ['node', 'functions'],
+        )
+        return []
+    }
     const same = sameImageView(config, diag)
     if (same)
         return withRecipe(
@@ -691,6 +706,8 @@ function emitBoard(raw: ConfigKeymap, diag: DiagnosticBag, opts?: CompileOptions
  *  names it. A follower forwards pointer actions; it needs none. */
 function pointerSnippet(c: ConfigKeymap, gates: BuildGates, facts: BuildFacts, diag: DiagnosticBag): string[] {
     if ((c.node?.personality ?? 'keyboard') !== 'keyboard' || c.node?.role === 'follower') return []
+    // The pointer function brings its interface and all it needs.
+    if (nodeFunctions(c.node).includes('pointer')) return []
     const written = c.board?.usb?.interfaces
     const named = written?.some((w) => (typeof w === 'string' ? w === 'mouse' : w.name === 'mouse' && w.enabled !== false))
     if (gates.pointer && written && !named)

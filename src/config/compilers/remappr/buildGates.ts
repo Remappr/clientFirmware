@@ -14,7 +14,8 @@
 // image has no code behind it. Those are errors, not a device that ignores them.
 import { catalogById } from '../../../clients/remappr/behaviorCatalog'
 import { DiagnosticBag, type DiagnosticPath, formatPath } from '../../diagnostics'
-import type { ConfigKeymap } from '../../types'
+import { nodeFunctions } from '../../positions'
+import type { ConfigKeymap, NodeFunction } from '../../types'
 import { TableId } from './blobWriter'
 import { matrixWiring } from './boardMatrix'
 import type { BuildFacts } from './buildFacts'
@@ -108,19 +109,17 @@ export function buildGates(config: ConfigKeymap, facts: BuildFacts, diag: Diagno
     return { conf, pointer }
 }
 
-type Personality = NonNullable<NonNullable<ConfigKeymap['node']>['personality']>
-
 interface UnsupportedFeature {
     feature: string
-    /** The images that cannot run it. */
-    images: readonly Personality[]
+    /** The nodes that cannot run it, by their functions (a dongle, with none, is not asked). */
+    on: (functions: readonly NodeFunction[]) => boolean
     /** Where the JSON asks for it, or undefined when it does not. */
     asks: (c: ConfigKeymap) => DiagnosticPath | undefined
     /** Why it does nothing there, and what to do instead. */
     message: string
 }
 
-const POINTER_NODES = ['mouse', 'joystick'] as const
+const noKeyboard = (f: readonly NodeFunction[]): boolean => !f.includes('keyboard')
 
 /** The first layer entry `find` picks out, as a path under `layers`. */
 function inLayers(
@@ -140,26 +139,32 @@ function inLayers(
 const UNSUPPORTED: readonly UnsupportedFeature[] = [
     {
         feature: 'an encoder binding with no encoder',
-        images: POINTER_NODES,
+        on: noKeyboard,
         // Any slot, a transparent one too: it is a table entry all the same.
         asks: (c) => inLayers(c, 'encoders', (l) => l.encoders?.findIndex((e, i) => !!e && i >= (c.board?.encoders?.length ?? 0))),
         message: 'it refuses a config that names more encoders than it has. Add the encoder\'s pins in board.encoders, or remove the slot',
     },
     {
         feature: 'a pointer sensor',
-        images: ['keyboard', 'joystick'],
+        on: (f) => !f.includes('pointer'),
         asks: (c) => (c.board?.sensor ? ['board', 'sensor'] : undefined),
-        message: 'its motion is dropped. Remove it, or set node.personality to "mouse"',
+        message: 'its motion is dropped. Remove it, add "pointer" to a keyboard\'s node.functions, or set node.personality to "mouse"',
+    },
+    {
+        feature: 'an analog axis',
+        on: (f) => !f.includes('gamepad'),
+        asks: (c) => (c.board?.analogAxes ? ['board', 'analogAxes'] : undefined),
+        message: 'nothing reads it. Remove it, add "gamepad" to a keyboard\'s node.functions, or set node.personality to "joystick"',
     },
     {
         feature: 'a slider binding with no slider',
-        images: POINTER_NODES,
+        on: noKeyboard,
         asks: (c) => inLayers(c, 'sliders', (l) => l.sliders?.findIndex((s, i) => !!s && i >= (c.board?.sliders?.length ?? 0))),
         message: 'it refuses a config that names more sliders than it has. Add the slider\'s input in board.sliders, or remove the binding',
     },
     {
         feature: 'a key matrix',
-        images: POINTER_NODES,
+        on: noKeyboard,
         asks: (c) => {
             const w = matrixWiring(c, new DiagnosticBag())
             // The list's own path: each pin's ends in its index.
@@ -172,8 +177,9 @@ const UNSUPPORTED: readonly UnsupportedFeature[] = [
 /** An error for each feature the JSON asks for that its image cannot run. */
 export function checkUnsupported(config: ConfigKeymap, diag: DiagnosticBag): void {
     const image = config.node?.personality ?? 'keyboard'
+    const functions = nodeFunctions(config.node)
     for (const u of UNSUPPORTED) {
-        const path = u.images.includes(image) ? u.asks(config) : undefined
+        const path = functions.length && u.on(functions) ? u.asks(config) : undefined
         if (path) diag.error(`${u.feature} (${formatPath(path)}) does not work on this ${image} node: ${u.message}`, path)
     }
 }

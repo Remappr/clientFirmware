@@ -18,6 +18,7 @@
 // label maps); "D2" and "&gpio0 4" are not known to be one pin unless a map
 // says so. Upgrade when the catalog carries per-SoC pin tables.
 import { type Diagnostic, type DiagnosticPath } from '../diagnostics'
+import { nodeFunctions } from '../positions'
 import type { ConfigKeymap } from '../types'
 import type { ControllerEntry, SocEntry, SocFamily } from './types'
 
@@ -178,15 +179,18 @@ function lintUsb(config: ConfigKeymap, opts: LintOptions, out: Diagnostic[]): vo
                 path: ['board', 'usb', 'interfaces'],
             })
     }
-    const p = config.node?.personality
-    if ((p === 'mouse' || p === 'joystick') && !ifaces.some((i) => POINTER.test(i.name)))
+    const functions = nodeFunctions(config.node)
+    const own = { pointer: /mouse|pointer/i, gamepad: /joystick|gamepad/i }
+    for (const f of ['pointer', 'gamepad'] as const) {
+        if (!functions.includes(f) || ifaces.some((i) => (functions.length > 1 ? own[f] : POINTER).test(i.name))) continue
         out.push({
             level: 'error',
             message:
-                `a ${p} device lists no ${p === 'mouse' ? 'pointer' : 'gamepad'} USB interface, so it would build ` +
+                `a ${functions.length > 1 ? `keyboard with a ${f}` : config.node?.personality} device lists no ${f} USB interface, so it would build ` +
                 `without its input and do nothing when plugged in. Add one to board.usb.interfaces`,
             path: ['board', 'usb', 'interfaces'],
         })
+    }
 }
 
 const commOf = (config: ConfigKeymap): Obj => {

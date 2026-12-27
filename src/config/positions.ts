@@ -76,6 +76,13 @@ export interface NodeBlocks {
     gamepad?: number
 }
 
+/** Whose button a code is on a node with these functions; a plain one is a key. */
+export function buttonGroup(functions: readonly NodeFunction[], code: string | undefined): 'pointer' | 'gamepad' | 'plain' {
+    if (functions.length < 2 || !code) return 'plain'
+    if (functions.includes('pointer') && POINTER_BUTTON_CODES.includes(code)) return 'pointer'
+    return functions.includes('gamepad') && GAMEPAD_CODE.test(code) ? 'gamepad' : 'plain'
+}
+
 export interface ButtonPlan extends NodeBlocks {
     /** Keys before the first button; below 0 when there are more buttons than keys. */
     matrix: number
@@ -92,10 +99,7 @@ export function buttonPlan(
     const composite = functions.length > 1
     const pointer = composite && functions.includes('pointer')
     const gamepad = composite && functions.includes('gamepad')
-    const groups = codes.map((c) => {
-        if (pointer && c && POINTER_BUTTON_CODES.includes(c)) return 'pointer'
-        return gamepad && c && GAMEPAD_CODE.test(c) ? 'gamepad' : 'plain'
-    })
+    const groups = codes.map((c) => buttonGroup(functions, c))
     const pads = groups.filter((g) => g === 'gamepad').length
     const plain = groups.filter((g) => g === 'plain').length
     const slots = pointer ? POINTER_BUTTON_CODES.length : 0
@@ -133,5 +137,11 @@ export function checkButtonOrder(config: ConfigKeymap, diag: DiagnosticBag): But
             ['board', 'buttons', i, 'key'],
         )
     })
+    const have = config.keyboard.keys.length
+    if (plan.matrix < 0 && functions.length > 1 && buttons.every((b, i) => b.key === plan.keys[i]))
+        diag.error(
+            `the buttons of this node take ${have - plan.matrix} keys (a pointer always eight), and it has ${have}`,
+            ['keyboard', 'keys'],
+        )
     return plan
 }

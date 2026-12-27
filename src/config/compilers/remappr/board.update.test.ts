@@ -279,7 +279,7 @@ describe('hardware hash', () => {
                 parts: k.parts?.filter((p) => p.display).map((p) => pick(p, ['id', 'display', 'pins'])),
             },
             layers: c.layers,
-            node: pick(c.node, ['personality', 'role', 'sensor', 'clusterSides']),
+            node: pick(c.node, ['functions', 'personality', 'role', 'sensor', 'clusterSides']),
             board: c.board,
         } as unknown as ConfigKeymap
         const files = (x: ConfigKeymap) => getCompiler('remappr-board').compile(x).files.map((f) => String(f.content))

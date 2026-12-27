@@ -9,7 +9,8 @@
 // read (lowerCommunication): the node-bus port, the coprocessor's SPI link.
 import type { DiagnosticBag, DiagnosticPath } from '../../diagnostics'
 import { USB_STRING } from '../../schema'
-import type { ConfigKeymap } from '../../types'
+import { nodeFunctions } from '../../positions'
+import type { ConfigKeymap, NodeFunction } from '../../types'
 import type { PeripheralFragment } from './boardHardware'
 import type { BoardTarget, PinBook } from './boardPins'
 import { dtLabel } from './dtText'
@@ -53,6 +54,26 @@ export function usbIdsConf(config: ConfigKeymap, hasUsb: boolean): string[] {
     return lines.length ? ['# USB ids and names the board maker owns (board.usb).', ...lines, ''] : []
 }
 
+/** The functions a keyboard has beside its own, as the image's symbols, and what
+ *  a gamepad cannot do yet. */
+export function functionsConf(config: ConfigKeymap, diag: DiagnosticBag): string[] {
+    const functions = nodeFunctions(config.node)
+    if (functions.includes('gamepad')) {
+        const lost = 'the gamepad works over USB and the 2.4 GHz dongle only: '
+        if (config.communication?.wireless?.protocols?.includes('ble'))
+            diag.warn(`${lost}it has no Bluetooth report yet`, ['communication', 'wireless', 'protocols'])
+        if (config.node?.role === 'follower' || config.board?.nodeBus?.some((p) => p.direction === 'upstream'))
+            diag.warn(`${lost}a follower cannot send it to its coordinator yet`, ['node', 'functions'])
+    }
+    if (functions.length < 2) return []
+    return [
+        '# What the node does beside the keyboard (node.functions).',
+        ...(functions.includes('pointer') ? ['CONFIG_REMAPPR_NODE_MOUSE=y'] : []),
+        ...(functions.includes('gamepad') ? ['CONFIG_REMAPPR_NODE_JOYSTICK=y'] : []),
+        '',
+    ]
+}
+
 /** Bytes of a name a BLE device advertises (legacy scan response). */
 export const BLE_NAME_MAX = 29
 
@@ -88,7 +109,7 @@ export function tuningConf(config: ConfigKeymap, target: BoardTarget, diag: Diag
         else lines.push(`CONFIG_REMAPPR_RADIO_AUTOPAIR=${r.autoPair ? 'y' : 'n'}`)
     }
     if (r?.rateCapHz !== undefined) {
-        if (p !== 'mouse') diag.error('board.radio.rateCapHz is a mouse\'s', where('radio', 'rateCapHz'))
+        if (!nodeFunctions(config.node).includes('pointer')) diag.error('board.radio.rateCapHz is a mouse\'s', where('radio', 'rateCapHz'))
         else lines.push(`CONFIG_REMAPPR_MOUSE_RADIO_RATE_CAP_HZ=${r.rateCapHz}`)
     }
     if (r?.gamepad !== undefined) {
@@ -192,13 +213,40 @@ const PRESET_HID: Record<string, readonly HidInterface[]> = {
     ],
 }
 
+/** The interface each function reports through: never one to leave out. */
+const FUNCTION_HID: Partial<Record<NodeFunction, HidInterface>> = {
+    pointer: hid('mouse', 'hid_mouse'),
+    gamepad: hid('gamepad', 'hid_gamepad'),
+}
+
+/** The keyboard preset's interfaces for a node with more functions. */
+function compositeHid(functions: readonly NodeFunction[]): HidInterface[] {
+    const own = functions.flatMap((f) => FUNCTION_HID[f] ?? [])
+    const named = (i: HidInterface) => own.find((o) => o.name === i.name)
+    return [
+        ...PRESET_HID.keyboard.map((i) => named(i) ?? i),
+        ...own.filter((o) => !PRESET_HID.keyboard.some((i) => i.name === o.name)),
+    ]
+}
+
+/** The headers that declare a composite's interfaces, in USB interface order: a
+ *  shield is read before the image's own overlay, so alone the gamepad would
+ *  come before the boot keyboard. */
+const compositeHidIncludes = (functions: readonly NodeFunction[]): string[] =>
+    ['keyboard', 'control', ...(functions.includes('gamepad') ? ['gamepad'] : [])].map(
+        (n) => `#include <remappr/${n}-hid.dtsi>`,
+    )
+
 /** The interfaces board.usb.interfaces keeps, else every one that fits the
  *  SoC's IN endpoints (EP0 not counted); the others turned off. An image that
  *  cannot fit, or a mouse/joystick with no pointer/gamepad interface (F7), is
  *  an error. */
 export function emitUsbInterfaces(config: ConfigKeymap, book: PinBook, diag: DiagnosticBag): PeripheralFragment {
     const personality = config.node?.personality ?? 'keyboard'
-    const preset = PRESET_HID[personality]
+    const functions = nodeFunctions(config.node)
+    const composite = functions.length > 1
+    const preset = composite ? compositeHid(functions) : PRESET_HID[personality]
+    const includes = composite ? compositeHidIncludes(functions) : []
     if (!preset) return EMPTY
     const path: DiagnosticPath = ['board', 'usb', 'interfaces']
     const written = config.board?.usb?.interfaces
@@ -234,17 +282,16 @@ export function emitUsbInterfaces(config: ConfigKeymap, book: PinBook, diag: Dia
                 `endpoint 0). Keep fewer in board.usb.interfaces (${on.map((p) => p.name).join(', ')})`,
             path,
         )
-    const pointer = personality === 'mouse' ? 'mouse' : personality === 'joystick' ? 'gamepad' : undefined
-    if (pointer && !on.some((p) => p.name === pointer))
+    for (const pointer of functions.flatMap((f) => FUNCTION_HID[f]?.name ?? []).filter((n) => !on.some((p) => p.name === n)))
         diag.error(
-            `a ${personality} image needs its ${pointer} USB interface, or it builds without its input ` +
+            `a ${composite ? `keyboard with a ${pointer === 'mouse' ? 'pointer' : pointer}` : `${personality} image`} needs its ${pointer} USB interface, or it builds without its input ` +
                 `and does nothing when plugged in`,
             path,
         )
     const off = preset.filter((p) => !on.includes(p))
-    if (!off.length) return EMPTY
+    if (!off.length) return { ...EMPTY, includes }
     return {
-        includes: [],
+        includes,
         nodes: [
             `/* USB interfaces left out (board.usb.interfaces or the endpoint budget). */`,
             ...off.flatMap((p) => [`&${p.label} {`, `\tstatus = "disabled";`, `};`]),

@@ -24,6 +24,7 @@ import { getBuiltinCatalog } from '../../boards/builtin'
 import { catalogFamilies } from '../../boards/resolve'
 import type { DiagnosticBag } from '../../diagnostics'
 import { ROLE_FLAGS } from '../../pinmaps'
+import { nodeFunctions } from '../../positions'
 import type { CanonWs2812, ConfigKeymap, ConfigSensorValue } from '../../types'
 import type { PinBook, Soc } from './boardPins'
 import { dtCompatible, dtDmasOk, dtLabel, dtPhandleOk } from './dtText'
@@ -425,9 +426,9 @@ export function settingDefaults(
 function mouseNode(config: ConfigKeymap, diag: DiagnosticBag): string[] {
     const cpi = config.board?.sensor?.cpi
     if (!cpi) {
-        if (config.node?.personality === 'mouse')
+        if (nodeFunctions(config.node).includes('pointer'))
             diag.error(
-                `a mouse needs board.sensor.cpi (its native resolution): without ` +
+                `a ${nodeFunctions(config.node).length > 1 ? 'pointer' : 'mouse'} needs board.sensor.cpi (its native resolution): without ` +
                     `the remappr,mouse node it reports no pointer and refuses SET_DPI`,
                 ['board', 'sensor', 'cpi'],
             )

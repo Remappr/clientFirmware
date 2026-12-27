@@ -17,7 +17,7 @@
 // them.
 import type { DiagnosticBag } from '../../diagnostics'
 import { ROLE_FLAGS } from '../../pinmaps'
-import { checkButtonOrder } from '../../positions'
+import { buttonGroup, checkButtonOrder, nodeFunctions } from '../../positions'
 import type { CanonGeometry, ConfigKeymap } from '../../types'
 import type { AdcBook } from './boardAdc'
 import type { PeripheralFragment } from './boardHardware'
@@ -33,15 +33,15 @@ const DEFAULT_CODES = Array.from({ length: 12 }, (_, i) => `INPUT_KEY_F${13 + i}
 /** How many keys are matrix keys: those before the first button. The button
  *  keys must follow them in the firmware's order (positions.ts). */
 export function matrixKeyCount(config: ConfigKeymap, diag: DiagnosticBag): number {
-    const m = checkButtonOrder(config, diag).matrix
-    config.keyboard.keys.slice(Math.max(0, m)).forEach((k, i) => {
+    const m = Math.max(0, checkButtonOrder(config, diag).matrix)
+    config.keyboard.keys.slice(m).forEach((k, i) => {
         if (k.matrix)
             diag.error(
                 `key ${m + i} is a button and has a matrix cell`,
                 ['keyboard', 'keys', m + i, 'matrix'],
             )
     })
-    return Math.max(0, m)
+    return m
 }
 
 /** A key's rect and rotation in 1/100 key-unit and 1/100 degree, shifted
@@ -88,6 +88,15 @@ export function buttonCodes(config: ConfigKeymap, diag: DiagnosticBag): string[]
     })
 }
 
+/** The label of a button an input layout can press. */
+const buttonLabel = (i: number): string => `remappr_button_${i}`
+
+/** Whose button each board.buttons entry is (positions.ts). */
+export function buttonGroups(config: ConfigKeymap): ReturnType<typeof buttonGroup>[] {
+    const functions = nodeFunctions(config.node)
+    return (config.board?.buttons ?? []).map((b) => buttonGroup(functions, b.code))
+}
+
 /** The gpio-keys node that reads board.buttons: a pin and a code each. */
 export function emitButtons(
     config: ConfigKeymap,
@@ -96,10 +105,11 @@ export function emitButtons(
 ): PeripheralFragment {
     const buttons = config.board?.buttons ?? []
     if (buttons.length === 0) return EMPTY
+    const groups = buttonGroups(config)
     const keys = buttons.flatMap((b, i) =>
         codes[i]
             ? [
-                  `\t\tbutton_${i} {`,
+                  `\t\t${groups[i] === 'plain' ? '' : `${buttonLabel(i)}: `}button_${i} {`,
                   `\t\t\tgpios = <${book.spec(b.pin, ROLE_FLAGS.direct, ['board', 'buttons', i, 'pin'])}>;`,
                   `\t\t\tzephyr,code = <${codes[i]}>;`,
                   `\t\t};`,
@@ -113,8 +123,9 @@ export function emitButtons(
     }
 }
 
-/** A remappr,extra-input node per button: its engine position after the
- *  matrix keys', and its key's rect in the drawn layout. A board with no
+/** A remappr,extra-input node per plain button: its engine position after the
+ *  matrix keys', and its key's rect in the drawn layout. A pointer's and a
+ *  gamepad's buttons have their positions from the firmware. A board with no
  *  matrix keys lists the codes on its keymap node instead. */
 export function emitButtonPositions(
     config: ConfigKeymap,
@@ -123,9 +134,10 @@ export function emitButtonPositions(
     diag: DiagnosticBag,
 ): PeripheralFragment {
     const buttons = config.board?.buttons ?? []
-    if (buttons.length === 0) return EMPTY
+    const groups = buttonGroups(config)
+    if (!groups.includes('plain')) return EMPTY
     const extra = buttons.flatMap((b, i) => {
-        if (!codes[i]) return []
+        if (!codes[i] || groups[i] !== 'plain') return []
         const k = config.keyboard.keys[b.key]
         return [
             `\tbutton_${i}_key {`,
@@ -194,11 +206,48 @@ const dtInt = (n: number): string => (n < 0 ? `(${n})` : `${n}`)
 const units = (u: number): number => Math.round(u * 100)
 const macro = (s: string): string => s.toUpperCase().replace(/-/g, '_')
 
+/** The four d-pad codes a hat's positions have, from its own on. */
+const HAT_CODES = ['UP', 'DOWN', 'LEFT', 'RIGHT'].map((d) => `INPUT_BTN_DPAD_${d}`)
+
+/** A hat drawn at a position reads the next three as down, left and right. */
+function checkHats(config: ConfigKeymap, diag: DiagnosticBag): void {
+    if (!nodeFunctions(config.node).includes('gamepad')) return
+    const codeAt = (key: number) => config.board?.buttons?.find((b) => b.key === key)?.code
+    config.board?.inputLayout?.controls.forEach((c, i) => {
+        if (c.class !== 'hat' || c.position === undefined) return
+        if (HAT_CODES.every((code, k) => codeAt(c.position! + k) === code)) return
+        diag.error(
+            `a hat's position is its up button (key ${c.position} here), and the next three are down, left and ` +
+                `right: list DPAD_UP, DPAD_DOWN, DPAD_LEFT and DPAD_RIGHT in that order in board.buttons`,
+            ['board', 'inputLayout', 'controls', i, 'position'],
+        )
+    })
+}
+
 /** remappr,input-layout from board.inputLayout: where a mouse's or joystick's
- *  inputs sit, for the app to draw (1/100 key-unit in the devicetree). */
-export function emitInputLayout(config: ConfigKeymap): PeripheralFragment {
-    const l = config.board?.inputLayout
-    if (!l) return EMPTY
+ *  inputs sit, for the app to draw (1/100 key-unit in the devicetree). On a
+ *  keyboard with a pointer or a gamepad a control names the button it presses,
+ *  and each of their buttons no control names is drawn where its key is: the
+ *  firmware leaves out the ones the layout does not declare. */
+export function emitInputLayout(config: ConfigKeymap, origin: Origin, diag: DiagnosticBag): PeripheralFragment {
+    checkHats(config, diag)
+    const composite = nodeFunctions(config.node).length > 1
+    const buttons = config.board?.buttons ?? []
+    const groups = buttonGroups(config)
+    const { dx, dy } = composite ? origin : { dx: 0, dy: 0 }
+    /** The pointer or gamepad button at a position, or -1. */
+    const pressed = (position: number | undefined): number =>
+        position === undefined ? -1 : buttons.findIndex((b, i) => b.key === position && groups[i] !== 'plain')
+    const authored = config.board?.inputLayout
+    const drawn = new Set(
+        (authored?.controls ?? []).flatMap((c) =>
+            c.position === undefined ? [] : c.class === 'hat' ? HAT_CODES.map((_, k) => c.position! + k) : [c.position],
+        ),
+    )
+    const missing = buttons.flatMap((b, i) => (groups[i] !== 'plain' && !drawn.has(b.key) ? [i] : []))
+    // With a pointer always: without the node the app gets eight keys for it.
+    if (!authored && !missing.length && !(composite && nodeFunctions(config.node).includes('pointer'))) return EMPTY
+    const l = authored ?? { controls: [] }
     const nodes: string[] = [`/ {`, `\tinput_layout {`, `\t\tcompatible = "remappr,input-layout";`]
     if (l.form) nodes.push(`\t\tform = <INPUT_FORM_${macro(l.form)}>;`)
     l.controls.forEach((c, i) => {
@@ -206,13 +255,28 @@ export function emitInputLayout(config: ConfigKeymap): PeripheralFragment {
             `\t\tinput_${i} {`,
             `\t\t\tclass = <INPUT_CLASS_${macro(c.class)}>;`,
             ...(c.shape ? [`\t\t\tshape = <INPUT_SHAPE_${macro(c.shape)}>;`] : []),
-            `\t\t\trect = <${[c.x, c.y, c.w, c.h].map((v) => dtInt(units(v))).join(' ')}>;`,
+            `\t\t\trect = <${[c.x + dx, c.y + dy, c.w, c.h].map((v) => dtInt(units(v))).join(' ')}>;`,
             ...(c.r ? [`\t\t\trot = <${dtInt(units(c.r))}>;`] : []),
-            ...(c.position !== undefined ? [`\t\t\tposition = <${c.position}>;`] : []),
+            ...(pressed(c.position) >= 0
+                ? [`\t\t\tpress = <&${buttonLabel(pressed(c.position))}>;`]
+                : c.position !== undefined
+                  ? [`\t\t\tposition = <${c.position}>;`]
+                  : []),
             ...(c.label ? [`\t\t\tlabel = "${c.label.replace(/["\\]/g, '')}";`] : []),
             `\t\t};`,
         )
     })
+    for (const i of missing) {
+        const k = config.keyboard.keys[buttons[i].key]
+        if (!k) continue
+        nodes.push(
+            `\t\tbutton_${i} {`,
+            `\t\t\tclass = <INPUT_CLASS_BUTTON>;`,
+            ...rectOf(k, origin, diag, ['keyboard', 'keys', buttons[i].key]).map((line) => `\t${line}`),
+            `\t\t\tpress = <&${buttonLabel(i)}>;`,
+            `\t\t};`,
+        )
+    }
     nodes.push(`\t};`, `};`)
     return { includes: ['#include <dt-bindings/remappr/input_layout.h>'], nodes, kconfig: [] }
 }
