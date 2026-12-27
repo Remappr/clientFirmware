@@ -65,7 +65,7 @@ import {
     type ConfigNode,
     serializeKeymap,
 } from '../../config'
-import { buildRemapprBlob } from '../../config/compilers/remappr'
+import { buildRemapprBlob, withPlacedActions } from '../../config/compilers/remappr'
 import { MATRIX_FIELDS } from '../../config/compilers/remappr/matrix'
 import { type DeviceCaps, preflightConfigBlob } from '../../config/preflight'
 
@@ -1793,7 +1793,7 @@ export class RemapprKeyboardService
             {
                 filename: `${this.deviceInfo.name || 'remappr'}.keymap.json`,
                 mime: 'application/json',
-                content: serializeKeymap(live),
+                content: serializeKeymap(this.blocks ? withPlacedActions(live, this.blocks) : live),
             },
         ]
     }

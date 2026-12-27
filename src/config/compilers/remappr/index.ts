@@ -87,7 +87,7 @@ import {
 } from './blobWriter'
 import { AUTOCORRECT_MAX_TYPO, encodeAutocorrectDictionary } from './autocorrect'
 import { appendFrame, carryUnmodeledTables, type ClusterKeyPlan } from './carry'
-import { DecodeCode, readBlobFrames } from './decode'
+import { DecodeCode, raiseSemanticAction, readBlobFrames } from './decode'
 import {
     DEF_DIR_VERSION,
     DEF_NO_REF,
@@ -1824,6 +1824,30 @@ export interface RemapprBlobOpts {
     blocks?: NodeBlocks
     /** Where the device keeps its analog inputs; default: from `parts`. */
     axes?: AxesLayout
+}
+
+/** `config` with the button actions of its pointer and gamepad as
+ *  `actionBindings` at their positions, for a file: without a `board` nothing in
+ *  it says where the buttons start. A position `actionBindings` already names
+ *  keeps that action. */
+export function withPlacedActions(config: ConfigKeymap, blocks: NodeBlocks): ConfigKeymap {
+    const numPositions = config.keyboard.keys.length || config.layers[0]?.bindings.length || 0
+    const own = config.actionBindings ?? []
+    const placed = blockActions(config, blocks, numPositions, new DiagnosticBag())
+        .filter((r) => !own.some((b) => b.position === r.position))
+        .map((r) => ({ position: r.position, action: raiseSemanticAction(r.kind, r.code, r.arg0, r.arg1) }))
+    const node = { ...config.node }
+    for (const [section, fn] of [['mouse', 'pointer'], ['joystick', 'gamepad']] as const) {
+        if (blocks[fn] === undefined || !node[section]?.buttonActions) continue
+        const { buttonActions: _placed, ...rest } = node[section]
+        if (Object.keys(rest).length) Object.assign(node, { [section]: rest })
+        else delete node[section]
+    }
+    return {
+        ...config,
+        ...(placed.length ? { actionBindings: [...own, ...placed].sort((a, b) => a.position - b.position) } : {}),
+        ...(config.node ? { node } : {}),
+    }
 }
 
 /** The button actions of a pointer and a gamepad on a keyboard, at the node's

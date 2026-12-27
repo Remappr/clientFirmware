@@ -3,13 +3,14 @@
 // The pointer and gamepad settings of a keyboard through its one draft and one
 // save, against the tables the device then holds.
 import { describe, expect, it } from 'vitest'
-import type { ConfigKeymap } from '../../config'
+import { type ConfigKeymap, parseKeymap } from '../../config'
 import type { ConfigDevice } from '../../config/device'
-import { buildRemapprBlob } from '../../config/compilers/remappr'
+import { buildRemapprBlob, withPlacedActions } from '../../config/compilers/remappr'
 import { appendFrame } from '../../config/compilers/remappr/carry'
 import { TableId } from '../../config/compilers/remappr/blobWriter'
 import { readBlobFrames } from '../../config/compilers/remappr/decode'
 import { REMAPPR_KIND_KEYPRESS } from './actions'
+import { raiseNeutralToConfig } from './configBridge'
 import { defaultConfig } from './configRead'
 import {
     compositeDiscovery,
@@ -159,6 +160,58 @@ describe('an unchanged composite config', () => {
         expect((service as RemapprKeyboardService).getNode()).toEqual({})
         await service.commit()
         expect(tables(dev.active!)).toEqual(tables(blob))
+    })
+})
+
+describe('the exported file of a composite', () => {
+    const exported = async (service: Awaited<ReturnType<typeof open>>['service']) =>
+        parseKeymap((await service.exportConfig!())[0]!.content as string)
+    const errors = (r: ReturnType<typeof buildRemapprBlob>) => r.diagnostics.filter((d) => d.level === 'error')
+
+    it("compiles on its own to the device's actions, button actions at their positions", async () => {
+        const blob = stored()
+        const { service } = await open(blob)
+        const file = await exported(service)
+        expect(file.node!.mouse).toEqual({ ...NODE!.mouse, buttonActions: undefined })
+        expect(file.node!.joystick).toEqual({ ...NODE!.joystick, buttonActions: undefined })
+        const built = buildRemapprBlob(file, { configVersion: 1 })
+        expect(errors(built)).toEqual([])
+        expect(tables(built.blob)[TableId.ActionBinding]).toEqual(tables(blob)[TableId.ActionBinding])
+        // The live config still has them by button.
+        expect(service.device!.draft!.get()!.mouse!.buttonActions).toEqual(NODE!.mouse!.buttonActions)
+        expect(await service.getConfigSource!()).toContain('buttonActions')
+    })
+
+    it('goes back onto the same device through the config bridge, each action once', async () => {
+        const blob = stored()
+        const { service } = await open(blob)
+        const file = await exported(service)
+        const back = raiseNeutralToConfig((await service.getKeymap()).layers, file)
+        const built = buildRemapprBlob(back, { configVersion: 2, blocks: BLOCKS, axes: AXES, carryFrom: blob })
+        expect(errors(built)).toEqual([])
+        // Loading a file fills in the personality: the keyboard's own.
+        expect(tables(built.blob)).toEqual({ ...tables(blob), [TableId.Personality]: [1, 1, 0, 0, 0] })
+        const again = (await open(built.blob)).service
+        expect(again.device!.draft!.get()!.mouse).toEqual(NODE!.mouse)
+        expect(await exported(again)).toEqual({ ...file, meta: { ...file.meta, version: '2' } })
+    })
+
+    it('keeps the action a position already has', () => {
+        const base = { ...defaultConfig(IMAGES.gamepad.count), node: NODE }
+        const key = { position: POINTER_BASE, action: { kind: 'keyboard' as const, usage: 4 } }
+        const out = withPlacedActions({ ...base, actionBindings: [key] }, BLOCKS)
+        expect(out.actionBindings!.filter((b) => b.position === POINTER_BASE)).toEqual([key])
+        expect(out.actionBindings).toHaveLength(7) // the key's, one more ball button, five gamepad buttons
+    })
+
+    it('is unchanged on a keyboard without a pointer or a gamepad', async () => {
+        const config = {
+            ...defaultConfig(IMAGES.keyboard.count),
+            actionBindings: [{ position: 1, action: { kind: 'consumer' as const, usage: 0xe9 } }],
+            node: { mouse: { cpi: 800 } },
+        }
+        const { service } = await open(buildRemapprBlob(config, { configVersion: 1 }).blob, { image: 'keyboard' })
+        expect((await service.exportConfig!())[0]!.content).toBe(await service.getConfigSource!())
     })
 })
 
