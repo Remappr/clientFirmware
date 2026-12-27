@@ -84,12 +84,14 @@ const personalityByte = (b: Uint8Array, frames: TableFrame[]): number | undefine
  * then the keymap's tables — from `keymap` (a compiled keymap) when the keymap
  * changed, else from `original` (the blob on the device) byte for byte — and
  * every other table of `original` nobody models. A device table always comes
- * from `device`. An `original` for another personality is not carried.
+ * from `device`. An `original` for another personality is carried only with
+ * `anyPersonality` (GET_LIMITS bit 25: the node takes either).
  */
 export function mergeNodeBlob(
     device: Uint8Array,
     original: Uint8Array | undefined,
     keymap?: Uint8Array,
+    anyPersonality = false,
 ): Uint8Array {
     const own = framesOf(device, 'the compiled settings')
     const ownFrames = own.map((t) => frameBytes(device, t))
@@ -100,7 +102,7 @@ export function mergeNodeBlob(
     }
     if (!original?.length) return device
     const from = framesOf(original, "the device's config")
-    if (personalityByte(original, from) !== personalityByte(device, own)) return device
+    if (!anyPersonality && personalityByte(original, from) !== personalityByte(device, own)) return device
     return assemble(device, [...ownFrames, ...rest(original, from)])
 }
 

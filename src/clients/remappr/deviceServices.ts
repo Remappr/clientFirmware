@@ -17,7 +17,7 @@ import type { NodeKeymapOpts } from './nodeKeymap'
 import { readInputLayout } from './inputLayout'
 import { buildJoystickApi, servesJoystick } from './joystick'
 import { buildMouseMotionApi } from './mouse'
-import { KeyboardVerb, Namespace } from './protocol'
+import { Feature, KeyboardVerb, Namespace } from './protocol'
 import { getRateLimits, setReportRate } from './reportRate'
 import type { RemapprRpc } from './rpc'
 import type { SensorApi } from '../../service'
@@ -52,6 +52,10 @@ const RELAY_POLL_MS = 250
 export function hasConfigStore(discovery: DiscoveryResult): boolean {
     return (discovery.limits?.maxConfigBytes ?? 0) > 0
 }
+
+/** Whether the node takes another node personality's config (GET_LIMITS). */
+const anyPersonality = (discovery: DiscoveryResult): boolean =>
+    ((discovery.limits?.featureBitmask ?? 0) & Feature.ANY_PERSONALITY) !== 0
 
 /** True unless the device lists its namespaces and MOUSE is not among them
  *  (firmware that predates the list serves it unconditionally). */
@@ -113,6 +117,7 @@ export async function buildMouseService(
             ? buildDeviceConfigApi(rpc, {
                   personality: 'mouse',
                   targetNode,
+                  anyPersonality: anyPersonality(discovery),
                   name: deviceInfo.name,
                   writable: true,
                   maxUnsealedChunk: discovery.limits?.maxUnsealedChunk,
@@ -214,6 +219,7 @@ export async function buildJoystickService(
             ? buildDeviceConfigApi(rpc, {
                   personality: 'joystick',
                   targetNode,
+                  anyPersonality: anyPersonality(discovery),
                   name: deviceInfo.name,
                   writable: true,
                   maxUnsealedChunk: discovery.limits?.maxUnsealedChunk,

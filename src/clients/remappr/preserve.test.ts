@@ -166,6 +166,14 @@ describe('pushGuarded', () => {
         expect(d.sent.at(-1)).toBe(Cmd.ROLLBACK_CONFIG)
     })
 
+    it('a config the device cannot apply says so and rolls back', async () => {
+        const d = device((c) => (c === Cmd.VALIDATE_CONFIG ? Status.ERR_INVALID : Status.OK))
+        await expect(pushGuarded(d.write, next, opts)).rejects.toThrow(
+            /refused the config: it holds something this device cannot apply/,
+        )
+        expect(d.sent.at(-1)).toBe(Cmd.ROLLBACK_CONFIG)
+    })
+
     it('a commit that would blank a secret is a ProtectedDataError', async () => {
         const d = device((c) => (c === Cmd.COMMIT_CONFIG ? PreserveStatus.ERR_PROTECTED : Status.OK))
         await expect(pushGuarded(d.write, next, opts)).rejects.toBeInstanceOf(ProtectedDataError)

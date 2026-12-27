@@ -83,6 +83,17 @@ describe('mergeNodeBlob / readNodeKeymap', () => {
         const out = mergeNodeBlob(device(MOUSE), joy)
         expect(out).toEqual(device(MOUSE))
     })
+
+    it('carries its keymap when the node takes any personality', () => {
+        const { k } = seeded()
+        const keymap = compileNodeKeymap(k.toWrite()!, { configVersion: 2 })
+        const joy = device({ schemaVersion: 1, kind: 'remappr.device', meta: { name: 'J' }, personality: 'joystick' })
+        const original = mergeNodeBlob(joy, undefined, keymap)
+        expect(ids(mergeNodeBlob(device(MOUSE), original))).not.toContain(TableId.Layer)
+        const out = mergeNodeBlob(device(MOUSE), original, undefined, true)
+        expect(readNodeKeymap(out).keymap?.macros?.map((m) => m.id)).toEqual(['C', 'B', 'A'])
+        expect(ids(out).filter((i) => i === TableId.Personality)).toHaveLength(1)
+    })
 })
 
 describe('NodeKeymap', () => {

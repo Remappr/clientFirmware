@@ -310,6 +310,49 @@ describe('buildDeviceConfigApi.write', () => {
     })
 })
 
+describe('a node that takes any node personality (GET_LIMITS bit 25)', () => {
+    const api = (dev: FakeDevice, personality: 'mouse' | 'dongle', anyPersonality: boolean) =>
+        buildDeviceConfigApi(dev.rpc, { personality, name: 'Bench stick', writable: true, anyPersonality })
+    const stored = (doc: ConfigDevice) =>
+        fakeDevice({ active: buildRemapprDeviceBlob(doc, { configVersion: 3 }), version: 3 })
+
+    it('refuses another personality without the bit', async () => {
+        await expect(api(stored(JOYSTICK_DOC), 'mouse', false).read()).rejects.toThrow(
+            /holds a joystick config, not a mouse one/,
+        )
+        const dev = fakeDevice()
+        await expect(api(dev, 'mouse', false).write(JOYSTICK_DOC)).rejects.toThrow(
+            /joystick config cannot go to a mouse/,
+        )
+        expect(dev.calls).toEqual([])
+    })
+
+    it('reads it as the document it is and writes it with the bit', async () => {
+        const dev = stored(JOYSTICK_DOC)
+        const snap = await api(dev, 'mouse', true).read()
+        expect(snap.config).toEqual(JOYSTICK_DOC)
+        expect(await api(dev, 'mouse', true).write(snap.config)).toBe(4)
+        expect((await api(dev, 'mouse', true).read()).config).toEqual(JOYSTICK_DOC)
+    })
+
+    it('says so when the device refuses it', async () => {
+        const dev = fakeDevice({ refuse: true })
+        await expect(api(dev, 'mouse', true).write(JOYSTICK_DOC)).rejects.toThrow(
+            /refused this joystick config: it cannot apply everything in it/,
+        )
+        expect(dev.calls.at(-1)?.cmd).toBe(Cmd.ROLLBACK_CONFIG)
+    })
+
+    it('never mixes a dongle with a node', async () => {
+        const dev = fakeDevice()
+        await expect(api(dev, 'mouse', true).write(DONGLE_DOC)).rejects.toThrow(/cannot go to a mouse/)
+        await expect(api(dev, 'dongle', true).write(MOUSE_DOC)).rejects.toThrow(/cannot go to a dongle/)
+        expect(dev.calls).toEqual([])
+        await expect(api(stored(DONGLE_DOC), 'mouse', true).read()).rejects.toThrow(/dongle config/)
+        await expect(api(stored(MOUSE_DOC), 'dongle', true).read()).rejects.toThrow(/mouse config/)
+    })
+})
+
 describe('buildDeviceConfigApi.write through the dongle', () => {
     const nodeApi = (dev: FakeDevice) =>
         buildDeviceConfigApi(dev.rpc, {

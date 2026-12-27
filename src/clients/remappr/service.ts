@@ -114,6 +114,7 @@ import {
     readPrivateCalls,
     type ConfigRevision,
     type PreserveEntry,
+    refusedVerb,
     type RevisionRef,
 } from './preserve'
 import {
@@ -147,7 +148,6 @@ import {
     parseLinkLimits,
     powerCapability,
     Status,
-    statusName,
 } from './protocol'
 
 /**
@@ -1655,7 +1655,7 @@ export class RemapprKeyboardService
     ): Promise<void> {
         const r = await this.writeCall(cmd, arg)
         if (r.status !== Status.OK) {
-            throw new ProtocolError(`${label} failed: ${statusName(r.status)}`)
+            throw refusedVerb(label, r.status)
         }
     }
 

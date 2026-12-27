@@ -28,12 +28,13 @@ const limitsPayload = (mask?: number): Uint8Array =>
     ])
 
 describe('feature bits', () => {
-    it('names bits 0-24 as the firmware does, in one table', () => {
-        expect(Object.values(Feature)).toEqual(Array.from({ length: 25 }, (_, i) => 1 << i))
+    it('names bits 0-25 as the firmware does, in one table', () => {
+        expect(Object.values(Feature)).toEqual(Array.from({ length: 26 }, (_, i) => 1 << i))
         expect(Feature.CLUSTER_MODE).toBe(1 << 21) // §5.4, after the families
         expect(Feature.CLUSTER_POWER).toBe(1 << 22) // §5.8
         expect(Feature.TBL_CLUSTER_V2).toBe(1 << 23) // §5.3
         expect(Feature.MACRO_CALL).toBe(1 << 24) // TBL_MACRO CALL step
+        expect(Feature.ANY_PERSONALITY).toBe(1 << 25)
         expect([Feature.KBD_EXT, Feature.BEHAVIOR_FAMILIES, Feature.TAP_HOLD]).toEqual([1 << 12, 1 << 13, 1 << 14])
         expect([Feature.COMBOS, Feature.MACROS, Feature.SEQUENCES]).toEqual([1 << 15, 1 << 16, 1 << 17])
         expect([Feature.UNICODE, Feature.CONDITIONALS, Feature.KEY_OVERRIDES]).toEqual([1 << 18, 1 << 19, 1 << 20])

@@ -8,7 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DeviceConfigTarget } from './deviceConfig'
 import type { DeviceSite } from './deviceServices'
-import { Namespace } from './protocol'
+import { Feature, Namespace } from './protocol'
 
 const targets: DeviceConfigTarget[] = []
 const PARTS = [{ index: 0 }, { index: 1 }]
@@ -55,6 +55,18 @@ describe('device services hand the part list to the config API', () => {
     it('a mouse that serves SENSOR reads its parts for the config', async () => {
         await buildMouseService(site([Namespace.MOUSE, Namespace.SENSOR]))
         expect(await targets[0].sensors?.()).toBe(PARTS)
+    })
+
+    it.each([
+        [0, false],
+        [Feature.ANY_PERSONALITY, true],
+    ])('hands on whether the node takes any personality (features %i)', async (featureBitmask, takes) => {
+        for (const build of [buildMouseService, buildJoystickService]) {
+            const s = site([Namespace.MOUSE, Namespace.JOYSTICK])
+            Object.assign(s.discovery.limits!, { featureBitmask })
+            await build(s)
+        }
+        expect(targets.map((t) => t.anyPersonality)).toEqual([takes, takes])
     })
 
     it('a joystick without SENSOR has no AXES layout (legacy v1 table)', async () => {
