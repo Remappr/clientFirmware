@@ -13,6 +13,7 @@
 // is an explicit gap that emits a diagnostic and a NONE placeholder so the blob
 // still forms. Closing those gaps is the §44.3 roadmap (firmware side first).
 
+import type { AxesLayout } from '../../../clients/remappr/axesLayout'
 import { sliderRecords } from './slider'
 import type { ExportedFile } from '../../../types'
 import { HID_USAGE_BY_CANONICAL } from '../../../catalog/entries'
@@ -1821,6 +1822,8 @@ export interface RemapprBlobOpts {
     /** Where the device's pointer and gamepad buttons start, on a keyboard that
      *  has them. Else `board` says (positions.ts). */
     blocks?: NodeBlocks
+    /** Where the device keeps its analog inputs; default: from `parts`. */
+    axes?: AxesLayout
 }
 
 /** The button actions of a pointer and a gamepad on a keyboard, at the node's
@@ -2289,7 +2292,7 @@ function encodeBlob(
     // Beside a keyboard the shaping needs the device's part list; without it the
     // rest is written and each axis that loses its shaping is named.
     const joystickCfg = config.node?.joystick
-    const placed = joystickCfg && onKeyboard ? compositeJoystickTables(joystickCfg, axesOfParts(opts.parts)) : undefined
+    const placed = joystickCfg && onKeyboard ? compositeJoystickTables(joystickCfg, opts.axes ?? axesOfParts(opts.parts)) : undefined
     for (const i of placed?.unplaced ?? [])
         diag.warn(
             `the invert, radial, curve and deadzones of joystick input ${joystickCfg!.axes![i].input} left out: ` +
@@ -2670,7 +2673,7 @@ function compileBlob(
     const measures: Measure[] = []
     const compiled = encodeBlob(config, diag, configVersion, opts, measures)
     const blob = opts.carryFrom
-        ? carryUnmodeledTables(compiled, opts.carryFrom, diag, opts.clusterKey, axesOfParts(opts.parts))
+        ? carryUnmodeledTables(compiled, opts.carryFrom, diag, opts.clusterKey, opts.axes ?? axesOfParts(opts.parts))
         : compiled
     const frames = readBlobFrames(blob)
     const versions: Record<number, number> = {}

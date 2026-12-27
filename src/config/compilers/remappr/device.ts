@@ -146,6 +146,8 @@ export function buildRemapprDeviceBlob(
         axes?: AxesLayout
     },
 ): Uint8Array {
+    // Without the keymap this blob would replace it.
+    if (config.personality === 'keyboard') throw new Error("a keyboard's settings are saved with its keymap")
     const builder = new BlobBuilder().personalityTable(
         Personality[config.personality],
     )
@@ -227,7 +229,7 @@ function readDongle(bytes: Uint8Array, start: number): DongleSettings {
     return out
 }
 
-const PERSONALITY_BY_CODE: Record<number, DevicePersonality> = {
+const PERSONALITY_BY_CODE: Record<number, Exclude<DevicePersonality, 'keyboard'>> = {
     [Personality.dongle]: 'dongle',
     [Personality.mouse]: 'mouse',
     [Personality.joystick]: 'joystick',
@@ -392,7 +394,7 @@ function decodeJoystickTables(
 }
 
 const TABLES_BY_PERSONALITY: Record<
-    DevicePersonality,
+    Exclude<DevicePersonality, 'keyboard'>,
     (
         bytes: Uint8Array,
         table: Frames,
