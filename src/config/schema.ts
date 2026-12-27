@@ -13,6 +13,7 @@ import { z } from 'zod'
 import { MODIFIERS, isKnownKeycode, isKnownKeyToken } from './keycodes'
 import { fromDeviceJson } from './deviceJson'
 import { migrateToV1 } from './migrate'
+import { functionListProblems, NODE_FUNCTIONS } from './positions'
 import { BUILTIN_TARGETS } from './types'
 import {
     AUTOCORRECT_MAX_TYPO,
@@ -1728,7 +1729,7 @@ export const BoardButtonSchema = z
             .number()
             .int()
             .nonnegative()
-            .describe('The keyboard.keys index of the button (after every matrix key).'),
+            .describe('The keyboard.keys index of the button (after every matrix key; see docs/json-config.md for the order).'),
         pin: z.string().min(1).describe('The button pin, wired to ground.'),
         code: z
             .string()
@@ -2586,9 +2587,17 @@ export const DongleSettingsSchema = z
 
 export const NodeSchema = z
     .looseObject({
+        functions: z
+            .array(z.enum(NODE_FUNCTIONS))
+            .optional()
+            .describe(
+                'What the node does, each at most once. A pointer or a gamepad can share a node ' +
+                    'with a keyboard, not with each other alone. Absent: what the personality means.',
+            ),
         personality: z
             .enum(['keyboard', 'mouse', 'joystick', 'dongle'])
-            .optional(),
+            .optional()
+            .describe('Derived from `functions` when that is written.'),
         mouse: MouseSchema.optional(),
         role: z.enum(['coordinator', 'follower']).optional(),
         forwardMode: z.enum(['resolved', 'physical']).optional(),
@@ -2628,6 +2637,9 @@ export const NodeSchema = z
             })
             .optional()
             .describe('Security settings built into the image (never a key).'),
+    })
+    .superRefine((node, ctx) => {
+        for (const { path, message } of functionListProblems(node)) ctx.addIssue({ code: 'custom', path, message })
     })
     .describe(
         'Per-personality node configuration; a dongle has a limited surface, a ' +

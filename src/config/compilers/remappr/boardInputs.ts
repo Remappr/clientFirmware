@@ -17,6 +17,7 @@
 // them.
 import type { DiagnosticBag } from '../../diagnostics'
 import { ROLE_FLAGS } from '../../pinmaps'
+import { checkButtonOrder } from '../../positions'
 import type { CanonGeometry, ConfigKeymap } from '../../types'
 import type { AdcBook } from './boardAdc'
 import type { PeripheralFragment } from './boardHardware'
@@ -30,21 +31,9 @@ const EMPTY: PeripheralFragment = { includes: [], nodes: [], kconfig: [] }
 const DEFAULT_CODES = Array.from({ length: 12 }, (_, i) => `INPUT_KEY_F${13 + i}`)
 
 /** How many keys are matrix keys: those before the first button. The button
- *  keys must follow them, in board.buttons order, with nothing after. */
+ *  keys must follow them in the firmware's order (positions.ts). */
 export function matrixKeyCount(config: ConfigKeymap, diag: DiagnosticBag): number {
-    const n = config.keyboard.keys.length
-    const buttons = config.board?.buttons ?? []
-    if (buttons.length === 0) return n
-    const m = n - buttons.length
-    buttons.forEach((b, i) => {
-        if (b.key === m + i) return
-        diag.error(
-            `button ${i} is key ${b.key}; buttons must be the last keys, in ` +
-                `board.buttons order (key ${m + i} here), since their engine ` +
-                `positions follow the matrix keys'`,
-            ['board', 'buttons', i, 'key'],
-        )
-    })
+    const m = checkButtonOrder(config, diag).matrix
     config.keyboard.keys.slice(Math.max(0, m)).forEach((k, i) => {
         if (k.matrix)
             diag.error(

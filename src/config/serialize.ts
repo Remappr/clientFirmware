@@ -28,6 +28,7 @@ import type {
     CanonKeyPress,
     CanonMacroStep,
     ConfigKeymap,
+    ConfigNode,
 } from './types'
 
 // The defaults to strip against for the current serialize pass. tap_hold timings
@@ -286,6 +287,12 @@ function trimTrailingTransparent(bindings: CanonAction[]): CanonAction[] {
     let end = bindings.length
     while (end > 0 && bindings[end - 1].type === 'transparent') end--
     return bindings.slice(0, end)
+}
+
+/** The node as it is written: a personality its function list implies is left out. */
+function surfaceNode(node: ConfigNode): ConfigNode {
+    const { personality: _derived, ...rest } = structuredClone(node)
+    return node.functions ? rest : structuredClone(node)
 }
 
 // pattern-check: skip — geometry default-strip is inline comparison vs defaults table
@@ -567,7 +574,7 @@ export function toSurfaceObject(km: ConfigKeymap): Record<string, unknown> {
             : {}),
         // Whole-node sections round-trip verbatim (opaque data, no surface sugar).
         ...(km.host ? { host: structuredClone(km.host) } : {}),
-        ...(km.node ? { node: structuredClone(km.node) } : {}),
+        ...(km.node ? { node: surfaceNode(km.node) } : {}),
         ...(km.firmware ? { firmware: structuredClone(km.firmware) } : {}),
         ...(km.board ? { board: structuredClone(km.board) } : {}),
         ...(km.communication ? { communication: structuredClone(km.communication) } : {}),

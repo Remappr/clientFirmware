@@ -1682,7 +1682,15 @@ export interface ConfigDisplay {
     settings?: Record<string, ConfigSensorValue>
 }
 
+/** What a node does. Several run in one node only beside a keyboard. */
+export type NodeFunction = 'keyboard' | 'pointer' | 'gamepad'
+
 export interface ConfigNode {
+    /** What the node does; absent = what `personality` means. Read it through
+     *  `nodeFunctions` (positions.ts). */
+    functions?: NodeFunction[]
+    /** Derived from `functions` on load when that is written: keyboard first,
+     *  else pointer = mouse, else gamepad = joystick. */
     personality?: 'keyboard' | 'mouse' | 'joystick' | 'dongle'
     /** Pointer settings (§4b, TBL_MOUSE) — present on mouse / hybrid nodes. */
     mouse?: ConfigMouse
