@@ -244,6 +244,26 @@ They do not affect the keymap blob yet; each is consumed by a later phase.
   in `board.buttons` order. The keys of the pointer buttons a board does not
   have are written too, bound to `transparent`. A device JSON v2 file leaves
   them out ([device-json.md](device-json.md)).
+- **Building such a node.** Board-gen writes the keyboard preset with
+  `CONFIG_REMAPPR_NODE_MOUSE=y` and `CONFIG_REMAPPR_NODE_JOYSTICK=y` in the
+  shield's `.conf`. A function needs no hardware: any key may be bound to a
+  mouse or gamepad action. The other way round, `board.sensor` needs `pointer`
+  and `board.analogAxes` needs `gamepad`.
+  - Each USB interface takes one IN endpoint. All three functions need seven: an
+    nRF52840 has seven, an STM32U5A5 eight; an STM32U575 has five and is
+    refused. The pointer's and the gamepad's own interfaces are never dropped;
+    leave others out in `board.usb.interfaces` (`gamepad` is a name there too).
+  - In `board.inputLayout` a control's `position` is the key of the button it
+    presses: a stick's click, a hat's up, a button. A pointer or gamepad button
+    no control names is drawn where its key is.
+  - A split board (`board.sides`, or keys with a `side`) cannot have a pointer or
+    a gamepad yet: the list cannot say which half has it.
+  - The gamepad reports over USB and the 2.4 GHz dongle; with Bluetooth, or on a
+    follower, board-gen warns that it has no report there yet.
+- A `hat` control's `position` is its up button, and the next three keys must be
+  down, left and right (`INPUT_BTN_DPAD_UP`, `_DOWN`, `_LEFT`, `_RIGHT` in
+  `board.buttons` order), as the app reads them. Without a `hat` control the
+  order is free.
 - On a keyboard with those functions one blob holds the keymap, TBL_MOUSE and
   TBL_JOYSTICK. `node.mouse.buttonActions` is by pointer button,
   `node.joystick.buttonActions` by gamepad button, `actionBindings` by key

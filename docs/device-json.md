@@ -120,8 +120,12 @@ counts the file's own `keys`; loading adds the missing six and moves the indices
 - a button the board lacks still holds a binding or is named by an index: the
   unpressed ones are then marked `"element": "button"`;
 - there is no `board`, as in a file read off a device;
-- the board is split (`board.sides`, or keys with a `side`), or
+- the board is split (`board.sides`, or keys with a `side`; board-gen refuses it), or
   `layout.hardware` lists a cell or pin per key.
+
+Whole boards: `bench14_trackball_pad.json` (STM32U5A5), `proto_trackball_pad_nrf.json`
+(nRF52840 DK) and `proto_trackball_nrf.json` (no gamepad) in
+`src/config/compilers/remappr/__golden__/`.
 
 ## Bindings
 
@@ -197,7 +201,10 @@ refuses a value the firmware would.
   image builds by default. The defaults come from the firmware's
   `app/remappr/build-facts.json` (`capacities`, `presetBehaviors`).
 - The USB mouse interface (snippet `remappr-hid-mouse`) on a keyboard whose
-  keymap drives the pointer, or whose `board.usb.interfaces` names `mouse`.
+  keymap drives the pointer, or whose `board.usb.interfaces` names `mouse`. A
+  keyboard with the `pointer` function has it without the snippet.
+- The input layout of a keyboard with the `pointer` or `gamepad` function: each of
+  their buttons that no `board.controls` entry presses is drawn where its key is.
 
 ## Refused: features the image cannot run
 
@@ -208,7 +215,9 @@ runs the feature on that image):
 | Image | Refused |
 |---|---|
 | mouse, joystick | a key matrix; `layers[].encoders` / `layers[].sliders` slots past the encoders and sliders in `board` |
-| keyboard, joystick | `board.sensor` |
+| a node without the pointer function | `board.sensor` |
+| a node without the gamepad function | `board.axes` |
+| a split board | `pointer` or `gamepad` in `node.functions` |
 
 An encoder on a mouse is a wheel until a layer binds it: a `transparent` direction,
 or no slot on that layer, keeps scrolling; `none` switches that direction off. On a
