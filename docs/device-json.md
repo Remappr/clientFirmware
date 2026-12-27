@@ -68,7 +68,8 @@ Every personality uses the same file: a joystick or dongle board file carries
 its `joystick` / `dongle` section, and its blob declares the personality and
 writes TBL_JOYSTICK (with the button actions) or TBL_DONGLE beside the rest.
 
-A file with `node.personality` `mouse`, `joystick` or `dongle` and no `board`,
+A file with `node.personality` `mouse`, `joystick` or `dongle` (or a
+`node.functions` list that means one) and no `board`,
 `keys` or `layers` is a settings file: it loads as a `remappr.device` document
 (`parseDeviceConfig`), with `dongle`, `mouse`, `radio`, `joystick`, `power`,
 `displays` and `parts.sensor` (`sensor.index` + `settings`).
@@ -90,6 +91,37 @@ the cells.
 
 `{"encoder": i}` on a key makes it knob `i`'s key (v1 `element: "encoder"` and a
 `keyboard.encoders` slot on the key).
+
+## A node with several functions
+
+`"node": {"functions": ["keyboard", "pointer", "gamepad"]}` is a keyboard with a
+trackball and gamepad controls ([json-config.md](json-config.md) has the rules
+and the order of the keys). The firmware has eight pointer positions whichever
+buttons the board has; the file lists only the ones that exist:
+
+```json
+"board": {
+  "matrix": {"rows": ["P0.11"], "cols": ["P0.24", "P0.25"]},
+  "buttons": [
+    {"key": 2, "pin": "P1.02", "code": "LEFT"},
+    {"key": 3, "pin": "P1.03", "code": "RIGHT"},
+    {"key": 4, "pin": "P1.05", "code": "SOUTH"}
+  ]
+},
+"keys": [[0, 0, 0, 0], [1, 0, 0, 1], [3, 0], [4, 0], [6, 0]]
+```
+
+A button's `code` says what its key is. Every key index in the file (`combos`,
+`holdTriggerKeyPositions`, `rgb`, `perKey`, `actionBindings`, `board.buttons`)
+counts the file's own `keys`; loading adds the missing six and moves the indices
+(`SOUTH` above becomes position 10), saving takes them out again
+(`src/config/pointerSlots.ts`). The file keeps all eight when
+
+- a button the board lacks still holds a binding or is named by an index: the
+  unpressed ones are then marked `"element": "button"`;
+- there is no `board`, as in a file read off a device;
+- the board is split (`board.sides`, or keys with a `side`), or
+  `layout.hardware` lists a cell or pin per key.
 
 ## Bindings
 
