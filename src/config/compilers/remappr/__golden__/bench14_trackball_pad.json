@@ -1,0 +1,160 @@
+{
+  "remappr": 2,
+  "name": "Bench 14 Trackball Pad",
+  "id": "bench14_trackball_pad",
+  "node": {"functions": ["keyboard", "pointer", "gamepad"]},
+  "board": {
+    "controller": "nucleo_u5a5zj_q",
+    "matrix": {
+      "diode": "row2col",
+      "rows": [
+        "&gpioe 11 GPIO_ACTIVE_LOW", "&gpioe 9 GPIO_ACTIVE_LOW", "&gpiof 13 GPIO_ACTIVE_LOW",
+        "&gpioa 3 GPIO_ACTIVE_LOW"
+      ],
+      "cols": [
+        "&gpiof 15 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)", "&gpioe 13 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)",
+        "&gpiof 14 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)", "&gpioa 2 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)"
+      ],
+      "pollMs": 2
+    },
+    "sensor": {
+      "part": "pixart,paw3395",
+      "bus": "arduino_spi",
+      "motion": "PF12",
+      "reset": "PD15",
+      "cpi": {"native": 1600, "min": 50, "max": 26000, "step": 50}
+    },
+    "buttons": [
+      {"key": 14, "pin": "PB9", "code": "LEFT"}, {"key": 15, "pin": "PB8", "code": "RIGHT"},
+      {"key": 16, "pin": "PC1", "code": "MIDDLE"}, {"key": 17, "pin": "PE3", "code": "SOUTH"},
+      {"key": 18, "pin": "PE4", "code": "EAST"}, {"key": 19, "pin": "PE5", "code": "THUMBL"},
+      {"key": 20, "pin": "PE6", "code": "START"}, {"key": 21, "pin": "PE7", "code": "DPAD_UP"},
+      {"key": 22, "pin": "PE10", "code": "DPAD_DOWN"},
+      {"key": 23, "pin": "PE0", "code": "DPAD_LEFT"},
+      {"key": 24, "pin": "PB11", "code": "DPAD_RIGHT"}
+    ],
+    "axes": {
+      "pollMs": 5,
+      "axes": [
+        {
+          "adc": {
+            "adc": "adc1",
+            "channel": 1,
+            "setup": {"gain": "ADC_GAIN_1", "reference": "ADC_REF_INTERNAL", "resolution": 12}
+          },
+          "axis": "x"
+        },
+        {
+          "adc": {
+            "adc": "adc1",
+            "channel": 15,
+            "setup": {"gain": "ADC_GAIN_1", "reference": "ADC_REF_INTERNAL", "resolution": 12}
+          },
+          "axis": "y"
+        }
+      ]
+    },
+    "controls": [
+      {"class": "button", "x": 4.5, "y": 0, "w": 1, "h": 1, "position": 14, "label": "Left button"},
+      {"class": "button", "x": 6.5, "y": 0, "w": 1, "h": 1, "position": 15, "label": "Right button"},
+      {
+        "class": "button",
+        "x": 5.5,
+        "y": 0,
+        "w": 1,
+        "h": 1,
+        "position": 16,
+        "label": "Middle button"
+      },
+      {"class": "sensor", "shape": "sensor", "x": 5, "y": 1, "w": 2, "h": 2, "label": "Ball"},
+      {
+        "class": "stick",
+        "shape": "stick",
+        "x": 8,
+        "y": 0,
+        "w": 1.7,
+        "h": 1.7,
+        "position": 19,
+        "label": "Stick"
+      },
+      {
+        "class": "hat",
+        "shape": "dpad",
+        "x": 8,
+        "y": 2,
+        "w": 1.8,
+        "h": 1.8,
+        "position": 21,
+        "label": "D-pad"
+      },
+      {
+        "class": "button",
+        "shape": "round",
+        "x": 10.8,
+        "y": 0.8,
+        "w": 0.75,
+        "h": 0.75,
+        "position": 17,
+        "label": "A"
+      },
+      {
+        "class": "button",
+        "shape": "round",
+        "x": 11.6,
+        "y": 0,
+        "w": 0.75,
+        "h": 0.75,
+        "position": 18,
+        "label": "B"
+      },
+      {
+        "class": "button",
+        "shape": "round",
+        "x": 10.8,
+        "y": 2.4,
+        "w": 0.75,
+        "h": 0.75,
+        "position": 20,
+        "label": "Start"
+      }
+    ],
+    "ws2812": {
+      "spi": "spi2",
+      "dataPin": "PC3",
+      "chainLength": 14,
+      "colorOrder": "GRB",
+      "stm32": {
+        "pinctrl": ["&spi2_sck_pb10", "&spi2_mosi_pc3"],
+        "dmas": "<&gpdma1 0 9 (STM32_DMA_PERIPH_TX | STM32_DMA_PRIORITY_HIGH)>, <&gpdma1 1 8 (STM32_DMA_PERIPH_RX | STM32_DMA_PRIORITY_HIGH)>"
+      }
+    }
+  },
+  "keys": [
+    [0, 0, 0, 0],
+    [1, 0, 0, 1],
+    [2, 0, 0, 2],
+    [0, 1, 1, 0],
+    [1, 1, 1, 1],
+    [2, 1, 1, 2],
+    [0, 2, 2, 0],
+    [1, 2, 2, 1],
+    [2, 2, 2, 2],
+    [3, 2, 2, 3],
+    [0, 3, 3, 0],
+    [1, 3, 3, 1],
+    [2, 3, 3, 2],
+    [3, 3, 3, 3],
+    [4.5, 0],
+    [6.5, 0],
+    [5.5, 0],
+    [10.8, 0.8],
+    [11.6, 0],
+    [8, 0],
+    [10.8, 2.4],
+    [8, 2],
+    [12, 4.5],
+    [12.5, 4.5],
+    [13, 4.5]
+  ],
+  "layers": {"base": ["1", "2", "3", "Q", "W", "E", "A", "S", "D", "F", "Z", "X", "C", "V"]}
+}

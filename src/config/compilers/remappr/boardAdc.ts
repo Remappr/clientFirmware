@@ -57,7 +57,7 @@ export class AdcBook {
             this.nrfInputs = true
         const n = ch.channel
         const node = [
-            `\tchannel@${n} {`,
+            `\tchannel@${n.toString(16)} {`,
             `\t\treg = <${n}>;`,
             `\t\tzephyr,gain = "${s.gain}";`,
             `\t\tzephyr,reference = "${s.reference}";`,

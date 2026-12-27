@@ -379,6 +379,7 @@ export {
 export {
     type ButtonPlan,
     type NodeBlocks,
+    buttonGroup,
     buttonPlan,
     checkButtonOrder,
     NODE_FUNCTIONS,

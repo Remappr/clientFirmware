@@ -8,6 +8,7 @@ import type { Catalog, SourceClass } from '../../boards/types'
 import { migrateBoardFields, resolveController } from '../../controller'
 import { DiagnosticBag } from '../../diagnostics'
 import { liftTransform } from '../../matrix'
+import { NODE_FUNCTIONS, nodeFunctions } from '../../positions'
 import type { ConfigKeymap } from '../../types'
 import type { PeripheralFragment } from './boardHardware'
 import type { BoardTarget, PinBook } from './boardPins'
@@ -234,6 +235,7 @@ export function hardwareView(config: ConfigKeymap): unknown {
     // A key's matrix cell on the key or in the transform is one fact (v2 R4).
     const c = liftTransform(migrateBoardFields(config))
     const k = c.keyboard
+    const functions = nodeFunctions(c.node)
     // The board target once, as resolved (J1): moving it between fields is no
     // change. A custom board stays whole: its soc is part of the target.
     const controller = c.board?.controller || resolveController(c).board
@@ -247,7 +249,11 @@ export function hardwareView(config: ConfigKeymap): unknown {
         hardware: pruneEmpty(pick(k.hardware, ['transform', 'kscan', 'ws2812', 'battery'])),
         displays: (k.parts ?? []).filter((p) => p.display).map((p) => pick(p, ['id', 'display', 'pins'])),
         layerCount: c.layers.length,
-        node: pruneEmpty(pick(c.node, ['personality', 'role', 'sensor', 'clusterSides'])),
+        node: pruneEmpty({
+            ...pick(c.node, ['personality', 'role', 'sensor', 'clusterSides']),
+            // One function is what the personality says; the order written is no fact.
+            ...(functions.length > 1 ? { functions: NODE_FUNCTIONS.filter((f) => functions.includes(f)) } : {}),
+        }),
         board: pruneEmpty(controller ? { ...board, controller } : board),
         communication: pruneEmpty(c.communication),
     }
