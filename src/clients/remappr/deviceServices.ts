@@ -9,13 +9,13 @@
 // own transport and a node behind the dongle; only the site differs — which
 // RPC it borrows or owns, and the short-id every call is addressed to.
 import type { DeviceInfo } from '../../types'
-import { type AxesLayout, axesLayout } from './axesLayout'
+import type { AxesLayout } from './axesLayout'
 import { buildDeviceConfigApi } from './deviceConfig'
 import { type DiscoveryResult, servesNamespace, verbServed } from './discovery'
 import { discoverCapabilities } from './capabilities'
 import type { NodeKeymapOpts } from './nodeKeymap'
 import { readInputLayout } from './inputLayout'
-import { buildJoystickApi, servesJoystick } from './joystick'
+import { axesOf, buildJoystickApi, servesJoystick } from './joystick'
 import { buildMouseMotionApi } from './mouse'
 import { Feature, KeyboardVerb, Namespace } from './protocol'
 import { getRateLimits, setReportRate } from './reportRate'
@@ -23,8 +23,6 @@ import type { RemapprRpc } from './rpc'
 import type { SensorApi } from '../../service'
 import {
     buildSensorApi,
-    listSensors,
-    type SensorWire,
     servesSensor,
 } from './sensor'
 import { buildHostValuesApi, servesHost } from './hostValues'
@@ -145,28 +143,6 @@ export async function buildMouseService(
         onTransportClosed: (cb) => rpc.onClosed(cb),
         ...(site.closeTransport ? { closeTransport: site.closeTransport } : {}),
     })
-}
-
-/** Where the device keeps its analog inputs, read once from its part list
- *  (GET_PARTS; a failed read is asked again next time). Undefined for
- *  firmware without channels (PART ns_version 0) or without AXES parts. */
-export function axesOf(
-    rpc: RemapprRpc,
-    targetNode: number,
-): () => Promise<AxesLayout | undefined> {
-    let pending: Promise<AxesLayout | undefined> | null = null
-    const read = async (): Promise<AxesLayout | undefined> => {
-        const wire: SensorWire = {}
-        const parts = await listSensors(rpc, targetNode, wire)
-        return (wire.nsVersion ?? 0) >= 1 ? axesLayout(parts) : undefined
-    }
-    return () => {
-        pending ??= read().catch((e: unknown) => {
-            pending = null
-            throw e
-        })
-        return pending
-    }
 }
 
 /** The settings the AXES parts list, read once (with every part's

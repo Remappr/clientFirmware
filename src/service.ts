@@ -764,7 +764,8 @@ export interface DeviceConfigSnapshot {
 }
 
 /** The config of a device that is not a keyboard (a dongle or a mouse), read and
- *  pushed as a `remappr.device` document. */
+ *  pushed as a `remappr.device` document; or the pointer and gamepad settings of
+ *  a keyboard, where `write` saves its staged keymap edits too. */
 export interface DeviceConfigApi {
     /** Which device this is; a pushed document must name the same one. */
     readonly personality: ConfigDevice['personality']
@@ -1157,7 +1158,11 @@ export interface KeyboardService {
      *  device editor. */
     readonly controls?: ControlsApi
     /** Config of a device that is not a keyboard (dongle, mouse): read it back and
-     *  push a new one. Present when the device has a config store. */
+     *  push a new one. Present when the device has a config store. Also present
+     *  on a keyboard with a pointer or a gamepad (`personality` is then
+     *  `'keyboard'`): the `mouse` and `joystick` sections only, staged and saved
+     *  with its keymap. Its presence does not say what the device is: see
+     *  {@link kind}. */
     readonly device?: DeviceConfigApi
     /** Live pointer controls; present on a mouse, and on a keyboard with a
      *  pointer (a trackball). */

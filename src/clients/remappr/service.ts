@@ -128,6 +128,9 @@ import {
     type PrivateCalls,
     viewOf,
 } from './privateSave'
+import type { NodeBlocks } from '../../config/positions'
+import type { AxesLayout } from './axesLayout'
+import { buildNodeSettingsApi, checkNodeSettings } from './nodeSettings'
 import type { ClusterKeyPlan } from '../../config/compilers/remappr/carry'
 import { readBlobFrames } from '../../config/compilers/remappr/decode'
 import { TableId } from '../../config/compilers/remappr/blobWriter'
@@ -221,6 +224,12 @@ export interface RemapprServiceDeps {
     joystick?: JoystickApi
     /** Report rate — set where the firmware serves it. */
     reportRate?: ReportRateApi
+    /** Where the pointer's and the gamepad's buttons start in the config's
+     *  keys; set on a keyboard that has either, whose `device` is then a view
+     *  of its node config (nodeSettings.ts). */
+    blocks?: NodeBlocks
+    /** Where the device keeps its analog inputs. */
+    axes?: AxesLayout
     /** Behind-dongle roster facade — set on the dongle's own service, omitted on a
      *  node view (no nesting). */
     nodes?: NodesApi
@@ -271,7 +280,8 @@ export class RemapprKeyboardService
     /** `'dongle'` for the dongle's own service, `'mouse'` for a mouse;
      *  `'keyboard'` (default) otherwise. */
     public readonly kind: DeviceKind
-    /** Device-document config (dongle / mouse); omitted on a keyboard. */
+    /** Device-document config (dongle); on a keyboard with a pointer or a
+     *  gamepad, their settings in its own draft; omitted on any other. */
     public readonly device?: DeviceConfigApi
     /** Live pointer controls; present on a keyboard that has a pointer. */
     public readonly motion?: MouseMotionApi
@@ -399,6 +409,9 @@ export class RemapprKeyboardService
 
     private readonly notificationListeners = new Set<NotificationHandler>()
     private readonly pendingChangesListeners = new Set<PendingChangesHandler>()
+    private readonly editListeners = new Set<() => void>()
+    private readonly blocks?: NodeBlocks
+    private readonly axes?: AxesLayout
     private readonly closedListeners = new Set<ClosedHandler>()
 
     constructor(deps: RemapprServiceDeps) {
@@ -410,7 +423,6 @@ export class RemapprKeyboardService
                 'supported (relayed-write is HW-proof-pending).'
         this.sharesTransport = deps.sharesTransport ?? false
         this.kind = deps.kind ?? 'keyboard'
-        this.device = deps.device
         this.motion = deps.motion
         this.joystick = deps.joystick
         this.reportRate = deps.reportRate
@@ -453,6 +465,30 @@ export class RemapprKeyboardService
             },
         })
         this.deviceBlob = deps.deviceBlob
+        this.blocks = deps.blocks
+        this.axes = deps.axes
+        this.device =
+            deps.device ??
+            (deps.blocks
+                ? buildNodeSettingsApi({
+                      name: this.deviceInfo.name,
+                      writable: !this.readOnly,
+                      staged: () => this.getNode(),
+                      saved: () => ({
+                          node: this.config.node ?? {},
+                          configVersion: this.configVersion,
+                          stored: this.deviceBlob !== undefined,
+                      }),
+                      stage: (patch) => this.setNode(patch),
+                      commit: () => this.commit(),
+                      onChanged: (cb) => {
+                          this.editListeners.add(cb)
+                          return () => {
+                              this.editListeners.delete(cb)
+                          }
+                      },
+                  })
+                : undefined)
         this.revisionBase = baseRevision(deps.deviceBlob)
         this.layouts = deps.layouts
         this.activeLayoutId = deps.activeLayoutId
@@ -679,6 +715,7 @@ export class RemapprKeyboardService
             try {
                 const { usage } = buildRemapprBlob(this.currentSnapshot().doc, {
                     configVersion: this.configVersion + 1,
+                    ...this.nodeParts(),
                     ...(this.deviceBlob ? { carryFrom: this.deviceBlob } : {}),
                     preserveRedacted: this.guarded !== false,
                     tableLimits: compilerLimits(this.tableLimits),
@@ -709,6 +746,7 @@ export class RemapprKeyboardService
         try {
             return buildRemapprBlob(doc, {
                 configVersion: this.configVersion + 1,
+                ...this.nodeParts(),
                 ...(this.deviceBlob ? { carryFrom: this.deviceBlob } : {}),
                 // shortcut: assumes a guarded device until a commit learns otherwise;
                 // a legacy device then refuses the redacted macro at commit.
@@ -750,6 +788,31 @@ export class RemapprKeyboardService
                 this.behaviorEditing.refresh()
             },
         )
+    }
+
+    /** What the compile needs to know of a keyboard with a pointer or a gamepad:
+     *  the same the load read its config with. */
+    private nodeParts(): { blocks?: NodeBlocks; axes?: AxesLayout } {
+        return {
+            ...(this.blocks ? { blocks: this.blocks } : {}),
+            ...(this.axes ? { axes: this.axes } : {}),
+        }
+    }
+
+    /** Refuse a changed stick setting the device has no place for: the compile
+     *  only warns and would keep the old one. */
+    private checkSticks(next: ConfigKeymap): void {
+        const shaping = (c: ConfigKeymap, input: number): string => {
+            const a = c.node?.joystick?.axes?.find((x) => x.input === input)
+            return JSON.stringify([!!a?.invert, !!a?.radial, a?.curve ?? 'linear', a?.inner ?? 0, a?.outer ?? 0])
+        }
+        for (const { input } of next.node?.joystick?.axes ?? []) {
+            if (this.axes?.locate(input) || shaping(next, input) === shaping(this.config, input)) continue
+            throw new ProtocolError(
+                `The config was not saved: this device does not say where stick input ${input} is, so its ` +
+                    'invert, curve and deadzones cannot be changed',
+            )
+        }
     }
 
     /** Reject every edit on a read-only (behind-dongle node) view. */
@@ -992,9 +1055,11 @@ export class RemapprKeyboardService
 
     private markPending(pending: boolean): void {
         this.draftRevision++
-        if (this.pendingChanges === pending) return
-        this.pendingChanges = pending
-        for (const cb of this.pendingChangesListeners) cb(pending)
+        if (this.pendingChanges !== pending) {
+            this.pendingChanges = pending
+            for (const cb of this.pendingChangesListeners) cb(pending)
+        }
+        for (const cb of [...this.editListeners]) cb()
     }
 
     /* ── lock (auth happens at connect → always unlocked) ───────────────── */
@@ -1376,6 +1441,8 @@ export class RemapprKeyboardService
         // Fold pending macro / tap-dance / defaults edits into the config the
         // layers raise onto, so a committed blob carries them (and their names).
         const next = raiseNeutralToConfig(this.layers, this.withEdits(this.base))
+        checkNodeSettings(next.node ?? {}, this.config.node ?? {})
+        this.checkSticks(next)
         const nextKeys = alignKeys(next, this.draft?.keys ?? this.committedKeys)
         const version = this.nextConfigVersion()
         // Guarded firmware binds the write to the revision the draft is based on
@@ -1386,6 +1453,7 @@ export class RemapprKeyboardService
         const clusterKey = revision ? await this.clusterKeyPlan() : undefined
         const { blob, diagnostics } = buildRemapprBlob(next, {
             configVersion: version,
+            ...this.nodeParts(),
             parts: await this.partsFor(next),
             tableLimits: compilerLimits(this.tableLimits),
             ...(this.deviceBlob ? { carryFrom: this.deviceBlob } : {}),
@@ -1505,6 +1573,7 @@ export class RemapprKeyboardService
         try {
             const built = buildRemapprBlob(this.config, {
                 configVersion: version,
+                ...this.nodeParts(),
                 parts: await this.partsFor(this.config),
                 tableLimits: compilerLimits(this.tableLimits),
                 carryFrom: this.deviceBlob,

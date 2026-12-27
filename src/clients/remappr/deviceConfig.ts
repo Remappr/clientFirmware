@@ -232,7 +232,7 @@ export function buildDeviceConfigApi(
     const call = configCall(rpc, node)
     const takes = (p: DevicePersonality): boolean =>
         p === target.personality ||
-        (!!target.anyPersonality && p !== 'dongle' && target.personality !== 'dongle')
+        (!!target.anyPersonality && p !== 'dongle' && p !== 'keyboard' && target.personality !== 'dongle')
     /** The blob last read or written and its version: a save carries its
      *  other tables (read again when another writer moved the version). */
     let last: { version: number; blob: Uint8Array } | null = null

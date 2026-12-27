@@ -25,6 +25,7 @@ import {
     statusName,
 } from './protocol'
 import { type RemapprRpc, RELAY_READ_RETRIES } from './rpc'
+import type { NodeFunction } from '../../config'
 
 // pattern-check: skip — a numeric tuning constant; DiscoveryResult below is
 // pre-existing (unchanged), not a new interface.
@@ -64,6 +65,18 @@ export function servesNamespace(discovery: DiscoveryResult, namespace: number): 
     if (!desc) return true
     const known = KNOWN_NS_VERSION[namespace]
     return known === undefined || desc.nsVersion <= known
+}
+
+/** What a keyboard node does beside its keys, by the namespaces it LISTS; none
+ *  for a plain keyboard. The pointer function bit is set for mouse keys too,
+ *  and firmware without a list has neither. */
+export function compositeFunctions(discovery: DiscoveryResult): readonly NodeFunction[] | undefined {
+    const extra: NodeFunction[] = [
+        ...(servesNamespace(discovery, Namespace.MOUSE) ? (['pointer'] as const) : []),
+        // Provisional (ns_version 0): servesNamespace never reads a newer one as v0.
+        ...(servesNamespace(discovery, Namespace.JOYSTICK) ? (['gamepad'] as const) : []),
+    ]
+    return extra.length ? ['keyboard', ...extra] : undefined
 }
 
 /** Whether the device serves a verb: 'no' when the personality map lacks the

@@ -1,0 +1,320 @@
+// pattern-check: skip — vitest cases over a fake composite keyboard with a config store
+//
+// The pointer and gamepad settings of a keyboard through its one draft and one
+// save, against the tables the device then holds.
+import { describe, expect, it } from 'vitest'
+import type { ConfigKeymap } from '../../config'
+import type { ConfigDevice } from '../../config/device'
+import { buildRemapprBlob } from '../../config/compilers/remappr'
+import { appendFrame } from '../../config/compilers/remappr/carry'
+import { TableId } from '../../config/compilers/remappr/blobWriter'
+import { readBlobFrames } from '../../config/compilers/remappr/decode'
+import { REMAPPR_KIND_KEYPRESS } from './actions'
+import { defaultConfig } from './configRead'
+import {
+    compositeDiscovery,
+    compositeRpc,
+    type Image,
+    IMAGES,
+    PAD_BASE,
+    partsReply,
+    POINTER_BASE,
+    type SeenCall,
+} from './compositeDevice.fixture'
+import { FakeConfigDevice } from './fakeConfigDevice.fixture'
+import { buildKeyboardService, type KeyboardBuild } from './keyboardBuild'
+import { Namespace, Status } from './protocol'
+import { relayRpc } from './relayRpc'
+import type { RemapprKeyboardService } from './service'
+
+const BLOCKS = { pointer: POINTER_BASE, gamepad: PAD_BASE }
+
+const NODE: ConfigKeymap['node'] = {
+    functions: ['keyboard', 'pointer', 'gamepad'],
+    mouse: {
+        cpi: 800,
+        accel: [[0, 100], [10, 150]],
+        invertWheel: true,
+        buttonMap: [1, 0, 2, 3, null, 5, 6, 7],
+        reportRateHz: 500,
+        buttonActions: [{ action: 'dpiCycle' }, null, { action: 'sniper', dpi: 400 }, null, null, null, null, null],
+    },
+    joystick: {
+        hatWays: 4,
+        axes: [
+            { input: 0, out: 'x' },
+            { input: 2, out: 'rx', invert: true, inner: 8, outer: 5 },
+            { input: 3, out: 'ry', inner: 8, outer: 5 },
+        ],
+        buttonActions: [
+            { action: 'button', button: 10 },
+            { action: 'hat', dir: 2 },
+            { action: 'axis', axis: 'z', value: -50 },
+            { action: 'none' },
+            { action: 'batteryShow' },
+        ],
+    },
+}
+
+/** Two sticks' worth of parts: inputs 0-1 on part 1, 2-3 on part 2. The shaped
+ *  inputs are on part 2, so a guess from the entries alone places them wrong. */
+const AXES = {
+    count: 4,
+    parts: [
+        { part: 1, first: 0, channels: 2 },
+        { part: 2, first: 2, channels: 2 },
+    ],
+    locate: (i: number) => (i < 4 ? { part: i < 2 ? 1 : 2, ch: i % 2 } : undefined),
+    inputOf: (part: number, ch: number) => (part === 1 ? ch : part === 2 ? 2 + ch : undefined),
+}
+
+/** A composite's stored config: every action kind, on keys and buttons. */
+function stored(node: ConfigKeymap['node'] = NODE): Uint8Array {
+    const config: ConfigKeymap = {
+        ...defaultConfig(IMAGES.gamepad.count),
+        actionBindings: [
+            { position: 0, action: { kind: 'none' } },
+            { position: 1, action: { kind: 'keyboard', usage: 4, mods: 2 } },
+            { position: 2, action: { kind: 'consumer', usage: 0xe9 } },
+            { position: 3, action: { kind: 'pointer', op: 1, code: 2, magnitude: 3 } },
+            { position: 4, action: { kind: 'system', action: 11 } },
+            { position: 5, action: { kind: 'output', action: 1, profile: 2 } },
+            { position: 6, action: { kind: 'lighting', action: 1, target: 0, hue: 10, sat: 20, val: 30 } },
+            { position: 7, action: { kind: 'device', action: 4, value: 800 } },
+            { position: 8, action: { kind: 'gamepadButton', button: 7 } },
+            { position: 9, action: { kind: 'gamepadHat', dir: 3 } },
+            { position: 10, action: { kind: 'gamepadAxis', axis: 1, value: -32767 } },
+        ],
+        ...(node ? { node } : {}),
+    }
+    const { blob, diagnostics } = buildRemapprBlob(config, { configVersion: 1, blocks: BLOCKS, axes: AXES })
+    expect(diagnostics.filter((d) => d.level === 'error')).toEqual([])
+    return blob
+}
+
+/** Table id → version and payload. */
+const tables = (blob: Uint8Array): Record<number, number[]> =>
+    Object.fromEntries(readBlobFrames(blob).frames.map((f) => [f.id, [f.version, ...blob.subarray(f.start, f.end)]]))
+
+/** TBL_PART as `part/id/channel` → value. */
+function partValues(blob: Uint8Array): Record<string, number> {
+    const [, , , ...b] = tables(blob)[TableId.Sensor] ?? []
+    const out: Record<string, number> = {}
+    for (let i = 0; i + 8 <= b.length; i += 8) out[`${b[i]}/${b[i + 1]}/${b[i + 2]}`] = b[i + 4]!
+    return out
+}
+
+async function open(
+    blob: Uint8Array,
+    o: { image?: Image; parts?: boolean; relay?: [number, number?]; build?: Partial<KeyboardBuild> } = {},
+) {
+    const image = o.image ?? 'gamepad'
+    const dev = new FakeConfigDevice({ active: blob })
+    const answer = (c: SeenCall): Uint8Array | undefined => {
+        if (c.ns === Namespace.SENSOR) return o.parts === false ? undefined : partsReply(c)
+        if (c.ns !== Namespace.COMMON) return undefined
+        const r = dev.handle(c.verb, c.arg ?? new Uint8Array())
+        return r.status === Status.OK ? r.data : undefined
+    }
+    const { rpc } = compositeRpc(image, answer)
+    const service = await buildKeyboardService(o.relay ? relayRpc(rpc, ...o.relay) : rpc, {
+        discovery: compositeDiscovery(image, { hasActive: true }),
+        deviceInfo: { name: 'K', firmware: 'remappr' },
+        capBits: 0,
+        ...o.build,
+    })
+    return { dev, service }
+}
+
+const edit = (doc: ConfigDevice, over: Partial<ConfigDevice>): ConfigDevice => ({ ...doc, ...over })
+
+describe('an unchanged composite config', () => {
+    it.each(['gamepad', 'undeclared'] as const)('is saved byte for byte, apart from its version (%s)', async (image) => {
+        const blob = stored()
+        const { dev, service } = await open(blob, { image })
+        expect(service.capabilities.readOnly).toBe(false)
+        await service.commit()
+        expect(dev.version).toBe(2)
+        const after = dev.active!.slice(0, blob.length)
+        after[8] = blob[8]!
+        expect(after).toEqual(blob)
+        expect(dev.active!.slice(blob.length).every((b) => b === 0)).toBe(true) // flash padding
+        expect(tables(blob)[TableId.Joystick]![0]).toBe(2)
+    })
+
+    it('leaves shaping its table does not set unset', async () => {
+        // The axis is named, TBL_PART says nothing: the device runs its defaults.
+        const { joystick: _j, ...rest } = NODE!
+        const blob = appendFrame(stored(rest), TableId.Joystick, 2, Uint8Array.of(0, 1, 0, 0))
+        const { dev, service } = await open(blob)
+        expect(service.device!.draft!.get()!.joystick).toEqual({ axes: [{ input: 0, out: 'x' }] })
+        await service.commit()
+        expect(tables(dev.active!)).toEqual(tables(blob))
+    })
+
+    it('a plain keyboard has no device view, reads and saves as before', async () => {
+        const blob = buildRemapprBlob(defaultConfig(IMAGES.keyboard.count), { configVersion: 1 }).blob
+        const { dev, service } = await open(blob, { image: 'keyboard' })
+        expect(service.device).toBeUndefined()
+        expect((service as RemapprKeyboardService).getNode()).toEqual({})
+        await service.commit()
+        expect(tables(dev.active!)).toEqual(tables(blob))
+    })
+})
+
+describe('service.device of a keyboard with a pointer and a gamepad', () => {
+    it('shows its two sections, button actions by button', async () => {
+        const { service } = await open(stored())
+        const doc = service.device!.draft!.get()!
+        expect(Object.keys(doc).sort()).toEqual(['joystick', 'kind', 'meta', 'mouse', 'personality', 'schemaVersion'])
+        expect(doc.mouse).toEqual(NODE!.mouse)
+        expect(doc.joystick).toEqual(NODE!.joystick)
+        expect(await service.device!.read()).toEqual({ config: doc, configVersion: 1, stored: true })
+        expect(service.kind).toBe('keyboard')
+        expect(service.controls).toBeUndefined()
+    })
+
+    it('saves a pointer change and a key in one commit', async () => {
+        const blob = stored()
+        const { dev, service } = await open(blob)
+        const draft = service.device!.draft!
+        const seen: (number | undefined)[] = []
+        draft.onChanged((d) => seen.push(d.mouse?.cpi))
+        expect(service.hasPendingChanges()).toBe(false)
+        draft.set(edit(draft.get()!, { mouse: { ...draft.get()!.mouse, cpi: 1600 } }))
+        expect(service.hasPendingChanges()).toBe(true)
+        expect(seen).toEqual([1600])
+        const [layer] = (await service.getKeymap()).layers
+        await service.setKey(layer!.id, 13, service.buildKeyAction(REMAPPR_KIND_KEYPRESS, [0x070004]))
+        await service.commit()
+        expect(dev.version).toBe(2)
+        expect(service.hasPendingChanges()).toBe(false)
+
+        const again = (await open(dev.active!)).service
+        expect(again.device!.draft!.get()!.mouse!.cpi).toBe(1600)
+        expect((await again.getKeymap()).layers[0]!.keys[13]!.kind).toBe(REMAPPR_KIND_KEYPRESS)
+        const [before, after] = [tables(blob), tables(dev.active!)]
+        for (const id of [TableId.Joystick, TableId.Sensor, TableId.ActionBinding]) expect(after[id]).toEqual(before[id])
+    })
+
+    it('drops a change on discard, and a set that changes nothing is none', async () => {
+        const { dev, service } = await open(stored())
+        const draft = service.device!.draft!
+        draft.set(draft.get()!)
+        expect(service.hasPendingChanges()).toBe(false)
+        expect(() => draft.set(edit(draft.get()!, { radio: { keepaliveMs: 60 } }))).toThrow(/radio settings are not in/)
+        expect(service.hasPendingChanges()).toBe(false)
+        draft.set(edit(draft.get()!, { joystick: { hatWays: 8 } }))
+        await service.discardChanges()
+        expect(service.hasPendingChanges()).toBe(false)
+        expect(draft.get()!.joystick).toEqual(NODE!.joystick)
+        expect(dev.version).toBe(1)
+    })
+
+    it("changes one stick's deadzone and nothing else; clearing it takes it away", async () => {
+        const blob = stored()
+        const { dev, service } = await open(blob)
+        const setInner = async (inner?: number): Promise<void> => {
+            const draft = service.device!.draft!
+            const doc = draft.get()!
+            const axes = doc.joystick!.axes!.map(({ inner: was, ...a }) =>
+                a.input === 2 ? { ...a, ...(inner ? { inner } : {}) } : { ...a, ...(was ? { inner: was } : {}) },
+            )
+            draft.set(edit(doc, { joystick: { ...doc.joystick, axes } }))
+            await service.commit()
+        }
+        const before = partValues(blob)
+        const [key] = Object.entries(before).find(([k, v]) => k.startsWith('2/') && k.endsWith('/0') && v === 8)!
+        await setInner(20)
+        expect(partValues(dev.active!)).toEqual({ ...before, [key]: 20 })
+        const others = ({ [TableId.Sensor]: _p, ...t }: Record<number, number[]>) => t
+        expect(others(tables(dev.active!))).toEqual(others(tables(blob)))
+        await setInner()
+        const again = (await open(dev.active!)).service.device!.draft!.get()!
+        expect(again.joystick!.axes![1]).toEqual({ input: 2, out: 'rx', invert: true, outer: 5 })
+        expect(tables(dev.active!)[TableId.Joystick]![0]).toBe(2)
+    })
+
+    it('removes the tables and the shaping of a cleared section', async () => {
+        const { dev, service } = await open(stored())
+        const { joystick: _j, mouse: _m, ...none } = service.device!.draft!.get()!
+        service.device!.draft!.set(none)
+        await service.commit()
+        const after = tables(dev.active!)
+        expect(after[TableId.Joystick]).toBeUndefined()
+        expect(after[TableId.Mouse]).toBeUndefined()
+        // Input 0 had no shaping of its own to lose; no stick entry is left.
+        expect(partValues(dev.active!)).toEqual({})
+        expect(after[TableId.ActionBinding]![1]).toBe(11) // the keys' own
+    })
+
+    it("takes a first stick setting (a calibration's deadzones) on a node with none", async () => {
+        const { dev, service } = await open(stored({ functions: NODE!.functions }))
+        const draft = service.device!.draft!
+        const axes = [
+            { input: 0, out: 'x' as const, radial: true, inner: 4, outer: 3 },
+            { input: 1, out: 'y' as const, radial: true, inner: 4, outer: 3 },
+        ]
+        draft.set(edit(draft.get()!, { joystick: { axes } }))
+        await service.commit()
+        expect(tables(dev.active!)[TableId.Joystick]![0]).toBe(2)
+        expect((await open(dev.active!)).service.device!.draft!.get()!.joystick).toEqual({ axes })
+    })
+
+    it('write() saves through the same commit', async () => {
+        const { dev, service } = await open(stored())
+        const doc = service.device!.draft!.get()!
+        expect(await service.device!.write(edit(doc, { mouse: { cpi: 400 } }))).toBe(2)
+        expect(dev.version).toBe(2)
+        expect((await service.device!.read()).config.mouse).toEqual({ cpi: 400 })
+    })
+
+    it('refuses a value out of range before sending anything', async () => {
+        const { dev, service } = await open(stored())
+        const draft = service.device!.draft!
+        draft.set(edit(draft.get()!, { joystick: { axes: [{ input: 0, out: 'x', inner: 150 }] } }))
+        await expect(service.commit()).rejects.toThrow(/joystick\.axes\.0/)
+        expect(dev.version).toBe(1)
+        expect(service.hasPendingChanges()).toBe(true)
+    })
+
+    it('opens read-only when the part list cannot be read, so no shaping moves', async () => {
+        const { service } = await open(stored(), { parts: false })
+        expect(service.capabilities.readOnlyReason).toMatch(/stick settings on this device could not be read/)
+        expect(service.device!.draft).toBeUndefined()
+        expect(service.device!.writable).toBe(false)
+        await expect(service.commit()).rejects.toThrow(/stick settings/)
+        // Without stick settings there is nothing to move: it stays editable.
+        const bare = (await open(stored({ functions: NODE!.functions }), { parts: false })).service
+        expect(bare.capabilities.readOnly).toBe(false)
+        const draft = bare.device!.draft!
+        draft.set(edit(draft.get()!, { joystick: { axes: [{ input: 0, out: 'x', inner: 9 }] } }))
+        await expect(bare.commit()).rejects.toThrow(/does not say where stick input 0 is/)
+    })
+
+    it.each([
+        ['a node behind the dongle', [7]],
+        ['a cluster member', [0, 2]],
+    ] as [string, [number, number?]][])('%s edits and saves the same way', async (_name, relay) => {
+        const { dev, service } = await open(stored(), { relay, build: { sharesTransport: true } })
+        const draft = service.device!.draft!
+        draft.set(edit(draft.get()!, { mouse: { cpi: 1200 } }))
+        await service.commit()
+        expect((await open(dev.active!)).service.device!.draft!.get()!.mouse).toEqual({ cpi: 1200 })
+    })
+
+    it('a sealed view shows the settings and takes none', async () => {
+        const { dev, service } = await open(stored(), { relay: [7], build: { readOnlyReason: 'sealed' } })
+        const { config } = await service.device!.read()
+        expect(config.joystick).toEqual(NODE!.joystick)
+        expect(service.device!.draft).toBeUndefined()
+        await expect(service.device!.write(edit(config, { mouse: { cpi: 1 } }))).rejects.toThrow(/sealed/)
+        expect(dev.version).toBe(1)
+    })
+})
+
+it('a keyboard document is never pushed as a device blob of its own', async () => {
+    const { buildRemapprDeviceBlob } = await import('../../config/compilers/remappr/device')
+    const doc: ConfigDevice = { schemaVersion: 1, kind: 'remappr.device', meta: { name: 'K' }, personality: 'keyboard' }
+    expect(() => buildRemapprDeviceBlob(doc, { configVersion: 1 })).toThrow(/saved with its keymap/)
+})

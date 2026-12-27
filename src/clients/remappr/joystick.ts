@@ -34,8 +34,10 @@ import {
     AXIS_CALIBRATION,
     AXIS_SETTINGS,
     type AxesChannel,
+    axesLayout,
     type AxesLayout,
 } from './axesLayout'
+import { listSensors, type SensorWire } from './sensor'
 import type {
     JoystickApi,
     JoystickAxisFlags,
@@ -69,6 +71,28 @@ const STEPS: Readonly<Record<JoystickCalStep, number>> = {
 export function servesJoystick(discovery: DiscoveryResult): boolean {
     // Provisional (ns_version 0): a newer layout must not be read as v0.
     return servesNamespace(discovery, Namespace.JOYSTICK)
+}
+
+/** Where the device keeps its analog inputs, read once from its part list
+ *  (GET_PARTS; a failed read is asked again next time). Undefined for
+ *  firmware without channels (PART ns_version 0) or without AXES parts. */
+export function axesOf(
+    rpc: RemapprRpc,
+    targetNode: number,
+): () => Promise<AxesLayout | undefined> {
+    let pending: Promise<AxesLayout | undefined> | null = null
+    const read = async (): Promise<AxesLayout | undefined> => {
+        const wire: SensorWire = {}
+        const parts = await listSensors(rpc, targetNode, wire)
+        return (wire.nsVersion ?? 0) >= 1 ? axesLayout(parts) : undefined
+    }
+    return () => {
+        pending ??= read().catch((e: unknown) => {
+            pending = null
+            throw e
+        })
+        return pending
+    }
 }
 
 /** One JOYSTICK verb, to the device itself or (`to`) a node behind the

@@ -5,6 +5,7 @@ import {
     fetchInputLayout,
     inputLayoutModel,
     keyboardInputs,
+    nodeBlocks,
     withInputLayout,
     readInputLayout,
     servesInputLayout,
@@ -442,7 +443,7 @@ describe('withInputLayout', () => {
         expect(withInputLayout(keys, undefined)).toBe(keys)
         const keysOnly = withInputLayout(keys, {
             form: 0,
-            entries: [entry({ cls: InputClass.KEY, position: 0 })],
+            entries: [entry({ cls: InputClass.KEY, inputId: 0, position: 0 })],
         })
         expect(keysOnly).toEqual(keys)
     })
@@ -494,6 +495,31 @@ describe('a keyboard with a trackball and gamepad controls (the firmware rigs)',
         // No two drawn keys on one place.
         const places = l.keys.filter((k) => !k.hidden).map((k) => `${k.x},${k.y}`)
         expect(new Set(places).size).toBe(places.length)
+    })
+
+    it('keeps a gamepad button the board forgot to declare, where the key layout has it', () => {
+        const { count, layout } = IMAGES.gamepad
+        const keys = keyRects(count).map(([x, y, w, h]) => ({ x, y, w, h }))
+        const input = { ...layout, entries: layout.entries.filter((e) => e.position !== POS.start) }
+        const blocks = nodeBlocks(input, ['keyboard', 'pointer', 'gamepad'], count)
+        const l = withInputLayout({ id: 0, name: 'x', keys }, input, blocks)
+        expect(l.keys[POS.start]).toEqual(keys[POS.start])
+        expect(l.keys.flatMap((k, p) => (k.hidden ? [p] : []))).toEqual([17, 18, 19, 20, 21])
+    })
+
+    it('finds the blocks around the plain buttons between them, and none it is not told of', () => {
+        const key = (position: number) => entry({ cls: InputClass.KEY, inputId: position, position })
+        // Keys 0-1, the pointer's 2-9, plain 10-11, the gamepad's 12-13.
+        const input = { form: 0, entries: [0, 1, 10, 11].map(key) }
+        expect(nodeBlocks(input, ['keyboard', 'pointer', 'gamepad'], 14)).toEqual({ pointer: 2, gamepad: 12 })
+        expect(nodeBlocks(input, ['keyboard', 'pointer'], 12)).toEqual({ pointer: 2 })
+        expect(nodeBlocks({ form: 0, entries: [0, 1].map(key) }, ['keyboard', 'gamepad'], 4)).toEqual({ gamepad: 2 })
+        expect(nodeBlocks(input, [], 14)).toEqual({})
+        expect(nodeBlocks(undefined, ['keyboard', 'pointer'], 14)).toEqual({})
+        expect(nodeBlocks(IMAGES.undeclared.layout, ['keyboard', 'pointer', 'gamepad'], 30)).toEqual({})
+        // A KEY the board itself declares at a ball button is not one of the keymap's.
+        const own = entry({ cls: InputClass.KEY, inputId: 14, position: 2 })
+        expect(nodeBlocks({ form: 0, entries: [...input.entries, own] }, ['keyboard', 'pointer'], 12)).toEqual({ pointer: 2 })
     })
 
     it('keeps a button declared at a position a d-pad before it would take', () => {

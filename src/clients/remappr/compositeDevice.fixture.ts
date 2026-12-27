@@ -21,6 +21,7 @@ import {
     type InputLayoutEntry,
     Namespace,
     parseLimits,
+    SensorVerb,
     Status,
 } from './protocol'
 import type { RemapprRpc } from './rpc'
@@ -106,7 +107,15 @@ export const IMAGES = {
     gamepad: {
         count: PAD_BASE + 8,
         layout: layout(...KEYS, ...BALL, ...PAD),
-        namespaces: [Namespace.MOUSE, Namespace.JOYSTICK],
+        namespaces: [Namespace.MOUSE, Namespace.JOYSTICK, Namespace.SENSOR],
+    },
+    /** The same on a board that declares no layout: every position is a key. */
+    undeclared: {
+        count: PAD_BASE + 8,
+        layout: layout(
+            ...keyRects(PAD_BASE + 8).map((r, p) => entry(InputClass.KEY, InputShape.KEY, p, r, p)),
+        ),
+        namespaces: [Namespace.MOUSE, Namespace.JOYSTICK, Namespace.SENSOR],
     },
 } as const
 
@@ -215,6 +224,14 @@ export function compositeRpc(
         close: async () => undefined,
     })
     return { rpc: rpc as unknown as RemapprRpc, calls }
+}
+
+/** GET_PARTS: a battery, then two analog parts of two channels each (the
+ *  rig's stick, and a second one no config entry names). */
+export const partsReply = ({ ns, verb }: SeenCall): Uint8Array | undefined => {
+    if (ns !== Namespace.SENSOR || verb !== SensorVerb.GET_SENSORS) return undefined
+    const part = (index: number, cls: number, channels: number) => [index, cls, 0, 0, channels, 0, 0, 0, 0, 0]
+    return Uint8Array.of(2, 3, 3, ...part(0, 1, 1), ...part(1, 4, 2), ...part(2, 4, 2))
 }
 
 /** Serve READ_CONFIG_CHUNK from `blob`. */

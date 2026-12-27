@@ -13,6 +13,7 @@ import {
     compositeRpc,
     type Image,
     IMAGES,
+    partsReply,
     POS,
     readsBlob,
     type SeenCall,
@@ -21,7 +22,7 @@ import { FakeConfigDevice } from './fakeConfigDevice.fixture'
 import { buildKeyboardService, type KeyboardBuild } from './keyboardBuild'
 import { mergeNodeBlob } from './nodeKeymap'
 import { REMAPPR_KIND_KEYPRESS } from './actions'
-import { Cmd, JoystickVerb, MouseVerb, Namespace } from './protocol'
+import { Cmd, JoystickVerb, MouseVerb, Namespace, SensorVerb } from './protocol'
 import { relayRpc } from './relayRpc'
 
 /** GET_MOTION_CONFIG: 50..26000 step 50, at 1600, curve, normal wheel. */
@@ -32,6 +33,7 @@ const RATE = Uint8Array.of(1, 0x0f, 0xe8, 3, 0, 0, 0xe8, 3)
 const answer = ({ ns, verb }: SeenCall): Uint8Array | undefined => {
     if (ns === Namespace.MOUSE) return verb === MouseVerb.GET_MOTION_CONFIG ? MOTION : new Uint8Array()
     if (ns === Namespace.JOYSTICK) return new Uint8Array()
+    if (ns === Namespace.SENSOR) return partsReply({ ns, verb }) ?? Uint8Array.of(1, 1, 1, 0, 0, 0, 0, 0)
     if (ns !== Namespace.COMMON) return undefined
     if (verb === Cmd.GET_RATE_LIMITS) return RATE
     if (verb === Cmd.SET_REPORT_RATE) return Uint8Array.of(0xf4, 1)
@@ -61,7 +63,7 @@ describe('live controls of a keyboard node', () => {
         const s = await service
         expect(s.kind).toBe('keyboard')
         expect(s.controls).toBeUndefined()
-        expect(s.device).toBeUndefined()
+        expect(s.device?.personality).toBe('keyboard')
         expect((await s.motion!.getConfig()).dpi).toBe(1600)
         await s.motion!.setDpi(800)
         expect(calls.at(-1)).toMatchObject({ ns: Namespace.MOUSE, verb: MouseVerb.SET_DPI })
@@ -69,7 +71,11 @@ describe('live controls of a keyboard node', () => {
             { controlId: 'stick:0', name: 'Left stick', x: 0, y: 1 },
         ])
         await s.joystick!.calibrate('begin')
-        expect(calls.at(-1)).toMatchObject({ ns: Namespace.JOYSTICK, verb: JoystickVerb.CALIBRATE })
+        // Calibration belongs to the analog parts, both of them.
+        expect(calls.slice(-2)).toMatchObject([
+            { ns: Namespace.SENSOR, verb: SensorVerb.RUN_PROCEDURE },
+            { ns: Namespace.SENSOR, verb: SensorVerb.RUN_PROCEDURE },
+        ])
         expect((await s.reportRate!.get()).supported).toEqual([125, 250, 500, 1000])
         expect(await s.reportRate!.set(500)).toBe(500)
     })
@@ -131,9 +137,11 @@ describe('live controls of a keyboard node', () => {
         await s.motion!.setDpi(800)
         await s.joystick!.setAxisMap(0, 1, { invert: false })
         await s.reportRate!.set(500)
-        expect(calls.map((c) => c.verb)).toEqual([
+        const isPartList = (c: SeenCall): boolean => c.ns === Namespace.SENSOR && c.verb === SensorVerb.GET_SENSORS
+        expect(calls.filter((c) => !isPartList(c)).map((c) => c.verb)).toEqual([
             MouseVerb.SET_DPI,
             JoystickVerb.SET_AXIS_MAP,
+            SensorVerb.SET_SETTING,
             Cmd.SET_REPORT_RATE,
         ])
         for (const c of calls) expect(c.opts).toMatchObject(to)

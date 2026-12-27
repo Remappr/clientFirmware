@@ -12,9 +12,12 @@ import {
 import { ProtocolError } from '../../errors'
 import type { PhysicalLayout } from '../../types'
 
-import type { DiscoveryResult } from './discovery'
+import type { NodeBlocks } from '../../config/positions'
+import type { AxesLayout } from './axesLayout'
+import { compositeFunctions, type DiscoveryResult } from './discovery'
 import { fetchPhysicalLayouts } from './geometry'
-import { type InputLayout, readInputLayout, withInputLayout } from './inputLayout'
+import { type InputLayout, nodeBlocks, readInputLayout, withInputLayout } from './inputLayout'
+import { axesOf } from './joystick'
 import {
     buildReadChunkArg,
     Cmd,
@@ -23,6 +26,7 @@ import {
     statusName,
 } from './protocol'
 import { type RemapprRpc, RELAY_READ_RETRIES } from './rpc'
+import { servesSensor } from './sensor'
 
 // Direct legacy frame: 64 − 6-byte response header = 58 blob bytes per reply.
 // A universal reply adds a 0xE2 tag + 8-byte UCH, so it only fits
@@ -188,6 +192,11 @@ export interface LoadedConfig {
     configVersion: number
     layouts: PhysicalLayout[]
     activeLayoutId: number
+    /** Where a pointer's and a gamepad's buttons start in the config's keys
+     *  (a keyboard that has either); a save compiles with the same. */
+    blocks?: NodeBlocks
+    /** Where the device keeps its analog inputs, when it has a gamepad. */
+    axes?: AxesLayout
     /** The input layout as read, where the device serves one. */
     inputs?: InputLayout
     maxLayers: number
@@ -216,33 +225,20 @@ export async function loadDeviceConfig(
         targetNode: target,
         maxUnsealedChunk: discovery.limits?.maxUnsealedChunk,
     })
-    const decoded =
-        blob.length > 0
-            ? decodeRemapprBlob(blob)
-            : { code: DecodeCode.MISSING as number }
-
-    let config: ConfigKeymap | null = null
-    let configVersion = discovery.deviceInfo.configVersion
-    if (
-        decoded.code === DecodeCode.OK &&
-        'config' in decoded &&
-        decoded.config
-    ) {
-        config = decoded.config
-        configVersion = decoded.configVersion ?? configVersion
-    }
-    const unreadable =
-        blob.length > 0 && !config
-            ? `The keymap on this device could not be read (${decodeCodeLabel(decoded.code)}), ` +
+    const first = blob.length > 0 ? decodeRemapprBlob(blob) : undefined
+    let read = first?.code === DecodeCode.OK ? first : undefined
+    let unreadable =
+        first && !read?.config
+            ? `The keymap on this device could not be read (${decodeCodeLabel(first.code)}), ` +
               'so it is shown read-only: saving would overwrite it.'
             : undefined
 
-    const fallbackCount = config?.layers[0]?.bindings.length ?? 0
     const geometry = await fetchPhysicalLayouts(rpc, {
         protoMax: discovery.protoMax,
-        fallbackKeyCount: fallbackCount,
+        fallbackKeyCount: read?.config?.layers[0]?.bindings.length ?? 0,
         targetNode: target,
     })
+    const keyCount = geometry.layouts[0]?.keys.length ?? 0
 
     // Knobs and parts (a screen, a fader) the device declares beside its keys.
     const inputs = await readInputLayout(
@@ -250,10 +246,31 @@ export async function loadDeviceConfig(
         discovery.personality?.namespaces,
         target,
     )
-    const layouts = geometry.layouts.map((l) => withInputLayout(l, inputs))
+    const functions = compositeFunctions(discovery)
+    const blocks = nodeBlocks(inputs, functions ?? [], keyCount)
+    const layouts = geometry.layouts.map((l) => withInputLayout(l, inputs, blocks))
 
-    const keyCount = geometry.layouts[0]?.keys.length ?? 0
-    config = config ? withPositions(config, keyCount) : defaultConfig(keyCount)
+    // A pointer's and a gamepad's settings read right only with what the device
+    // says about itself. In a cluster keymap (more keys than its own) the
+    // positions are the cluster's: its button actions stay `actionBindings`.
+    let axes: AxesLayout | undefined
+    const own = (read?.config?.keyboard.keys.length ?? 0) <= keyCount ? blocks : {}
+    if (read?.config && functions) {
+        if (functions.includes('gamepad') && servesSensor(discovery)) {
+            try {
+                axes = await axesOf(rpc, target)()
+            } catch {
+                // Guessing which stick a stored setting is for could move it.
+                if (read.config.node?.joystick?.axes)
+                    unreadable =
+                        'The stick settings on this device could not be read, so it is shown read-only: ' +
+                        'saving could change them. Reconnect it to try again.'
+            }
+        }
+        read = decodeRemapprBlob(blob, { functions, blocks: own, ...(axes ? { axes } : {}) })
+    }
+    const config = read?.config ? withPositions(read.config, keyCount) : defaultConfig(keyCount)
+    const configVersion = read?.configVersion ?? discovery.deviceInfo.configVersion
 
     // The device's own capacity (GET_KEYMAP_BOUNDS); the old guesses only for
     // a device that did not answer it.
@@ -271,6 +288,8 @@ export async function loadDeviceConfig(
         ...(inputs ? { inputs } : {}),
         maxLayers,
         ...(unreadable ? { unreadable } : {}),
-        ...(decoded.code === DecodeCode.OK ? { deviceBlob: blob } : {}),
+        ...(read ? { deviceBlob: blob } : {}),
+        ...(functions ? { blocks: own } : {}),
+        ...(axes ? { axes } : {}),
     }
 }

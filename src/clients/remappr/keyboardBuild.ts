@@ -6,10 +6,9 @@ import type { DeviceInfo } from '../../types'
 import { discoverCapabilities } from './capabilities'
 import { buildClusterApi } from './clusterView'
 import { loadDeviceConfig } from './configRead'
-import { axesOf } from './deviceServices'
-import { type DiscoveryResult, servesNamespace, verbServed } from './discovery'
+import { compositeFunctions, type DiscoveryResult, verbServed } from './discovery'
 import { buildHostValuesApi, servesHost } from './hostValues'
-import { buildJoystickApi, servesJoystick } from './joystick'
+import { axesOf, buildJoystickApi } from './joystick'
 import { joystickApi, joystickInputs } from './joystickControls'
 import { buildMouseMotionApi } from './mouse'
 import { Cap, Cmd, Namespace } from './protocol'
@@ -52,10 +51,7 @@ export async function buildKeyboardService(
     const sensor = servesSensor(discovery) ? buildSensorApi(rpc, { writable }) : undefined
     // A keymap this client cannot read makes the whole view read-only.
     const live = writable && !loaded.unreadable
-    // Its pointer and gamepad, by the namespaces it LISTS: the pointer function
-    // bit is set for mouse keys too, and firmware without a list has neither.
-    const pointer = servesNamespace(discovery, Namespace.MOUSE)
-    const gamepad = servesJoystick(discovery)
+    const functions = compositeFunctions(discovery)
     const rated = verbServed(discovery, Namespace.COMMON, Cmd.GET_RATE_LIMITS) === 'yes'
     const has = (cap: number): boolean => capBits !== null && (capBits & cap) !== 0
 
@@ -89,8 +85,10 @@ export async function buildKeyboardService(
         ...(discovery.blePeer ? { blePeer: true } : {}),
         hwCaps: discovery.personality?.hwCaps,
         sensor,
-        ...(pointer ? { motion: buildMouseMotionApi(rpc, { writable: live }) } : {}),
-        ...(gamepad
+        ...(loaded.blocks ? { blocks: loaded.blocks } : {}),
+        ...(loaded.axes ? { axes: loaded.axes } : {}),
+        ...(functions?.includes('pointer') ? { motion: buildMouseMotionApi(rpc, { writable: live }) } : {}),
+        ...(functions?.includes('gamepad')
             ? {
                   joystick: joystickApi(
                       buildJoystickApi(rpc, {
