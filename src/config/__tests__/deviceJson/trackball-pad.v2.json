@@ -40,7 +40,7 @@
     "fn": {"keys": ["1", "2", "3"], "rgb": {"0": "#ff0000", "8": "#00ff00"}}
   },
   "holdTaps": {"hrm": {"flavor": "balanced", "holdTriggerKeyPositions": [2, 7]}},
-  "combos": [{"keys": [4, 9], "do": "Tab"}],
+  "combos": [{"keys": [4, 8], "do": "Tab"}],
   "actionBindings": [{"position": 0, "action": {"kind": "gamepadAxis", "axis": 2, "value": -32767}}],
   "lighting": {"perKey": {"10": "#0000ff"}},
   "mouse": {"cpi": 1600, "buttonActions": {"3": "dpiCycle"}},

@@ -29,7 +29,6 @@ import {
 } from '../../compiler'
 import type {
     CanonAction,
-    CanonSemanticAction,
     ConfigClusterSide,
     ConfigKeymap,
 } from '../../types'
@@ -67,9 +66,6 @@ import {
     LinkProfileId,
     hexToBytes,
     type SliderRecord,
-    ACT_GAMEPAD_AXIS,
-    ACT_GAMEPAD_BUTTON,
-    ACT_GAMEPAD_HAT,
     type ActionBindingRecord,
     type ClusterNodeRecord,
     type ClusterSideRecord,
@@ -87,7 +83,7 @@ import {
 } from './blobWriter'
 import { AUTOCORRECT_MAX_TYPO, encodeAutocorrectDictionary } from './autocorrect'
 import { appendFrame, carryUnmodeledTables, type ClusterKeyPlan } from './carry'
-import { DecodeCode, raiseSemanticAction, readBlobFrames } from './decode'
+import { DecodeCode, lowerSemanticAction, raiseSemanticAction, readBlobFrames } from './decode'
 import {
     DEF_DIR_VERSION,
     DEF_NO_REF,
@@ -137,6 +133,8 @@ import { mergePartEntries, sensorEntries } from './sensor'
 import { type MatrixField, type MatrixFold, matrixPartEntries } from './matrix'
 import type { SensorInfo } from '../../../devices/types'
 import { clusterSidesFor } from './boardSides'
+import { actionText } from '../../actionText'
+import { MOUSE_BUTTON_NAMES } from '../../deviceFields'
 import { checkButtonOrder, type NodeBlocks, nodeFunctions } from '../../positions'
 import {
     Feature,
@@ -682,57 +680,6 @@ function modsToMask(mods: Modifier[]): number {
     let mask = 0
     for (const m of mods) mask |= 1 << MODIFIERS.indexOf(m)
     return mask & 0xff
-}
-
-// §F: pack a CanonSemanticAction into the 8-byte {kind, code, arg0, arg1} wire
-// record — mirrors the inline constructors in the firmware's action.h so the two
-// sides pack identically. The numeric fields are already raw wire values.
-// pattern-check: skip tiny pure semantic-action→wire-record packer, mirrors action.h
-function lowerSemanticAction(a: CanonSemanticAction): {
-    kind: number
-    code: number
-    arg0: number
-    arg1: number
-} {
-    switch (a.kind) {
-        case 'none':
-            return { kind: 0, code: 0, arg0: 0, arg1: 0 }
-        case 'keyboard':
-            return { kind: 1, code: a.usage, arg0: a.mods ?? 0, arg1: 0 }
-        case 'consumer':
-            return { kind: 2, code: a.usage, arg0: 0, arg1: 0 }
-        case 'pointer':
-            return {
-                kind: 3,
-                code: a.op,
-                arg0: a.code ?? 0,
-                arg1: a.magnitude ?? 0,
-            }
-        case 'system':
-            return { kind: 4, code: a.action, arg0: 0, arg1: 0 }
-        case 'output':
-            return {
-                kind: 5,
-                code: a.action,
-                arg0: a.profile ?? OUTPUT_NO_PROFILE,
-                arg1: 0,
-            }
-        case 'lighting':
-            return {
-                kind: 6,
-                code: a.action | (a.target << 8),
-                arg0: a.hue ?? 0,
-                arg1: (a.sat ?? 0) | ((a.val ?? 0) << 8),
-            }
-        case 'device':
-            return { kind: 7, code: a.action, arg0: a.value ?? 0, arg1: 0 }
-        case 'gamepadButton':
-            return { kind: ACT_GAMEPAD_BUTTON, code: a.button, arg0: 0, arg1: 0 }
-        case 'gamepadHat':
-            return { kind: ACT_GAMEPAD_HAT, code: a.dir, arg0: 0, arg1: 0 }
-        case 'gamepadAxis':
-            return { kind: ACT_GAMEPAD_AXIS, code: a.axis, arg0: a.value & 0xffff, arg1: 0 }
-    }
 }
 
 // ZMK hold-tap flavor string → remappr_th_flavor. When no flavor is set, fall
@@ -1598,6 +1545,43 @@ function checkRules(
     })
 }
 
+/** A key as a user finds it: its position, and which button or letter it is. */
+function keyText(config: ConfigKeymap, blocks: NodeBlocks, position: number): string {
+    const pointer = MOUSE_BUTTON_NAMES[position - (blocks.pointer ?? Infinity)]
+    const pad = position - (blocks.gamepad ?? Infinity)
+    const base = config.layers[0]?.bindings[position]
+    const what = pointer
+        ? `mouse button: ${pointer}`
+        : pad >= 0
+          ? `gamepad button ${pad + 1}`
+          : base?.type === 'key_press'
+            ? actionText(base)
+            : undefined
+    return `key ${position}${what ? ` (${what})` : ''}`
+}
+
+/** An error for each combo on a key with a direct action: that action takes the
+ *  key before a combo sees it, and the firmware refuses such a config. */
+export function checkDirectCombos(
+    config: ConfigKeymap,
+    direct: ReadonlySet<number>,
+    blocks: NodeBlocks,
+    diag: DiagnosticBag,
+): void {
+    ;(config.combos ?? []).forEach((c, ci) => {
+        for (const k of new Set(c.keys)) {
+            if (!direct.has(k)) continue
+            const key = keyText(config, blocks, k)
+            diag.error(
+                `Combo "${c.name || ci + 1}" uses ${key}, which has a direct action, so the combo could never ` +
+                    'fire: take that key out of the combo, or remove its direct action',
+                ['combos', ci, 'keys'],
+                { entity: `combos:${ci}`, field: 'keys' },
+            )
+        }
+    })
+}
+
 /** The alternate-repeat pairs to write, after the checks the firmware makes:
  *  keyboard usages 1..255, two different keys, each key in one pair only. */
 function checkAltRepeat(
@@ -1824,6 +1808,9 @@ export interface RemapprBlobOpts {
     blocks?: NodeBlocks
     /** Where the device keeps its analog inputs; default: from `parts`. */
     axes?: AxesLayout
+    /** Positions with a direct action that `config` does not hold: a mouse or
+     *  joystick keeps them in its device document. */
+    direct?: ReadonlySet<number>
 }
 
 /** `config` with the button actions of its pointer and gamepad as
@@ -1929,7 +1916,8 @@ function encodeBlob(
     const onKeyboard = functions.includes('keyboard')
     const whole = config.board && !config.board.sides?.length && !config.keyboard.keys.some((k) => k.side !== undefined)
     const plan = functions.length > 1 && whole ? checkButtonOrder(config, diag) : undefined
-    const ofBlocks = onKeyboard ? blockActions(config, opts.blocks ?? plan ?? {}, numPositions, diag) : []
+    const blocks = opts.blocks ?? plan ?? {}
+    const ofBlocks = onKeyboard ? blockActions(config, blocks, numPositions, diag) : []
 
     if (numLayers === 0) diag.error('keymap has no layers', ['layers'])
     if (numPositions === 0) diag.error('keyboard has no keys', ['keyboard', 'keys'])
@@ -2539,6 +2527,8 @@ function encodeBlob(
             'node',
             'joystick',
         ])
+    const direct = [...actionBindings, ...joyActions].map((b) => b.position)
+    checkDirectCombos(config, new Set([...direct, ...(opts.direct ?? [])]), blocks, diag)
     if (actionBindings.length > 0)
         builder.actionBindingTable(numPositions, actionBindings)
     else if (joyActions.length > 0) builder.actionBindingTable(JOYSTICK_ACTION_POSITIONS, joyActions)

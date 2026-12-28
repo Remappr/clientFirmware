@@ -1060,7 +1060,7 @@ export function deviceSettingsFromDeviceJson(raw: unknown): unknown {
         kind: 'remappr.device',
         meta: { name: String(v.name ?? ''), ...pick(v, ['author', 'version', 'description']) },
         personality: filePersonality(node),
-        ...pick(v, ['dongle', 'radio', 'power', 'displays']),
+        ...pick(v, ['actionBindings', 'dongle', 'radio', 'power', 'displays']),
         ...(isObj(node) && node.update !== undefined ? { update: node.update } : {}),
         ...(v.mouse !== undefined ? { mouse: buttonActionsFromV2(v.mouse, 'mouse') } : {}),
         ...(v.joystick !== undefined ? { joystick: buttonActionsFromV2(v.joystick, 'joystick') } : {}),
@@ -1077,7 +1077,7 @@ export function deviceSettingsToDeviceJson(d: Obj): Obj {
     const meta = (d.meta ?? {}) as Obj
     const out: Obj = { remappr: 2, name: meta.name, ...pick(meta, ['author', 'version', 'description']) }
     out.node = { personality: d.personality, ...(d.update !== undefined ? { update: d.update } : {}) }
-    Object.assign(out, pick(d, ['dongle', 'radio', 'power', 'displays']))
+    Object.assign(out, pick(d, ['actionBindings', 'dongle', 'radio', 'power', 'displays']))
     if (d.mouse !== undefined) out.mouse = buttonActionsToV2(d.mouse)
     if (d.joystick !== undefined) out.joystick = buttonActionsToV2(d.joystick)
     if (isObj(d.sensor)) {

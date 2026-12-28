@@ -22,6 +22,7 @@ import type {
     ConfigUpdateSettings,
 } from '../../types'
 import {
+    type ActionBindingRecord,
     BLOB_READER_VERSION,
     BlobBuilder,
     DONGLE_FLAG_NKRO,
@@ -39,6 +40,9 @@ import {
     FrameOverrun,
     DecodeCode,
     type DecodeCodeValue,
+    lowerSemanticAction,
+    raiseSemanticAction,
+    readActionRecords,
     readBlobFrames,
     type TableFrame,
 } from './decode'
@@ -75,6 +79,32 @@ import {
 
 type DevicePersonality = ConfigDevice['personality']
 
+/** The TBL_ACTION_BINDING records of a mouse or joystick document. */
+function actionRecords(config: ConfigDevice): ActionBindingRecord[] {
+    return [
+        ...(config.mouse ? mouseActionRecords(config.mouse) : []),
+        ...(config.joystick ? joystickActionRecords(config.joystick) : []),
+        ...(config.actionBindings ?? []).map((b) => ({ position: b.position, ...lowerSemanticAction(b.action) })),
+    ].sort((a, b) => a.position - b.position)
+}
+
+/** The stored actions `buttonActions` has no word for (a media key, a key
+ *  press): kept in the document, or a save would drop them.
+ *  shortcut: an action kind newer than this client is still left out, add it to
+ *  CanonSemanticAction when the firmware gets one. */
+function otherActions(
+    bytes: Uint8Array,
+    t: TableFrame,
+    buttonActions: readonly (object | null)[] | undefined,
+): Pick<ConfigDevice, 'actionBindings'> {
+    const actionBindings = readActionRecords(bytes, t)
+        .filter((r) => !buttonActions?.[r.position])
+        .map((r) => ({ kind: r.kind, position: r.position, action: raiseSemanticAction(r.kind, r.code, r.arg0, r.arg1) }))
+        .filter((b) => lowerSemanticAction(b.action).kind === b.kind)
+        .map(({ position, action }) => ({ position, action }))
+    return actionBindings.length ? { actionBindings } : {}
+}
+
 function dongleSetBits(d: DongleSettings): number {
     const fields: [unknown, number][] = [
         [d.nkro, DongleSet.nkro],
@@ -108,10 +138,6 @@ function addJoystick(
 ): SensorTableEntry[] {
     const { table, parts } = joystickTables(j, axes)
     if (table) builder.joystickTable(table)
-    const actions = joystickActionRecords(j)
-    if (actions.length) {
-        builder.actionBindingTable(JOYSTICK_ACTION_POSITIONS, actions)
-    }
     return parts
 }
 
@@ -154,14 +180,16 @@ export function buildRemapprDeviceBlob(
     if (config.dongle) addDongle(builder, config.dongle)
     const mouse = config.mouse ? mouseRecord(config.mouse) : undefined
     if (mouse) builder.mouseTable(mouse)
-    const actions = config.mouse ? mouseActionRecords(config.mouse) : []
-    if (actions.length) builder.actionBindingTable(MOUSE_ACTION_POSITIONS, actions)
+    const actions = actionRecords(config)
+    const isJoystick = config.personality === 'joystick'
+    if (actions.length && !isJoystick) builder.actionBindingTable(MOUSE_ACTION_POSITIONS, actions)
     const radio = config.radio ? radioRecord(config.radio) : undefined
     if (radio) builder.radioTable(radio)
     const sensor = deviceSensorEntries(config.sensor, opts.sensors).entries
     const axes = config.joystick
         ? addJoystick(builder, config.joystick, opts.axes)
         : []
+    if (actions.length && isJoystick) builder.actionBindingTable(JOYSTICK_ACTION_POSITIONS, actions)
     const shown = displaySettingEntries(config.displays, opts.sensors).entries
     const parts = mergePartEntries(sensor, shown, axes)
     if (parts.length) builder.sensorTable(parts)
@@ -192,6 +220,8 @@ export interface DeviceDecodeResult {
     /** The joystick's settings (a joystick blob with TBL_JOYSTICK or button
      *  actions). */
     joystick?: ConfigJoystick
+    /** Direct actions of a mouse or joystick that its `buttonActions` cannot say. */
+    actionBindings?: ConfigDevice['actionBindings']
     /** Firmware update settings (a blob that carries TBL_UPDATE). */
     update?: ConfigUpdateSettings
     /** The sensor's settings (a mouse blob that carries TBL_SENSOR). */
@@ -247,7 +277,7 @@ export interface DeviceDecodeOpts {
 }
 type DeviceTables = Pick<
     DeviceDecodeResult,
-    'dongle' | 'mouse' | 'radio' | 'joystick' | 'sensor' | 'power' | 'displays'
+    'dongle' | 'mouse' | 'radio' | 'joystick' | 'actionBindings' | 'sensor' | 'power' | 'displays'
 >
 
 /** TBL_DISPLAY, or a decode code; {} when absent. */
@@ -329,6 +359,7 @@ function decodeMouseTables(
         const buttonActions = readMouseActions(bytes, at)
         if (typeof buttonActions === 'string') return DecodeCode.TABLE_FRAME
         if (buttonActions) out.mouse = { ...out.mouse, buttonActions }
+        Object.assign(out, otherActions(bytes, at, buttonActions))
     }
     const rt = table(TableId.Radio)
     if (rt) {
@@ -384,13 +415,15 @@ function decodeJoystickTables(
     let joystick = decodeJoystickTable(bytes, table, opts)
     if (typeof joystick === 'number') return joystick
     const at = table(TableId.ActionBinding)
+    let others = {}
     if (at) {
         if (at.version !== 1) return DecodeCode.TABLE_VER
         const buttonActions = readJoystickActions(bytes, at)
         if (typeof buttonActions === 'string') return DecodeCode.TABLE_FRAME
         if (buttonActions) joystick = { ...joystick, buttonActions }
+        others = otherActions(bytes, at, buttonActions)
     }
-    return withShared(bytes, table, joystick ? { joystick } : {})
+    return withShared(bytes, table, { ...(joystick ? { joystick } : {}), ...others })
 }
 
 const TABLES_BY_PERSONALITY: Record<

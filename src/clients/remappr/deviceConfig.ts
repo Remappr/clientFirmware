@@ -28,6 +28,7 @@ import {
     type NodeCompileOpts,
     type NodeKeymapRead,
     readNodeKeymap,
+    refuseDirectCombos,
 } from './nodeKeymap'
 
 import { readConfigBlob } from './configRead'
@@ -288,7 +289,7 @@ export function buildDeviceConfigApi(
                 `the device holds a ${decoded.personality} config, not a ${target.personality} one`,
             )
         }
-        const { dongle, mouse, radio, joystick, sensor, power, displays } = decoded
+        const { dongle, mouse, radio, joystick, actionBindings, sensor, power, displays } = decoded
         const keymap = target.personality === 'dongle' ? {} : readNodeKeymap(blob)
         return {
             ...keymap,
@@ -298,6 +299,7 @@ export function buildDeviceConfigApi(
                 ...(mouse ? { mouse } : {}),
                 ...(radio ? { radio } : {}),
                 ...(joystick ? { joystick } : {}),
+                ...(actionBindings ? { actionBindings } : {}),
                 ...(sensor ? { sensor } : {}),
                 ...(power ? { power } : {}),
                 ...(displays ? { displays } : {}),
@@ -371,6 +373,8 @@ export function buildDeviceConfigApi(
         const refusal = !opts.keymap && original ? keymapCarryRefusal(original) : undefined
         if (refusal) throw new ProtocolError(`The settings cannot be saved: ${refusal}`)
         const { keymap: doc, ...compile } = opts
+        // The device's own keymap too: a new direct action may land on its combo.
+        refuseDirectCombos(doc ?? (original ? readNodeKeymap(original).keymap : undefined), parsed.data)
         const keymap = doc
             ? compileNodeKeymap(doc, {
                   ...compile,

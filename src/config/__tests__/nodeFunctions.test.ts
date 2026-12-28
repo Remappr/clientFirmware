@@ -131,7 +131,7 @@ describe('a keyboard, trackball and gamepad file', () => {
         expect(c.board!.buttons!.map((b) => b.key)).toEqual([12, 4, 5, 7, 13, 14, 15])
         expect(c.layers[0].bindings[7]).toMatchObject({ type: 'key_press' })
         expect(c.layers[0].bindings.map((b, i) => (b.type === 'transparent' ? -1 : i)).filter((i) => i >= 0)).toEqual([0, 1, 2, 3, 7, 12, 14])
-        expect(c.combos![0].keys).toEqual([4, 14])
+        expect(c.combos![0].keys).toEqual([4, 13])
         expect(c.holdTaps![0].holdTriggerKeyPositions).toEqual([2, 12])
         expect(c.layers[1].rgb).toEqual({ 0: '#ff0000', 13: '#00ff00' })
         expect(c.keyboard.lighting!.perKey).toEqual({ 15: '#0000ff' })

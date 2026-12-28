@@ -10,7 +10,7 @@ import type { DeviceConfigApi } from '../../service'
 
 const SECTIONS = ['mouse', 'joystick'] as const
 /** Kept with the rest of the keyboard's config, or not a keyboard's at all. */
-const OTHERS = ['dongle', 'radio', 'sensor', 'power', 'displays', 'update'] as const
+const OTHERS = ['actionBindings', 'dongle', 'radio', 'sensor', 'power', 'displays', 'update'] as const
 
 /** What the view needs of the keyboard service. */
 export interface NodeSettingsHost {

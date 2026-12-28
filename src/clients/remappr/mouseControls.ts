@@ -48,6 +48,7 @@ import {
     type MotionConfig,
     type RateLimits,
 } from './protocol'
+import { dropReplaced } from './nodeKeymap'
 import { sensorWireValue } from './sensorRegistry'
 
 /** Control id → HID button index (bit of the button report). */
@@ -428,9 +429,11 @@ export function applyMouseBinding(
             ? (binding as WheelBinding).click
             : (binding as ButtonBinding).a
     const dev = devAction(a)
-    return withMouse({
+    const next = withMouse({
         ...doc.mouse,
         buttonActions: withAction(doc.mouse?.buttonActions, i, dev),
         buttonMap: remap(doc.mouse?.buttonMap, i, dev ? i : indexOf(a)),
     })
+    // The wheel's other settings come with its click: that one is no new action.
+    return dropReplaced(next, (p) => p === i && a !== buttonAction(doc.mouse, i))
 }

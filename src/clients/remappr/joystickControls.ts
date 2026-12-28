@@ -44,6 +44,7 @@ import {
     type InputLayout,
     type InputNaming,
 } from './inputLayout'
+import { dropReplaced } from './nodeKeymap'
 import {
     INPUT_NONE,
     InputClass,
@@ -609,7 +610,8 @@ export function applyJoystickBinding(
     const apply = APPLY[kindOf(id)]
     if (!e || !apply) return doc
     const next = apply(doc.joystick ?? {}, e, id, binding, hatPositions(inputs))
-    return { ...doc, joystick: compact(next) }
+    const action = (j: ConfigJoystick | undefined, p: number) => JSON.stringify(j?.buttonActions?.[p] ?? null)
+    return dropReplaced({ ...doc, joystick: compact(next) }, (p) => action(next, p) !== action(doc.joystick, p))
 }
 
 // ---- live input ---------------------------------------------------------------

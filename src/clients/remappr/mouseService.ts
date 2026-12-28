@@ -48,7 +48,6 @@ import {
 import type { InputLayout } from './inputLayout'
 import { isNodeDeviceConfigApi, type NodeConfigSnapshot } from './deviceConfig'
 import {
-    directPositions,
     type NodeButtonMapApi,
     NodeKeymap,
     type NodeKeymapOpts,
@@ -192,7 +191,7 @@ export class RemapprMouseService extends KeylessServiceBase {
                 ...deps.node,
                 name: deps.deviceInfo.name,
                 writable: editable,
-                direct: () => directPositions(this.draft?.mouse?.buttonActions),
+                device: () => this.draft,
                 onChange: () => this.refreshPending(),
             })
             this.behaviorEditing = this.keymap.behaviorEditing
@@ -260,13 +259,14 @@ export class RemapprMouseService extends KeylessServiceBase {
     }
 
     /** Back to the firmware defaults: a document without mouse, radio or
-     *  sensor settings, written at once. */
+     *  sensor settings and direct actions, written at once. */
     override resetSettings(): Promise<void> {
         return this.queued(async () => {
             await this.load()
             if (!this.stored) return
             const {
                 mouse: _mouse,
+                actionBindings: _actions,
                 radio: _radio,
                 sensor: _sensor,
                 ...defaults

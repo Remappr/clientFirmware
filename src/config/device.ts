@@ -43,8 +43,11 @@
 // sit inside its board's range, which only the device knows (GET_MOTION_CONFIG).
 import { deviceSettingsFromDeviceJson, isDeviceSettingsJson } from './deviceJson'
 import type { DeviceForm } from '../devices/types'
+import { JOYSTICK_ACTION_POSITIONS } from './compilers/remappr/joystick'
+import { MOUSE_ACTION_POSITIONS } from './compilers/remappr/mouse'
 import { z } from 'zod'
 import {
+    ActionBindingSchema,
     DeviceSensorSchema,
     JoystickSchema,
     MouseSchema,
@@ -80,6 +83,13 @@ export const DeviceConfigSchema = z
         mouse: MouseSchema.optional(),
         radio: RadioSettingsSchema.optional(),
         joystick: JoystickSchema.optional(),
+        actionBindings: z
+            .array(ActionBindingSchema)
+            .optional()
+            .describe(
+                'Direct actions `buttonActions` has no name for, such as a media key, by button position ' +
+                    '(a mouse or a joystick). One action per button.',
+            ),
         sensor: DeviceSensorSchema.optional(),
         power: PowerSettingsSchema.optional(),
         displays: DisplaysSchema.optional(),
@@ -89,8 +99,8 @@ export const DeviceConfigSchema = z
         // A section another device reads would be silently ignored: refuse it.
         const own: Record<string, string[]> = {
             dongle: ['dongle'],
-            mouse: ['mouse', 'radio', 'sensor', 'power', 'displays'],
-            joystick: ['joystick', 'power', 'displays'],
+            mouse: ['mouse', 'actionBindings', 'radio', 'sensor', 'power', 'displays'],
+            joystick: ['joystick', 'actionBindings', 'power', 'displays'],
             keyboard: ['mouse', 'joystick'],
         }
         const sections = [
@@ -98,6 +108,7 @@ export const DeviceConfigSchema = z
             'mouse',
             'radio',
             'joystick',
+            'actionBindings',
             'sensor',
             'power',
             'displays',
@@ -111,6 +122,19 @@ export const DeviceConfigSchema = z
                 })
             }
         }
+        // The device refuses a button it does not have, or one with two actions.
+        const buttons = d.personality === 'joystick' ? JOYSTICK_ACTION_POSITIONS : MOUSE_ACTION_POSITIONS
+        const taken = new Set((d.mouse ?? d.joystick)?.buttonActions?.flatMap((a, i) => (a ? [i] : [])))
+        d.actionBindings?.forEach(({ position }, i) => {
+            const message =
+                position >= buttons
+                    ? `button ${position} is past the last one (${buttons} buttons)`
+                    : taken.has(position)
+                      ? `button ${position} has two direct actions: keep one`
+                      : undefined
+            if (message) ctx.addIssue({ code: 'custom', path: ['actionBindings', i], message })
+            taken.add(position)
+        })
     })
     .describe('Config for a Remappr device that is not a keyboard, or the pointer and gamepad of one that is.')
 
