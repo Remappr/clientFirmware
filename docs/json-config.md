@@ -250,12 +250,18 @@ They do not affect the keymap blob yet; each is consumed by a later phase.
   mouse or gamepad action. The other way round, `board.sensor` needs `pointer`
   and `board.analogAxes` needs `gamepad`.
   - Each USB interface takes one IN endpoint. All three functions need seven: an
-    nRF52840 has seven, an STM32U5A5 eight; an STM32U575 has five and is
-    refused. The pointer's and the gamepad's own interfaces are never dropped
-    (`gamepad` is a name in `board.usb.interfaces` too). Leaving out `nkro`,
-    `consumer` or `system` while `keyboard` stays does not compile yet: the
-    firmware builds each of them as soon as its node exists, even a disabled
-    one. So a pointer does not fit an STM32U575 keyboard either.
+    nRF52840 has seven, an STM32U5A5 eight; an STM32U575 has five, so it is
+    refused until `board.usb.interfaces` leaves some out. The pointer's and the
+    gamepad's own interfaces are never dropped (`gamepad` is a name in that list
+    too).
+  - `nkro`, `consumer` and `system` can be left out. Without `nkro` every key goes
+    out the boot keyboard (six keys at once). Without `consumer` or `system` those
+    keys are dropped on USB; when no dongle, Bluetooth or node-bus link carries
+    them either, the device refuses a config that binds one. So a keyboard with a
+    pointer fits an STM32U575 without `nkro`, and with a gamepad too when one of
+    `consumer` and `system` also goes. A keyboard needs `keyboard`.
+  - A mouse or a joystick has no `nkro`, and may also leave out `keyboard`: media
+    and system keys then still work over USB, a keyboard key does not.
   - In `board.inputLayout` a control's `position` is the key of the button it
     presses: a stick's click, a hat's up, a button. A pointer or gamepad button
     no control names is drawn where its key is.
