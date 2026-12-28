@@ -9,7 +9,6 @@ import { TableId } from '../../config/compilers/remappr/blobWriter'
 
 import {
     compileNodeKeymap,
-    directPositions,
     mergeNodeBlob,
     NodeKeymap,
     readNodeKeymap,
@@ -40,7 +39,7 @@ function km(opts: { writable?: boolean } = {}) {
         maxLayers: 4,
         name: 'Mouse',
         writable: opts.writable ?? true,
-        direct: () => directPositions(MOUSE.mouse?.buttonActions),
+        device: () => MOUSE,
         onChange,
     })
     return { k, onChange }
@@ -155,7 +154,7 @@ describe('NodeKeymap', () => {
             name: 'Mouse',
             writable: true,
             tableLimits: [{ table: TableId.Macro, resource: 0, unit: 0, kind: 0, max: 4 }],
-            direct: () => new Set(),
+            device: () => null,
             onChange: () => {},
         })
         k.load({})

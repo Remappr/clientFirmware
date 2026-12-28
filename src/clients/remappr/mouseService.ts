@@ -48,7 +48,6 @@ import {
 import type { InputLayout } from './inputLayout'
 import { isNodeDeviceConfigApi, type NodeConfigSnapshot } from './deviceConfig'
 import {
-    directPositions,
     type NodeButtonMapApi,
     NodeKeymap,
     type NodeKeymapOpts,
@@ -192,7 +191,7 @@ export class RemapprMouseService extends KeylessServiceBase {
                 ...deps.node,
                 name: deps.deviceInfo.name,
                 writable: editable,
-                direct: () => directPositions(this.draft?.mouse?.buttonActions),
+                device: () => this.draft,
                 onChange: () => this.refreshPending(),
             })
             this.behaviorEditing = this.keymap.behaviorEditing

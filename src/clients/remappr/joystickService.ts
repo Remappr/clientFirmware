@@ -34,7 +34,6 @@ import type { DeviceInfo, ExportedFile } from '../../types'
 import type { InputLayout } from './inputLayout'
 import { isNodeDeviceConfigApi, type NodeConfigSnapshot } from './deviceConfig'
 import {
-    directPositions,
     type NodeButtonMapApi,
     NodeKeymap,
     type NodeKeymapOpts,
@@ -176,7 +175,7 @@ export class RemapprJoystickService extends KeylessServiceBase {
                 ...deps.node,
                 name: deps.deviceInfo.name,
                 writable: editable,
-                direct: () => directPositions(this.draft?.joystick?.buttonActions),
+                device: () => this.draft,
                 onChange: () => this.refreshPending(),
             })
             this.behaviorEditing = this.keymap.behaviorEditing

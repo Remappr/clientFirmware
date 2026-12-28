@@ -13,7 +13,8 @@
 
 import type { BehaviorCollection, BehaviorLimit } from '../../behaviorEditing'
 import type { CanonAction, ConfigKeymap } from '../../config'
-import { buildRemapprBlob, type RemapprCompileLimits } from '../../config/compilers/remappr'
+import type { ConfigDevice } from '../../config/device'
+import { buildRemapprBlob, checkDirectCombos, type RemapprCompileLimits } from '../../config/compilers/remappr'
 import { BLOB_HEADER_LEN, crc32, TableId } from '../../config/compilers/remappr/blobWriter'
 import {
     DecodeCode,
@@ -22,7 +23,8 @@ import {
     readBlobFrames,
     type TableFrame,
 } from '../../config/compilers/remappr/decode'
-import type { Diagnostic } from '../../config/diagnostics'
+import { type Diagnostic, DiagnosticBag } from '../../config/diagnostics'
+import type { NodeBlocks } from '../../config/positions'
 import type { TableLimits, UsageReport } from '../../config/compilers/remappr/usage'
 import { ProtocolError } from '../../errors'
 import { alignKeys, type BehaviorDoc, type EntityKeys, initKeys, type Snapshot } from './behaviorDocument'
@@ -145,6 +147,9 @@ export function keymapCarryRefusal(blob: Uint8Array): string | undefined {
 export interface NodeCompileOpts {
     limits?: RemapprCompileLimits
     tableLimits?: TableLimits
+    /** The buttons with a direct action (directOf). */
+    direct?: ReadonlySet<number>
+    blocks?: NodeBlocks
 }
 
 /** Compile `keymap` for a node blob; an error diagnostic throws. `carryFrom`
@@ -154,11 +159,31 @@ export function compileNodeKeymap(
     opts: NodeCompileOpts & { configVersion: number; carryFrom?: Uint8Array },
 ): Uint8Array {
     const { blob, diagnostics } = buildRemapprBlob(keymap, opts)
+    refuseErrors(diagnostics)
+    return blob
+}
+
+function refuseErrors(diagnostics: readonly Diagnostic[]): void {
     const errors = diagnostics.filter((d) => d.level === 'error')
     if (errors.length) {
         throw new ProtocolError(`The button keymap cannot be saved: ${errors.map((d) => d.message).join('; ')}`)
     }
-    return blob
+}
+
+/** What the device document says about the buttons a keymap is for: which have
+ *  a direct action, and whose buttons they are (every position is one). */
+export function directOf(config: ConfigDevice): { direct: ReadonlySet<number>; blocks: NodeBlocks } {
+    return config.personality === 'joystick'
+        ? { direct: directPositions(config.joystick?.buttonActions), blocks: { gamepad: 0 } }
+        : { direct: directPositions(config.mouse?.buttonActions), blocks: { pointer: 0 } }
+}
+
+/** Refuse `config` over a keymap with a combo on a button it gives a direct action. */
+export function refuseDirectCombos(keymap: ConfigKeymap | undefined, config: ConfigDevice): void {
+    const { direct, blocks } = directOf(config)
+    const diag = new DiagnosticBag()
+    if (keymap) checkDirectCombos(keymap, direct, blocks, diag)
+    refuseErrors(diag.all)
 }
 
 /* ── the keymap draft ────────────────────────────────────────────────────── */
@@ -252,8 +277,8 @@ export class NodeKeymap {
         private readonly opts: NodeKeymapOpts & {
             name: string
             writable: boolean
-            /** Positions a direct action owns, from the device draft. */
-            direct: () => ReadonlySet<number>
+            /** The device draft: its direct actions own their buttons. */
+            device: () => ConfigDevice | null
             /** Called after every keymap edit, discard or load. */
             onChange: () => void
         },
@@ -288,7 +313,13 @@ export class NodeKeymap {
                 ...(this.opts.featureBitmask !== undefined ? { featureBitmask: this.opts.featureBitmask } : {}),
             },
             ...(tableLimits ? { tableLimits } : {}),
+            ...this.directOpts(),
         }
+    }
+
+    private directOpts(): Partial<ReturnType<typeof directOf>> {
+        const device = this.opts.device()
+        return device ? directOf(device) : {}
     }
 
     /** Take the keymap read off the device (drops any draft). */
@@ -413,7 +444,7 @@ export class NodeKeymap {
                     name: l.name,
                     bindings: structuredClone(l.bindings),
                 })) ?? [],
-            shadowed: () => this.opts.direct(),
+            shadowed: () => this.directOpts().direct ?? new Set(),
             setBinding: (layer, position, action) => {
                 if (position < 0 || position >= positions) {
                     throw new ProtocolError(`No button at position ${position}`)

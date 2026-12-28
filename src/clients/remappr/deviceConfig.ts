@@ -28,6 +28,7 @@ import {
     type NodeCompileOpts,
     type NodeKeymapRead,
     readNodeKeymap,
+    refuseDirectCombos,
 } from './nodeKeymap'
 
 import { readConfigBlob } from './configRead'
@@ -371,6 +372,8 @@ export function buildDeviceConfigApi(
         const refusal = !opts.keymap && original ? keymapCarryRefusal(original) : undefined
         if (refusal) throw new ProtocolError(`The settings cannot be saved: ${refusal}`)
         const { keymap: doc, ...compile } = opts
+        // The device's own keymap too: a new direct action may land on its combo.
+        refuseDirectCombos(doc ?? (original ? readNodeKeymap(original).keymap : undefined), parsed.data)
         const keymap = doc
             ? compileNodeKeymap(doc, {
                   ...compile,

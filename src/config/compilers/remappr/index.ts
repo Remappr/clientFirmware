@@ -137,6 +137,8 @@ import { mergePartEntries, sensorEntries } from './sensor'
 import { type MatrixField, type MatrixFold, matrixPartEntries } from './matrix'
 import type { SensorInfo } from '../../../devices/types'
 import { clusterSidesFor } from './boardSides'
+import { actionText } from '../../actionText'
+import { MOUSE_BUTTON_NAMES } from '../../deviceFields'
 import { checkButtonOrder, type NodeBlocks, nodeFunctions } from '../../positions'
 import {
     Feature,
@@ -1598,6 +1600,43 @@ function checkRules(
     })
 }
 
+/** A key as a user finds it: its position, and which button or letter it is. */
+function keyText(config: ConfigKeymap, blocks: NodeBlocks, position: number): string {
+    const pointer = MOUSE_BUTTON_NAMES[position - (blocks.pointer ?? Infinity)]
+    const pad = position - (blocks.gamepad ?? Infinity)
+    const base = config.layers[0]?.bindings[position]
+    const what = pointer
+        ? `mouse button: ${pointer}`
+        : pad >= 0
+          ? `gamepad button ${pad + 1}`
+          : base?.type === 'key_press'
+            ? actionText(base)
+            : undefined
+    return `key ${position}${what ? ` (${what})` : ''}`
+}
+
+/** An error for each combo on a key with a direct action: that action takes the
+ *  key before a combo sees it, and the firmware refuses such a config. */
+export function checkDirectCombos(
+    config: ConfigKeymap,
+    direct: ReadonlySet<number>,
+    blocks: NodeBlocks,
+    diag: DiagnosticBag,
+): void {
+    ;(config.combos ?? []).forEach((c, ci) => {
+        for (const k of new Set(c.keys)) {
+            if (!direct.has(k)) continue
+            const key = keyText(config, blocks, k)
+            diag.error(
+                `Combo "${c.name || ci + 1}" uses ${key}, which has a direct action, so the combo could never ` +
+                    'fire: take that key out of the combo, or remove its direct action',
+                ['combos', ci, 'keys'],
+                { entity: `combos:${ci}`, field: 'keys' },
+            )
+        }
+    })
+}
+
 /** The alternate-repeat pairs to write, after the checks the firmware makes:
  *  keyboard usages 1..255, two different keys, each key in one pair only. */
 function checkAltRepeat(
@@ -1824,6 +1863,9 @@ export interface RemapprBlobOpts {
     blocks?: NodeBlocks
     /** Where the device keeps its analog inputs; default: from `parts`. */
     axes?: AxesLayout
+    /** Positions with a direct action that `config` does not hold: a mouse or
+     *  joystick keeps them in its device document. */
+    direct?: ReadonlySet<number>
 }
 
 /** `config` with the button actions of its pointer and gamepad as
@@ -1929,7 +1971,8 @@ function encodeBlob(
     const onKeyboard = functions.includes('keyboard')
     const whole = config.board && !config.board.sides?.length && !config.keyboard.keys.some((k) => k.side !== undefined)
     const plan = functions.length > 1 && whole ? checkButtonOrder(config, diag) : undefined
-    const ofBlocks = onKeyboard ? blockActions(config, opts.blocks ?? plan ?? {}, numPositions, diag) : []
+    const blocks = opts.blocks ?? plan ?? {}
+    const ofBlocks = onKeyboard ? blockActions(config, blocks, numPositions, diag) : []
 
     if (numLayers === 0) diag.error('keymap has no layers', ['layers'])
     if (numPositions === 0) diag.error('keyboard has no keys', ['keyboard', 'keys'])
@@ -2539,6 +2582,8 @@ function encodeBlob(
             'node',
             'joystick',
         ])
+    const direct = [...actionBindings, ...joyActions].map((b) => b.position)
+    checkDirectCombos(config, new Set([...direct, ...(opts.direct ?? [])]), blocks, diag)
     if (actionBindings.length > 0)
         builder.actionBindingTable(numPositions, actionBindings)
     else if (joyActions.length > 0) builder.actionBindingTable(JOYSTICK_ACTION_POSITIONS, joyActions)

@@ -9,6 +9,7 @@
 import { resolveController } from './controller'
 import { resolveZmkConfFlags } from './firmwareConf'
 import type { ConfigKeymap } from './types'
+import { measureRemapprUsage } from './compilers/remappr'
 import { boardScreen, screenFor } from './compilers/zephyrParts'
 
 export interface ReadinessIssue {
@@ -107,6 +108,9 @@ function checkRemappr(c: Checks): void {
         c.warn('Encoders picked but no encoder pins set.')
     if (picked.has('pointing') && !board?.sensor)
         c.warn('Pointing picked but no sensor pins set.')
+    // The device refuses these keymaps, however the project builds.
+    for (const d of c.config.combos?.length ? measureRemapprUsage(c.config).diagnostics : [])
+        if (d.level === 'error' && d.path[0] === 'combos' && d.path[2] === 'keys') c.err(d.message)
     screenCheck(c, 'remappr')
 }
 
