@@ -259,13 +259,14 @@ export class RemapprMouseService extends KeylessServiceBase {
     }
 
     /** Back to the firmware defaults: a document without mouse, radio or
-     *  sensor settings, written at once. */
+     *  sensor settings and direct actions, written at once. */
     override resetSettings(): Promise<void> {
         return this.queued(async () => {
             await this.load()
             if (!this.stored) return
             const {
                 mouse: _mouse,
+                actionBindings: _actions,
                 radio: _radio,
                 sensor: _sensor,
                 ...defaults

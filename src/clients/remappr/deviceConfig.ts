@@ -289,7 +289,7 @@ export function buildDeviceConfigApi(
                 `the device holds a ${decoded.personality} config, not a ${target.personality} one`,
             )
         }
-        const { dongle, mouse, radio, joystick, sensor, power, displays } = decoded
+        const { dongle, mouse, radio, joystick, actionBindings, sensor, power, displays } = decoded
         const keymap = target.personality === 'dongle' ? {} : readNodeKeymap(blob)
         return {
             ...keymap,
@@ -299,6 +299,7 @@ export function buildDeviceConfigApi(
                 ...(mouse ? { mouse } : {}),
                 ...(radio ? { radio } : {}),
                 ...(joystick ? { joystick } : {}),
+                ...(actionBindings ? { actionBindings } : {}),
                 ...(sensor ? { sensor } : {}),
                 ...(power ? { power } : {}),
                 ...(displays ? { displays } : {}),

@@ -639,6 +639,10 @@ above) and the radio block (as `node.radio`):
   `service.device.write` passes it), a setting the device would refuse is
   left out of the blob. A name nobody registered is kept in the document but
   never compiled. Read back, an option comes back as its code.
+- `actionBindings` (a mouse or a joystick) holds the direct actions
+  `buttonActions` has no name for, such as a media key:
+  `[{ "position": 2, "action": { "kind": "consumer", "usage": 233 } }]`,
+  `position` being the button. One action per button.
 - The mouse's DPI range is the board's; the device refuses a `cpi` outside it.
 - The MOUSE verbs (`SET_DPI`, `SET_ACCEL_PROFILE`, `SET_SCROLL_MODE`) are live
   tweaks that stand until a different config becomes active.

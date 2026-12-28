@@ -2020,7 +2020,7 @@ function readConditionals(
 // 10-byte records { u16 position, u8 kind, u8 reserved, u16 code, u16 arg0,
 // u16 arg1 }. num_positions is implied by the keymap and not surfaced.
 // pattern-check: skip pure per-record blob reader mirroring readConditionals, no abstraction
-function readActionRecords(
+export function readActionRecords(
     bytes: Uint8Array,
     t: TableFrame,
 ): ActionBindingRecord[] {
@@ -2164,7 +2164,58 @@ function readAutocorrect(
     return truncated ? [] : out
 }
 
-// Inverse of lowerSemanticAction (index.ts): the {kind, code, arg0, arg1} wire
+// §F: pack a CanonSemanticAction into the 8-byte {kind, code, arg0, arg1} wire
+// record — mirrors the inline constructors in the firmware's action.h so the two
+// sides pack identically. The numeric fields are already raw wire values.
+// pattern-check: skip tiny pure semantic-action→wire-record packer, mirrors action.h
+export function lowerSemanticAction(a: CanonSemanticAction): {
+    kind: number
+    code: number
+    arg0: number
+    arg1: number
+} {
+    switch (a.kind) {
+        case 'none':
+            return { kind: 0, code: 0, arg0: 0, arg1: 0 }
+        case 'keyboard':
+            return { kind: 1, code: a.usage, arg0: a.mods ?? 0, arg1: 0 }
+        case 'consumer':
+            return { kind: 2, code: a.usage, arg0: 0, arg1: 0 }
+        case 'pointer':
+            return {
+                kind: 3,
+                code: a.op,
+                arg0: a.code ?? 0,
+                arg1: a.magnitude ?? 0,
+            }
+        case 'system':
+            return { kind: 4, code: a.action, arg0: 0, arg1: 0 }
+        case 'output':
+            return {
+                kind: 5,
+                code: a.action,
+                arg0: a.profile ?? OUTPUT_NO_PROFILE,
+                arg1: 0,
+            }
+        case 'lighting':
+            return {
+                kind: 6,
+                code: a.action | (a.target << 8),
+                arg0: a.hue ?? 0,
+                arg1: (a.sat ?? 0) | ((a.val ?? 0) << 8),
+            }
+        case 'device':
+            return { kind: 7, code: a.action, arg0: a.value ?? 0, arg1: 0 }
+        case 'gamepadButton':
+            return { kind: ACT_GAMEPAD_BUTTON, code: a.button, arg0: 0, arg1: 0 }
+        case 'gamepadHat':
+            return { kind: ACT_GAMEPAD_HAT, code: a.dir, arg0: 0, arg1: 0 }
+        case 'gamepadAxis':
+            return { kind: ACT_GAMEPAD_AXIS, code: a.axis, arg0: a.value & 0xffff, arg1: 0 }
+    }
+}
+
+// Inverse of lowerSemanticAction: the {kind, code, arg0, arg1} wire
 // record → the discriminated CanonSemanticAction. Optional fields decode only
 // when non-zero so a re-encode (which emits 0 for an absent field) stays
 // byte-stable; an unknown kind decodes to `none` (an old reader skips a future

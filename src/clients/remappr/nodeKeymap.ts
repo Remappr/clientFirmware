@@ -173,9 +173,20 @@ function refuseErrors(diagnostics: readonly Diagnostic[]): void {
 /** What the device document says about the buttons a keymap is for: which have
  *  a direct action, and whose buttons they are (every position is one). */
 export function directOf(config: ConfigDevice): { direct: ReadonlySet<number>; blocks: NodeBlocks } {
-    return config.personality === 'joystick'
-        ? { direct: directPositions(config.joystick?.buttonActions), blocks: { gamepad: 0 } }
-        : { direct: directPositions(config.mouse?.buttonActions), blocks: { pointer: 0 } }
+    const { personality, mouse, joystick, actionBindings } = config
+    const named = directPositions((personality === 'joystick' ? joystick : mouse)?.buttonActions)
+    return {
+        direct: new Set([...named, ...(actionBindings ?? []).map((b) => b.position)]),
+        blocks: personality === 'joystick' ? { gamepad: 0 } : { pointer: 0 },
+    }
+}
+
+/** `doc` without the `actionBindings` of the buttons that just got another action. */
+export function dropReplaced(doc: ConfigDevice, changed: (position: number) => boolean): ConfigDevice {
+    if (!doc.actionBindings?.some((b) => changed(b.position))) return doc
+    const { actionBindings, ...rest } = doc
+    const kept = actionBindings.filter((b) => !changed(b.position))
+    return kept.length ? { ...rest, actionBindings: kept } : rest
 }
 
 /** Refuse `config` over a keymap with a combo on a button it gives a direct action. */

@@ -219,13 +219,13 @@ export class RemapprJoystickService extends KeylessServiceBase {
         })
     }
 
-    /** Back to the firmware defaults: a document without joystick settings,
-     *  written at once. The calibration stays (it is the unit's). */
+    /** Back to the firmware defaults: a document without joystick settings
+     *  or direct actions, written at once. The calibration stays (it is the unit's). */
     override resetSettings(): Promise<void> {
         return this.queued(async () => {
             await this.load()
             if (!this.stored) return
-            const { joystick: _joystick, ...defaults } = this.stored
+            const { joystick: _joystick, actionBindings: _actions, ...defaults } = this.stored
             this.draft = defaults
             await this.save()
             this.announce(this.draft)
