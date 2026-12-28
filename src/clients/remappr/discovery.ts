@@ -227,7 +227,7 @@ export async function readNodeManifest(rpc: RemapprRpc, target = 0): Promise<Man
             Namespace.COMMON,
             CommonVerb.GET_PERSONALITY_MAP,
             undefined,
-            target ? { targetNode: target, retries: RELAY_READ_RETRIES } : undefined,
+            { targetNode: target, retries: RELAY_READ_RETRIES },
         )
         if (pm.status !== Status.OK) return undefined
         return await readManifest(rpc, target, parsePersonalityMap(pm.data))
@@ -252,7 +252,8 @@ async function readManifest(
             Namespace.COMMON,
             CommonVerb.GET_MANIFEST,
             undefined,
-            target ? { targetNode: target, retries: RELAY_READ_RETRIES } : undefined,
+            // Retried at target 0 too: it may be a member behind this device (relayRpc).
+            { targetNode: target, retries: RELAY_READ_RETRIES },
         )
         return r.status === Status.OK ? parseManifest(r.data) : undefined
     } catch {

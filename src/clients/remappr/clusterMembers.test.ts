@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { buildMembersApi, listMembers } from './clusterMembers'
+import { discover } from './discovery'
 import { relayRpc } from './relayRpc'
 import { CLUSTER_FORGET_PEER, ClusterVerb, Cmd, CommonVerb, Namespace, Status } from './protocol'
 import type { RemapprRpc } from './rpc'
@@ -209,5 +210,28 @@ describe('relayRpc to a cluster member', () => {
             member: 2,
         })
         await expect(m.close()).resolves.toBeUndefined()
+    })
+
+    it('reads the feature list of a member again when a reply is lost', async () => {
+        const deviceInfo = [1, 0, 2, 0, 1, 0, ...Array(10).fill(0)]
+        const replies: Record<number, number[]> = {
+            [Cmd.GET_DEVICE_INFO]: deviceInfo,
+            [CommonVerb.GET_PERSONALITY_MAP]: personalityReply,
+            [CommonVerb.GET_MANIFEST]: manifestReply([ClusterVerb.REKEY]),
+        }
+        const sent: number[] = []
+        // As rpc.ts: a lost reply is asked for again only when the caller allows it.
+        const inner = async (_ns: number, verb: number, _arg?: Uint8Array, opts: { retries?: number } = {}) => {
+            sent.push(verb)
+            const lost = verb === CommonVerb.GET_MANIFEST
+            if (lost && !opts.retries) throw new Error('control response timeout')
+            if (lost) sent.push(verb)
+            const data = replies[verb]
+            return data ? { status: Status.OK, data: Uint8Array.from(data) } : { status: Status.ERR_CMD, data: new Uint8Array() }
+        }
+        const member = relayRpc({ callUniversalPlain: inner } as unknown as RemapprRpc, 0, 2)
+        const { manifest } = await discover(member)
+        expect(manifest?.namespaces.map((n) => n.namespace)).toEqual([Namespace.CLUSTER])
+        expect(sent.filter((v) => v === CommonVerb.GET_MANIFEST)).toHaveLength(2)
     })
 })
